@@ -319,7 +319,6 @@ fn main() {
                 animate_water,
                 animate_scenery,
                 props::animate,
-                banner::wave,
                 // Driving ticks the objects with the karts (`drive_tick`).
                 props::tick_objects.run_if(not(drive::driving)),
                 props::pose_hazards,
@@ -340,6 +339,7 @@ fn main() {
                 props::set_crate_bias,
                 props::place_hazards,
                 fire::update,
+                banner::wave_cloths,
             )
                 .chain(),
         );

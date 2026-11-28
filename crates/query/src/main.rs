@@ -1159,6 +1159,22 @@ fn run() -> Result<(), String> {
     if command == "font" {
         return font_glyphs(Args(args));
     }
+    if command == "banner-faces" {
+        let id = level_id(args.first().ok_or("missing LEVEL")?)?;
+        return banner_faces(id);
+    }
+    if command == "banner" {
+        let levels: Vec<LevelId> = match args.first() {
+            Some(level) => vec![level_id(level)?],
+            None => (0..=17).map(LevelId).collect(),
+        };
+        for id in levels {
+            if let Err(e) = banner_textures(id) {
+                println!("level {}: {e}", id.0);
+            }
+        }
+        return Ok(());
+    }
     if command == "crates" {
         let mut args = Args(args);
         let half = args.option_number("--half")?.unwrap_or(40);
@@ -1241,6 +1257,262 @@ fn run() -> Result<(), String> {
             instances(&l, name.as_deref(), at, within);
         }
         other => return Err(format!("unknown command `{other}` (see `ctr-query help`)")),
+    }
+    Ok(())
+}
+
+/// The start banner's faces on level `id` as they lie: their sides, and their texture's place.
+fn banner_faces(id: LevelId) -> Result<(), String> {
+    use loader::model::Model;
+    let l = load(id)?;
+    let inst = l
+        .level
+        .instances
+        .iter()
+        .find(|i| i.model_name == "startbanner")
+        .ok_or("no start banner")?;
+    let model = Model::parse_at(&l.dram, inst.model).map_err(|e| e.to_string())?;
+    let header = model.headers.first().ok_or("no header")?;
+    let frame = header
+        .animations
+        .first()
+        .and_then(|a| a.frames.first())
+        .or(header.static_frame.as_ref())
+        .ok_or("no frame")?;
+    let vram = {
+        use loader::vram::{Vram, parse_vram_file};
+        let path = disc_path();
+        let (mut disc, big) =
+            open_bigfile(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut vram = Vram::default();
+        for index in [BigIndex::level(id, Lod::OnePlayer, LevFile::Vram), BigIndex::SHARED_MPK_VRM] {
+            let file = big.read(&mut disc, index.get()).map_err(|e| e.to_string())?;
+            for img in parse_vram_file(&file).map_err(|e| e.to_string())? {
+                vram.upload(&img).map_err(|e| e.to_string())?;
+            }
+        }
+        vram
+    };
+    // A texel as RGB in hex, `....` for a clear one.
+    let texel = |tex: &loader::texture::TextureLayout, u: u8, v: u8| match vram.texel(tex, u, v) {
+        Ok(Some(c)) => format!("{:02x}{:02x}{:02x}", c[0], c[1], c[2]),
+        _ => "......".into(),
+    };
+    let mut counts = BTreeMap::new();
+    for (n, t) in header.triangles(frame).iter().enumerate() {
+        let [a, b, c] = t.positions;
+        let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        let z = [a[2], b[2], c[2]];
+        let uv = t
+            .texture
+            .checked_sub(1)
+            .and_then(|i| header.textures.get(i))
+            .map(|tex| format!("{:?}", &tex.uv[..3]))
+            .unwrap_or_else(|| "-".into());
+        *counts
+            .entry(area.signum())
+            .or_insert(0) += 1;
+        println!(
+            "#{n:3} xy-area {area:6} z {z:?} tex {:3} uv {uv} pos {:?}",
+            t.texture, t.positions
+        );
+        // The texels of a small patch, one past its far edges.
+        if let Some(tex) = t.texture.checked_sub(1).and_then(|i| header.textures.get(i)) {
+            let us = tex.uv[..3].iter().map(|uv| uv.0);
+            let vs = tex.uv[..3].iter().map(|uv| uv.1);
+            let (u0, u1) = (us.clone().min().unwrap(), us.max().unwrap());
+            let (v0, v1) = (vs.clone().min().unwrap(), vs.max().unwrap());
+            if u1 - u0 <= 4 && v1 - v0 <= 4 {
+                for v in v0..=v1.saturating_add(1) {
+                    let row: Vec<String> =
+                        (u0..=u1.saturating_add(1)).map(|u| texel(tex, u, v)).collect();
+                    println!("      v {v:3} u {u0}..: {}", row.join(" "));
+                }
+            }
+        }
+    }
+    println!("sign of area -> faces: {counts:?}");
+
+    // The faces drawn flat, 4 pixels a unit, as the client's bake samples them: clear texels
+    // magenta, past the page's edge cyan, nothing black.
+    const S: i32 = 4;
+    let (w, h) = (256 * S, 256 * S);
+    let mut ppm = vec![0u8; (w * h * 3) as usize];
+    for (face, t) in header.triangles(frame).into_iter().enumerate() {
+        let mut clear = 0;
+        let Some(tex) = t.texture.checked_sub(1).and_then(|i| header.textures.get(i)) else {
+            continue;
+        };
+        let p = t.positions.map(|p| [((p[0] + 128) * S) as f32, ((p[1] + 128) * S) as f32]);
+        let cross = |a: [f32; 2], b: [f32; 2], c: [f32; 2]| {
+            (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        };
+        let area = cross(p[0], p[1], p[2]);
+        if area == 0.0 {
+            continue;
+        }
+        for y in 0..h {
+            for x in 0..w {
+                let c = [x as f32 + 0.5, y as f32 + 0.5];
+                let b = [
+                    cross(p[1], p[2], c) / area,
+                    cross(p[2], p[0], c) / area,
+                    cross(p[0], p[1], c) / area,
+                ];
+                if b.iter().any(|&b| b < 0.0) {
+                    continue;
+                }
+                let at = |a: usize| {
+                    (0..3).map(|i| b[i] * ([tex.uv[i].0, tex.uv[i].1][a] as f32 + 1.0 / 16.0)).sum::<f32>()
+                };
+                let (u, v) = (at(0).floor() as i32, at(1).floor() as i32);
+                let rgb = if !(0..256).contains(&u) || !(0..256).contains(&v) {
+                    [0, 255, 255]
+                } else {
+                    match vram.texel(tex, u as u8, v as u8) {
+                        Ok(Some(c)) => [c[0], c[1], c[2]],
+                        _ => {
+                            clear += 1;
+                            [255, 0, 255]
+                        }
+                    }
+                };
+                let n = (((h - 1 - y) * w + x) * 3) as usize;
+                ppm[n..n + 3].copy_from_slice(&rgb);
+            }
+        }
+        if clear > 0 {
+            println!("face #{face}: {clear} clear pixels, tex {} uv {:?}", t.texture, tex.uv);
+        }
+    }
+    let out = format!("/tmp/banner-{}.ppm", id.0);
+    let mut file = format!("P6 {w} {h} 255\n").into_bytes();
+    file.extend(ppm);
+    std::fs::write(&out, file).map_err(|e| e.to_string())?;
+    println!("wrote {out}");
+    Ok(())
+}
+
+/// The start banner's texture layouts on level `id`, and which uploaded images (the level's own
+/// texture pages, then the shared ones as the client uploads them after) land on their texels or
+/// palettes, with the clear texels each way.
+fn banner_textures(id: LevelId) -> Result<(), String> {
+    use loader::model::Model;
+    use loader::texture::ColorMode;
+    use loader::vram::{Vram, VramImage, parse_vram_file};
+
+    let path = disc_path();
+    let (mut disc, big) = open_bigfile(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut read = |index: BigIndex| big.read(&mut disc, index.get()).map_err(|e| e.to_string());
+    let lev = read(BigIndex::level(id, Lod::OnePlayer, LevFile::Lev))?;
+    let level_images =
+        parse_vram_file(&read(BigIndex::level(id, Lod::OnePlayer, LevFile::Vram))?)
+            .map_err(|e| e.to_string())?;
+    let shared_images =
+        parse_vram_file(&read(BigIndex::SHARED_MPK_VRM)?).map_err(|e| e.to_string())?;
+    let dram = DramFile::parse(&lev).map_err(|e| e.to_string())?;
+    let level = Level::parse(&dram).map_err(|e| e.to_string())?;
+    let Some(inst) = level.instances.iter().find(|i| i.model_name == "startbanner") else {
+        println!("level {}: no start banner", id.0);
+        return Ok(());
+    };
+    let model = Model::parse_at(&dram, inst.model).map_err(|e| e.to_string())?;
+    let header = model.headers.first().ok_or("no header")?;
+
+    let vram_of = |lists: &[&[VramImage]]| {
+        let mut vram = Vram::default();
+        for img in lists.iter().flat_map(|l| l.iter()) {
+            vram.upload(img).unwrap();
+        }
+        vram
+    };
+    let level_only = vram_of(&[&level_images]);
+    let client = vram_of(&[&level_images, &shared_images]);
+    let shared_first = vram_of(&[&shared_images, &level_images]);
+
+    println!(
+        "level {}: banner {:?}, {} textures, {} level images, {} shared images",
+        id.0,
+        inst.model_name,
+        header.textures.len(),
+        level_images.len(),
+        shared_images.len()
+    );
+    let mut seen = Vec::new();
+    for (i, t) in header.textures.iter().enumerate() {
+        if seen.contains(t) {
+            continue;
+        }
+        seen.push(*t);
+        let mode = t.color_mode().map_err(|e| e.to_string())?;
+        let per_pixel = match mode {
+            ColorMode::Palette4 => 4,
+            ColorMode::Palette8 => 2,
+            ColorMode::Direct15 => 1,
+        };
+        let (u0, u1) = (t.uv.iter().map(|uv| uv.0).min().unwrap(), t.uv.iter().map(|uv| uv.0).max().unwrap());
+        let (v0, v1) = (t.uv.iter().map(|uv| uv.1).min().unwrap(), t.uv.iter().map(|uv| uv.1).max().unwrap());
+        let (px, py) = t.tpage_xy();
+        let texels = (
+            px + u0 as usize / per_pixel,
+            py + v0 as usize,
+            px + u1 as usize / per_pixel,
+            py + v1 as usize,
+        );
+        let (cx, cy) = t.clut_xy();
+        let clut_len = match mode {
+            ColorMode::Palette4 => 16,
+            ColorMode::Palette8 => 256,
+            ColorMode::Direct15 => 0,
+        };
+        let clear = |vram: &Vram| {
+            let mut n = 0;
+            for v in v0..=v1 {
+                for u in u0..=u1 {
+                    n += vram.texel(t, u, v).ok().flatten().is_none() as usize;
+                }
+            }
+            n
+        };
+        println!(
+            "  texture {}: {mode:?} uv {:?} page ({px},{py}) texels ({},{})..=({},{}) clut ({cx},{cy}) x{clut_len}",
+            i + 1,
+            t.uv,
+            texels.0,
+            texels.1,
+            texels.2,
+            texels.3
+        );
+        println!(
+            "    clear texels of {}: level only {}, level then shared (client) {}, shared then level {}",
+            (u1 - u0 + 1) as usize * (v1 - v0 + 1) as usize,
+            clear(&level_only),
+            clear(&client),
+            clear(&shared_first)
+        );
+        let overlaps = |img: &VramImage, x0: usize, y0: usize, x1: usize, y1: usize| {
+            let (ix, iy) = (img.x as usize, img.y as usize);
+            let (ix1, iy1) = (ix + img.w as usize, iy + img.h as usize);
+            ix <= x1 && x0 < ix1 && iy <= y1 && y0 < iy1
+        };
+        for (what, list) in [("level", &level_images), ("shared", &shared_images)] {
+            for (j, img) in list.iter().enumerate() {
+                let on_texels = overlaps(img, texels.0, texels.1, texels.2, texels.3);
+                let on_clut =
+                    clut_len > 0 && overlaps(img, cx, cy, cx + clut_len - 1, cy);
+                if on_texels || on_clut {
+                    println!(
+                        "    {what} image {j} ({},{}) {}x{} covers{}{}",
+                        img.x,
+                        img.y,
+                        img.w,
+                        img.h,
+                        if on_texels { " texels" } else { "" },
+                        if on_clut { " clut" } else { "" }
+                    );
+                }
+            }
+        }
     }
     Ok(())
 }

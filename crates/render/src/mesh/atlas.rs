@@ -10,6 +10,12 @@ use super::Part;
 /// Textures are decoded into 256x256 tiles (a whole texture page seen through
 /// one CLUT) and laid out in a grid. Tile 0 is solid white for untextured faces.
 pub(super) const TILE: usize = 256;
+
+/// How far into its texel a UV lands. A PS1 UV is a texel's index, and its edge in the atlas: a
+/// face whose corners share a u (or a v) is sampled exactly on the edge between two texels, and
+/// which one a GPU takes is up to its rounding (the start banner's white is such faces, with
+/// clear texels beside them). The PS1 takes the texel itself.
+const INSIDE_TEXEL: f32 = 1.0 / 16.0;
 pub(super) const TILE_COLUMNS: usize = 16;
 
 pub struct Atlas {
@@ -87,7 +93,10 @@ impl AtlasBuilder<'_> {
     pub(super) fn uv(&self, tile: usize, u: u8, v: u8) -> [f32; 2] {
         let (tx, ty) = (tile % TILE_COLUMNS, tile / TILE_COLUMNS);
         // Atlas pixels; `level_mesh` normalises them once the atlas size is known.
-        [(tx * TILE) as f32 + u as f32, (ty * TILE) as f32 + v as f32]
+        [
+            (tx * TILE) as f32 + u as f32 + INSIDE_TEXEL,
+            (ty * TILE) as f32 + v as f32 + INSIDE_TEXEL,
+        ]
     }
 }
 

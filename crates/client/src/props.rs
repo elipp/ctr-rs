@@ -22,7 +22,6 @@ use race::rollback::Rollback;
 use race::{KartSpec, Race};
 use render::mesh::{self, PARTS, SCALE, to_world};
 
-use crate::banner::{Banner, Banners};
 use crate::drive::animation_pose;
 use crate::subtract::SubtractMaterial;
 use crate::{GameTick, Track, spawn_parts};
@@ -567,7 +566,6 @@ pub fn spawn(
     let mut props = Props::default();
     let mut hazards = Hazards::default();
     let mut turtles = Turtles::default();
-    let mut banners = Banners::default();
     let mut models: HashMap<u32, Option<Model>> = Default::default();
     // The parts of a model at a scale, before the instance winds them, and its atlas.
     let mut built: HashMap<(u32, [i16; 3]), ([mesh::MeshPart; PARTS], Handle<Image>)> =
@@ -604,35 +602,26 @@ pub fn spawn(
             Some(scale) => [scale; 3],
             None => [inst.scale.x, inst.scale.y, inst.scale.z],
         };
-        // The banner waves: its commands are made over for it, and its mesh is posed each tick.
-        let mut banner = (inst.model_name == "startbanner")
-            .then(|| Banner::new(header, frame, inst_scale))
-            .flatten();
         if inst.model_name == "startbanner" {
-            match &banner {
-                Some(b) => debug!("start banner waves: {} vertices", b.vertex_count()),
-                None => warn!(
-                    "start banner does not wave: {} colours, {} animations",
-                    header.colors.len(),
-                    header.animations.len()
-                ),
+            let transform = Transform::from_translation(Vec3::from(to_world(inst.pos)))
+                .with_rotation(rotation_of(inst.rot));
+            let made = crate::banner::spawn(
+                header, frame, vram, inst_scale, transform, commands, images, meshes, materials,
+            );
+            if made.is_some() {
+                continue;
             }
+            warn!("start banner: nothing to bake, shown as its model");
         }
         // The mesh of a model at a scale is the same for every instance of it (the crates of a
-        // level are dozens), so it is built once. The flame jet is lit per instance and the
-        // banner is made over for it: those are built each time. (Their atlases are shared all
-        // the same, by their texels.)
-        let cacheable = banner.is_none() && inst.model_name != "flamejet";
+        // level are dozens), so it is built once. The flame jet is lit per instance: it is built
+        // each time. (Its atlas is shared all the same, by its texels.)
+        let cacheable = inst.model_name != "flamejet";
         let key = (inst.model, inst_scale);
         let (mut parts, atlas) = match cacheable.then(|| built.get(&key)).flatten() {
             Some(cached) => cached.clone(),
             None => {
-                let data = mesh::model_mesh(
-                    banner.as_ref().map_or(header, |b| &b.header),
-                    frame,
-                    vram,
-                    inst_scale,
-                );
+                let data = mesh::model_mesh(header, frame, vram, inst_scale);
                 let made = (data.parts, crate::hud::atlas_image(data.atlas, images));
                 if cacheable {
                     built.insert(key, made.clone());
@@ -830,11 +819,6 @@ pub fn spawn(
             subtract_materials,
             0,
         );
-        if let Some(mut banner) = banner.take() {
-            banner.parts = parts;
-            banners.0.push(banner);
-            continue;
-        }
         if header
             .animations
             .first()
@@ -859,7 +843,6 @@ pub fn spawn(
     commands.insert_resource(props);
     commands.insert_resource(hazards);
     commands.insert_resource(turtles);
-    commands.insert_resource(banners);
 }
 
 /// After a tick of the hazards: the ones the sim moves or animates take their new place and the
