@@ -22,6 +22,13 @@ pub(super) struct PausedHud;
 #[derive(Component)]
 pub(super) struct SearchingHud;
 
+/// The seconds left of a race that its cutoff ends (`progress::CUTOFF_SECONDS`).
+#[derive(Component)]
+pub(super) struct EndingHud;
+
+/// The seconds left from which it flashes.
+const ENDING_FLASH_SECONDS: u32 = 10;
+
 /// How often the label blinks: a second on, a second off.
 pub(super) const BLINK_SECONDS: f32 = 1.0;
 
@@ -40,6 +47,7 @@ pub fn spawn_waiting(mut commands: Commands) {
     spawn_label(&mut commands, WaitingHud, "WAITING FOR HOST TO START THE RACE");
     spawn_label(&mut commands, PausedHud, "RACE PAUSED BY THE HOST");
     spawn_label(&mut commands, SearchingHud, "");
+    spawn_label(&mut commands, EndingHud, "");
     commands.spawn((
         StartingHud,
         Visibility::Hidden,
@@ -98,6 +106,50 @@ pub(super) fn starting(
         }
         if text.gradient != gradient {
             text.gradient = gradient;
+        }
+    }
+}
+
+/// Shows how long is left of a race once its winner has finished, while the cutoff is what ends
+/// it: not once the players that score have finished, as the race ends soon after anyway.
+pub(super) fn ending(
+    race_on: Res<crate::race_on::RaceOn>,
+    sim: Res<crate::props::Sim>,
+    time: Res<Time<Real>>,
+    mut label: Query<(&mut Visibility, &Children), With<EndingHud>>,
+    mut texts: Query<&mut CtrText>,
+) {
+    let hz = crate::GAME_TICK_HZ as u32;
+    let left = race_on
+        .get()
+        .filter(|race| race.racing())
+        .and_then(|race| super::progress::ends(race, &sim.race))
+        .filter(|ends| ends.waited.is_none_or(|waited| ends.cutoff.is_some_and(|c| c < waited)))
+        .and_then(|ends| ends.cutoff)
+        .map(|cutoff| cutoff.saturating_sub(sim.race.tick()).div_ceil(hz))
+        .filter(|&left| left > 0);
+    let flash = left.is_some_and(|left| left <= ENDING_FLASH_SECONDS);
+    let gradient = if flash {
+        crate::blink::flash(crate::blink::on(time.elapsed_secs(), 1.0 / FLASH_HZ))
+    } else {
+        Gradient::ORANGE
+    };
+    for (mut visibility, children) in &mut label {
+        visibility.set_if_neq(match left {
+            Some(_) => Visibility::Inherited,
+            None => Visibility::Hidden,
+        });
+        let Some(left) = left else { continue };
+        let wanted = format!("RACE ENDS IN {left}");
+        for &child in children {
+            if let Ok(mut text) = texts.get_mut(child) {
+                if text.text != wanted {
+                    text.text = wanted.clone();
+                }
+                if text.gradient != gradient {
+                    text.gradient = gradient;
+                }
+            }
         }
     }
 }

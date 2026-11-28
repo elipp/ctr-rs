@@ -32,6 +32,11 @@ pub(super) const NORMAL_MAX_DELTA: std::time::Duration = std::time::Duration::fr
 /// race: the winner's confetti and music, and the places of the others, are for these.
 pub(super) const AFTERMATH_SECONDS: u32 = 15;
 
+/// How long the race goes on at most after its winner has finished, in seconds of the race, so
+/// that nobody can hold everyone in it by not finishing. Who has not finished by then scores as
+/// one who left would.
+pub(super) const CUTOFF_SECONDS: u32 = 35;
+
 /// How long a toast that says who finished shows, in milliseconds.
 const FINISH_TOAST_MS: u64 = 4000;
 
@@ -150,40 +155,12 @@ pub(super) fn finish(
         debug!("{text} (tick {at})");
         toasts.write(Toast::new(text, FINISH_TOAST_MS).color(ANNOUNCE_COLOR));
     }
-    // The race is over when the players that score have crossed the line (the ones that left
-    // will not, and are not waited for), and the aftermath has passed.
     let players = race.characters.len();
     let bots = race.bots > 0 || !race.retail.characters.is_empty();
-    let finished =
-        |kart: &race::Kart| kart.driver.actions_flag_set & vehicle::actions::RACE_FINISHED != 0;
-    let finish_at = |slot: usize| {
-        let kart = &sim.race.karts[slot];
-        let rank = kart.driver.driver_rank as usize;
-        finished(kart)
-            .then(|| sim.race.finish_ticks.get(rank).copied())
-            .flatten()
+    let Some(over_at) = ends(race, &sim.race).and_then(|ends| ends.at()) else {
+        return;
     };
-    let last_waited = if bots {
-        (0..players)
-            .filter(|&slot| !race.is_bot(slot) && !race.gone(slot))
-            .try_fold(0, |last: u32, slot| Some(last.max(finish_at(slot)?)))
-    } else {
-        let present = (0..players).filter(|&slot| !race.gone(slot)).count();
-        let waited_for = cup::places_waited_for(present);
-        sim.race
-            .finish_ticks
-            .get(waited_for.saturating_sub(1))
-            .copied()
-    };
-    // A solo run goes on through its ceremony until the player asks to go on; a replay, until
-    // the player leaves it.
-    let aftermath = match (race.solo, race.solo_end) {
-        (None, _) => AFTERMATH_SECONDS * crate::GAME_TICK_HZ as u32,
-        (Some(_), Some(end)) if end.continued => 0,
-        (Some(_), _) => return,
-    };
-    let over_at = last_waited.map(|at| at + aftermath);
-    if !over_at.is_some_and(|at| at < settled) {
+    if over_at >= settled {
         return;
     }
     // (Spectators have no kart: `characters` has the players only.)
@@ -207,6 +184,62 @@ pub(super) fn finish(
     if lobby.is_host() {
         lobby.race_over(players, &finishers, time.elapsed_secs());
     }
+}
+
+fn finished(kart: &race::Kart) -> bool {
+    kart.driver.actions_flag_set & vehicle::actions::RACE_FINISHED != 0
+}
+
+/// The ticks a race (not a solo run's) is over at, as far as they are known yet.
+#[derive(Clone, Copy)]
+pub(super) struct Ends {
+    /// The aftermath's end, once the players that score have crossed the line (the ones that
+    /// left will not, and are not waited for).
+    pub waited: Option<u32>,
+    /// [`CUTOFF_SECONDS`] after the winner's finish.
+    pub cutoff: Option<u32>,
+}
+
+impl Ends {
+    pub fn at(self) -> Option<u32> {
+        match (self.waited, self.cutoff) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+}
+
+/// None: a solo run, which goes on through its ceremony until the player asks to go on (a
+/// replay of one, until the player leaves it).
+pub(super) fn ends(race: &crate::race_on::CurrentRace, sim: &race::Race) -> Option<Ends> {
+    let hz = crate::GAME_TICK_HZ as u32;
+    let aftermath = match (race.solo, race.solo_end) {
+        (None, _) => AFTERMATH_SECONDS * hz,
+        (Some(_), Some(end)) if end.continued => 0,
+        (Some(_), _) => return None,
+    };
+    let players = race.characters.len();
+    let bots = race.bots > 0 || !race.retail.characters.is_empty();
+    let finish_at = |slot: usize| {
+        let kart = &sim.karts[slot];
+        let rank = kart.driver.driver_rank as usize;
+        finished(kart).then(|| sim.finish_ticks.get(rank).copied()).flatten()
+    };
+    let last_waited = if bots {
+        (0..players)
+            .filter(|&slot| !race.is_bot(slot) && !race.gone(slot))
+            .try_fold(0, |last: u32, slot| Some(last.max(finish_at(slot)?)))
+    } else {
+        let present = (0..players).filter(|&slot| !race.gone(slot)).count();
+        let waited_for = cup::places_waited_for(present);
+        sim.finish_ticks.get(waited_for.saturating_sub(1)).copied()
+    };
+    Some(Ends {
+        waited: last_waited.map(|at| at + aftermath),
+        cutoff: (race.solo.is_none())
+            .then(|| sim.finish_ticks.first().map(|at| at + CUTOFF_SECONDS * hz))
+            .flatten(),
+    })
 }
 
 /// Keeps the clock of an online race with the others': it catches up after a hitch, and runs a bit

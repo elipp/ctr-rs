@@ -992,6 +992,7 @@ impl Plugin for LobbyPlugin {
                         waiting,
                         hud::searching,
                         hud::starting,
+                        hud::ending,
                     )
                         .chain()
                         .distributive_run_if(crate::drive::driving),
