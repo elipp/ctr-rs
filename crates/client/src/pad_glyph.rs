@@ -101,11 +101,16 @@ pub fn keycap_rect() -> Rect {
 /// The keycap is drawn as tall as a PS glyph, and only ever wider: columns 33..94 of its cell
 /// are all alike, which stretch. Its corners then scale with its height (`max_corner_scale`
 /// caps them at its height's scale), so the rounding keeps its shape.
+///
+/// Not 0 down: Bevy's slice shader divides by the target's dividers (`p / il`), and at 0 the
+/// helper fragments just outside the node's top and bottom get NaN UVs, so the edge rows sample at
+/// whatever mip the GPU makes of that: a line on some setups. At 1 texel (rows 0 and 127 have no
+/// ink) the corners scale as the height does, and the mapping down stays the same straight line.
 pub fn keycap_slicer() -> TextureSlicer {
     TextureSlicer {
         border: BorderRect {
-            min_inset: Vec2::new(33.0, 0.0),
-            max_inset: Vec2::new(34.0, 0.0),
+            min_inset: Vec2::new(33.0, 1.0),
+            max_inset: Vec2::new(34.0, 1.0),
         },
         center_scale_mode: SliceScaleMode::Stretch,
         sides_scale_mode: SliceScaleMode::Stretch,
