@@ -602,21 +602,20 @@ pub fn spawn(
             Some(scale) => [scale; 3],
             None => [inst.scale.x, inst.scale.y, inst.scale.z],
         };
-        if inst.model_name == "startbanner" {
-            let transform = Transform::from_translation(Vec3::from(to_world(inst.pos)))
-                .with_rotation(rotation_of(inst.rot));
-            let made = crate::banner::spawn(
-                header, frame, vram, inst_scale, transform, commands, images, meshes, materials,
-            );
-            if made.is_some() {
-                continue;
-            }
-            warn!("start banner: nothing to bake, shown as its model");
-        }
+        // The banner waves from flat.
+        let banner = inst.model_name == "startbanner";
+        let flat;
+        let frame = if banner {
+            flat = crate::banner::flat(frame);
+            &flat
+        } else {
+            frame
+        };
         // The mesh of a model at a scale is the same for every instance of it (the crates of a
-        // level are dozens), so it is built once. The flame jet is lit per instance: it is built
-        // each time. (Its atlas is shared all the same, by its texels.)
-        let cacheable = inst.model_name != "flamejet";
+        // level are dozens), so it is built once. The flame jet is lit per instance and the
+        // banner is laid flat: those are built each time. (Their atlases are shared all the same,
+        // by their texels.)
+        let cacheable = !banner && inst.model_name != "flamejet";
         let key = (inst.model, inst_scale);
         let (mut parts, atlas) = match cacheable.then(|| built.get(&key)).flatten() {
             Some(cached) => cached.clone(),
@@ -808,6 +807,7 @@ pub fn spawn(
                 0,
             );
         }
+        let cloth = banner.then(|| parts.clone());
         let parts = spawn_parts(
             parts,
             base,
@@ -819,6 +819,12 @@ pub fn spawn(
             subtract_materials,
             0,
         );
+        if let Some(cloth) = cloth {
+            commands.spawn(crate::banner::Cloth::new(
+                header, frame, inst_scale, &cloth, &parts,
+            ));
+            continue;
+        }
         if header
             .animations
             .first()
