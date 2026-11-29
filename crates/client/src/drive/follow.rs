@@ -47,6 +47,13 @@ impl View {
         transform.rotate_local_z(self.roll * std::f32::consts::TAU);
         transform
     }
+
+    /// The roll between `a` and `b`, in radians: the short way round, since the sim's angles
+    /// wrap (a roll of -1 next to one of 0xfff is no turn at all).
+    fn roll_between(a: &View, b: &View, t: f32) -> f32 {
+        let delta = (b.roll - a.roll + 0.5).rem_euclid(1.0) - 0.5;
+        (a.roll + delta * t) * std::f32::consts::TAU
+    }
 }
 
 pub(super) fn view_of(camera: &camera::CameraDc) -> View {
@@ -199,7 +206,7 @@ pub(super) fn chase(
         target = pivot + turn * (target - pivot);
     }
     // The roll's sign (which way the horizon tilts) is a guess.
-    let roll = (a.roll + (b.roll - a.roll) * t) * std::f32::consts::TAU;
+    let roll = View::roll_between(&a, &b, t);
     for mut transform in &mut cameras {
         transform.translation = eye;
         transform.look_at(target, Vec3::Y);
@@ -222,7 +229,7 @@ pub(super) fn chase_extra(
         let (a, b) = (view.previous_view, view.current_view);
         let eye = a.eye.lerp(b.eye, t);
         let target = a.target.lerp(b.target, t);
-        let roll = (a.roll + (b.roll - a.roll) * t) * std::f32::consts::TAU;
+        let roll = View::roll_between(&a, &b, t);
         transform.translation = eye;
         transform.look_at(target, Vec3::Y);
         transform.rotate_local_z(roll);
