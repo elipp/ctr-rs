@@ -827,7 +827,7 @@ const WAKE_BURST_PARTICLES: u8 = 10;
 fn update_wake(d: &mut Driver) {
     d.wake_particles = 0;
     let y = d.inst_pos[1];
-    let shown = y < WATERLINE_Y && y >= WAKE_VISIBLE_MIN_Y && d.split_line;
+    let shown = (WAKE_VISIBLE_MIN_Y..WATERLINE_Y).contains(&y) && d.split_line;
     if !shown {
         if y > WATERLINE_Y {
             d.split_line = false;

@@ -34,7 +34,6 @@
     left: 0; right: 0; flex-wrap: wrap; box-sizing: border-box;
     padding: 4px max(8px, env(safe-area-inset-right)) 4px max(20px, env(safe-area-inset-left));
   }
-  #touch-map { margin-left: auto; }
   .touch button {
     min-width: 44px; height: 44px; padding: 0 10px; touch-action: manipulation;
     font: 10px "Press Start 2P", monospace; color: #fff; background: rgb(16 23 63 / 0.75);
@@ -97,6 +96,7 @@
 <input id="typing" type="text" autocomplete="off" autocapitalize="off" autocorrect="off"
   spellcheck="false" enterkeyhint="send" tabindex="-1" aria-label="Chat or command" disabled>
 <div id="touch-game" class="touch" hidden>
+  <button id="touch-racer" type="button">Character</button>
   <button type="button" data-key="Escape">Menu</button>
   <button id="touch-full" type="button" aria-label="Full screen" hidden>
     <svg class="enter" viewBox="0 0 20 20" shape-rendering="crispEdges" aria-hidden="true"><path d="M2 7V2H7M13 2H18V7M18 13V18H13M7 18H2V13"/></svg>
@@ -109,9 +109,6 @@
   <button type="button" data-key="Tab">Tab</button>
   <button id="touch-paste" type="button">Paste</button>
   <button type="button" data-key="Escape">Close</button>
-  <!-- Until there are pickers for these. -->
-  <button id="touch-map" type="button" aria-label="Next map">Map</button>
-  <button id="touch-racer" type="button" aria-label="Next racer">Racer</button>
 </div>
 <div id="drop">
   <h1><a href="../">CTR-RS</a></h1>
@@ -253,8 +250,7 @@ let menuOpen = false;
 let typed = null;
 let consoleArea = null;
 // (The line takes all key presses while it is open, so these are not keys.)
-let levelStep = 0;
-let racerStep = 0;
+let racerMenu = false;
 
 const KEY_CODES = { Enter: 13, Escape: 27, Tab: 9, ArrowUp: 38, ArrowDown: 40, PageUp: 33, PageDown: 34 };
 function pressKey(code) {
@@ -305,15 +301,10 @@ window.ctrTakeTyped = () => {
   typed = null;
   return text;
 };
-window.ctrTakeLevelStep = () => {
-  const step = levelStep;
-  levelStep = 0;
-  return step;
-};
-window.ctrTakeRacerStep = () => {
-  const step = racerStep;
-  racerStep = 0;
-  return step;
+window.ctrTakeRacerMenu = () => {
+  const asked = racerMenu;
+  racerMenu = false;
+  return asked;
 };
 // How far up from the page's bottom the game has to keep clear of the keyboard and the buttons.
 window.ctrKeyboardInset = () =>
@@ -326,8 +317,7 @@ for (const button of document.querySelectorAll(".touch button")) {
   button.addEventListener("mousedown", (e) => e.preventDefault());
   if (button.dataset.key) button.addEventListener("click", () => pressKey(button.dataset.key));
 }
-document.getElementById("touch-map").addEventListener("click", () => levelStep++);
-document.getElementById("touch-racer").addEventListener("click", () => racerStep++);
+document.getElementById("touch-racer").addEventListener("click", () => (racerMenu = true));
 document.getElementById("touch-paste").addEventListener("click", () => window.ctrPaste());
 
 typing.addEventListener("input", () => (typed = typing.value));

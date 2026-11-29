@@ -5580,10 +5580,13 @@ dependencies = [
  "bitcode",
  "bytes",
  "iroh",
+ "map",
  "n0-future",
+ "race",
  "realm-proto",
  "score",
  "tokio",
+ "vehicle",
 ]
 
 [[package]]
@@ -7547,6 +7550,7 @@ dependencies = [
 name = "score-server"
 version = "0.1.0"
 dependencies = [
+ "bitcode",
  "data-encoding",
  "instance",
  "iroh",

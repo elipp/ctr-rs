@@ -38,9 +38,9 @@ impl Layer {
 /// not reorder a single float sum).
 fn dot(a: &[f32], b: &[f32]) -> f32 {
     let mut acc = [0.0f32; 8];
-    let (a8, b8) = (a.chunks_exact(8), b.chunks_exact(8));
-    let (a_rest, b_rest) = (a8.remainder(), b8.remainder());
-    for (a, b) in a8.zip(b8) {
+    let (a8, a_rest) = a.as_chunks::<8>();
+    let (b8, b_rest) = b.as_chunks::<8>();
+    for (a, b) in a8.iter().zip(b8) {
         for i in 0..8 {
             acc[i] += a[i] * b[i];
         }
@@ -107,10 +107,7 @@ impl Actor {
                 _ => None,
             }
             .ok_or_else(|| format!("{name}'s data offsets are wrong"))?;
-            Ok(raw
-                .chunks_exact(4)
-                .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
-                .collect())
+            Ok(raw.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect())
         };
         // The shape of a layer's weight, read off the header: the bias and the next layer must
         // agree with it.

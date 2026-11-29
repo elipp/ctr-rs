@@ -209,39 +209,39 @@ pub(crate) const COMMANDS: &[Spec] = &[
         &[
             node(
                 "create",
-                "Open a lobby for others to join",
+                "Open a multiplayer lobby",
                 &[
-                    leaf("private", "Join by address only (the default)"),
-                    takes("public", "Listed for anyone to find", "[name, Up/Down]"),
+                    leaf("private", "Join by direct address (default)"),
+                    takes("public", "Publicly listed", "[name, Up/Down]"),
                 ],
             ),
             takes("join", "Join a lobby", "<address>"),
-            takes("spectate", "Watch a lobby's races", "[address]"),
-            leaf("close", "Leave the lobby, or close it if ours"),
+            takes("spectate", "Spectate a lobby", "[address]"),
+            leaf("close", "Leave/close a lobby"),
         ],
     ),
     node(
         "race",
-        "The lobby's race (host only)",
+        "Race commands",
         &[
-            leaf("start", "Count down to a race here"),
-            leaf("relic", "Relic race: time crates freeze the clock"),
-            leaf("time-trial", "Time trial mode"),
-            leaf("restart", "Count down to the race again"),
-            leaf("stop", "End the race for everyone"),
+            leaf("start", "Start a race"),
+            leaf("relic", "Start a relic race"),
+            leaf("time-trial", "Start a time trial"),
+            leaf("restart", "Restart a race"),
+            leaf("stop", "End a race"),
         ],
     ),
     Spec {
         name: "bots",
-        about: "Bots in the lobby's races (host only)",
+        about: "Bot settings in races (host only)",
         options: &[
             leaf("off", "No bots"),
             leaf("easy", "Easy bots"),
-            leaf("medium", "Medium bots (the default)"),
+            leaf("medium", "Medium bots (default)"),
             leaf("hard", "Hard bots"),
-            leaf("brain", "Bots the learned policy drives (the default)"),
-            leaf("retail", "Retail's bots, on the bot paths"),
-            leaf("ordered", "Bots in pool order, then repeats (the default)"),
+            leaf("brain", "Machine-learning bots (default)"),
+            leaf("retail", "Retail bots"),
+            leaf("ordered", "Bots in pool order, then repeats (default)"),
             leaf("random", "Bots at random, then repeats"),
             Spec {
                 name: "pool",
@@ -253,7 +253,7 @@ pub(crate) const COMMANDS: &[Spec] = &[
             #[cfg(not(target_arch = "wasm32"))]
             Spec {
                 name: "policy",
-                about: "The \"brain\" bots drive with: file or default",
+                about: "The \"brain\"/policy bots drive with: file or default",
                 options: &[leaf("default", "BRAIN_POLICY, or else the built-in one")],
                 arg: Some("[<file>]"),
             },
@@ -262,8 +262,8 @@ pub(crate) const COMMANDS: &[Spec] = &[
     },
     Spec {
         name: "autopilot",
-        about: "Let a bot \"brain\" drive our kart",
-        options: &[leaf("on", "The policy drives"), leaf("off", "We drive")],
+        about: "Let a bot \"brain\" drive your kart",
+        options: &[leaf("on", "Autopilot on"), leaf("off", "Autopilot off")],
         arg: None,
     },
     Spec {
@@ -274,18 +274,18 @@ pub(crate) const COMMANDS: &[Spec] = &[
     },
     node(
         "practice",
-        "Practice a shortcut, in a free drive alone",
+        "Save/load a practice point (free drive only)",
         &[
-            leaf("set", "Mark where the kart is"),
-            leaf("run-up", "Drive the last 2 s up to the mark again"),
+            leaf("set", "Set a practice point"),
+            leaf("run-up", "Reset to 2s before a practice point"),
         ],
     ),
     node(
         "cup",
         "A series of races with points",
         &[
-            takes("create", "Make and keep a cup", "<name> <tracks> <laps>"),
-            takes("start", "Count down to a cup's first race", "<name>"),
+            takes("create", "Make and save a cup", "<name> <tracks> <laps>"),
+            takes("start", "Start a cup", "<name>"),
             takes(
                 "random",
                 "A cup of random tracks (host only)",
@@ -302,11 +302,11 @@ pub(crate) const COMMANDS: &[Spec] = &[
     takes("promote", "Make a player the host (host only)", "<player>"),
     Spec {
         name: "track",
-        about: "Go to a track",
-        options: &[leaf("list", "Print the tracks")],
+        about: "Change track",
+        options: &[leaf("list", "Print available tracks")],
         arg: Some("[name, Up/Down]"),
     },
-    takes("character", "Who to drive", "[name, Up/Down]"),
+    takes("character", "Change character", "[name, Up/Down]"),
     node(
         "config",
         "Change a setting",
@@ -314,7 +314,7 @@ pub(crate) const COMMANDS: &[Spec] = &[
             "set",
             "Change a setting",
             &[
-                takes("nick", "The name others see (12 at most)", "<name>"),
+                takes("nick", "Set your nickname", "<name>"),
                 // (A browser has none of these four: see `config.rs`.)
                 #[cfg(not(target_arch = "wasm32"))]
                 node(
@@ -328,8 +328,8 @@ pub(crate) const COMMANDS: &[Spec] = &[
                 #[cfg(not(target_arch = "wasm32"))]
                 node(
                     "fullscreen",
-                    "Fill the screen, no value toggles",
-                    &[leaf("on", "Fill the screen"), leaf("off", "In a window")],
+                    "Full screen mode",
+                    &[leaf("on", "Fullscreen"), leaf("off", "Windowed")],
                 ),
                 takes("fps-max", "Frame limit, 0 for none", "<frames a second>"),
                 #[cfg(not(target_arch = "wasm32"))]
@@ -339,16 +339,12 @@ pub(crate) const COMMANDS: &[Spec] = &[
                     "<1 to 8>",
                 ),
                 #[cfg(target_arch = "wasm32")]
-                takes(
-                    "render-scale",
-                    "How much of the resolution to draw",
-                    "<0.25 to 1>",
-                ),
+                takes("render-scale", "Resolution scaling", "<0.25 to 1>"),
                 // (A browser has no msaa either, see `config.rs`.)
                 #[cfg(not(target_arch = "wasm32"))]
                 node(
                     "msaa",
-                    "Anti-aliasing samples of the cameras",
+                    "Anti-aliasing mode",
                     &[
                         leaf("off", "None (fastest)"),
                         leaf("2", "2 samples"),
@@ -357,14 +353,14 @@ pub(crate) const COMMANDS: &[Spec] = &[
                 ),
                 node(
                     "shader-effects",
-                    "Heat shimmer and the clock's trail",
-                    &[leaf("on", "Draw them"), leaf("off", "Skip them (faster)")],
+                    "Shader effects",
+                    &[leaf("on", "Enabled"), leaf("off", "Disabled (faster)")],
                 ),
                 node(
                     "global-voices",
                     "Others' voice lines heard from anywhere",
                     &[
-                        leaf("on", "Full volume, wherever the kart is"),
+                        leaf("on", "Full volume, wherever the kart is (retail)"),
                         leaf("off", "Heard from where the kart is"),
                     ],
                 ),
@@ -380,24 +376,25 @@ pub(crate) const COMMANDS: &[Spec] = &[
                     "volume",
                     "Music, effects and voices",
                     &[
-                        takes("music", "Music volume, 100 is the game's", "<0-100>"),
-                        takes("sfx", "Effects volume, 100 is the game's", "<0-100>"),
-                        takes("voice", "Voice volume, 100 is the game's", "<0-100>"),
+                        takes("music", "Music volume", "<0-100>"),
+                        takes("sfx", "Effects volume", "<0-100>"),
+                        takes("voice", "Voice volume", "<0-100>"),
                     ],
                 ),
             ],
         )],
     ),
     leaf("version", "Show the version of this build"),
+    leaf("welcome", "Show the welcome box again"),
     leaf("clear", "Empty the console"),
     node(
         "net",
-        "The connection to the others",
+        "Network connection settings",
         &[
             leaf("info", "How each peer is connected"),
             Spec {
                 name: "smoothing",
-                about: "How karts ease after a rollback",
+                about: "Interpolation after a rollback",
                 options: &[
                     leaf("ping", "By the round trip to each player"),
                     leaf("replay", "By how far the rollbacks replay"),
@@ -405,13 +402,8 @@ pub(crate) const COMMANDS: &[Spec] = &[
                 arg: Some("<like 120ms>"),
             },
             node(
-                "rollbacks",
-                "A toast for each rollback",
-                &[leaf("on", "Show them"), leaf("off", "Stop showing them")],
-            ),
-            node(
                 "relay",
-                "Relays besides the public ones",
+                "Additional relay servers",
                 &[
                     takes("add", "Use this relay too, from the next lobby", "<url>"),
                     leaf("clear", "Drop added relays, from the next lobby"),
@@ -420,8 +412,8 @@ pub(crate) const COMMANDS: &[Spec] = &[
                         "only",
                         "Hide your address behind the relay",
                         &[
-                            leaf("on", "Never connect straight (slower, private)"),
-                            leaf("off", "Connect straight when possible"),
+                            leaf("on", "Never direct (slower, private)"),
+                            leaf("off", "Always direct (when possible)"),
                         ],
                     ),
                 ],
@@ -430,35 +422,38 @@ pub(crate) const COMMANDS: &[Spec] = &[
     ),
     node(
         "cache",
-        "The custom tracks other players sent",
-        &[leaf("purge", "Delete them")],
+        "Cache-related commands",
+        &[leaf("purge", "Clear cache (custom maps etc.)")],
     ),
     node(
         "score",
-        "The leaderboards of relic races and time trials",
+        "Leaderboards (relic race, time trial)",
         &[
             node(
                 "submit",
-                "Send your best on a track to its board",
+                "Send your PB to the board",
                 &[
-                    takes("relic", "Your relic race best", "[track]"),
-                    takes("time-trial", "Your time trial best", "[track]"),
+                    takes("relic", "Relic race", "[track]"),
+                    takes("time-trial", "Time trial", "[track]"),
                 ],
             ),
             node(
                 "top",
-                "List the first of a track's board",
+                "List the best times",
                 &[
                     takes("relic", "The relic race board", "[track]"),
                     takes("time-trial", "The time trial board", "[track]"),
                 ],
             ),
-            leaf("forget", "Delete you and your runs from the boards"),
+            leaf("forget", "Delete your data from the boards"),
             node(
                 "key",
-                "The key that is you on the boards",
+                "Your private key",
                 &[
-                    leaf("export", "Print it, to back it up or move it (keep it secret)"),
+                    leaf(
+                        "export",
+                        "Print it, to back it up or move it (keep it secret)",
+                    ),
                     takes("import", "Replace ours with an exported one", "<key>"),
                 ],
             ),
@@ -690,6 +685,7 @@ mod tests {
                 "character",
                 "config",
                 "version",
+                "welcome",
                 "clear",
                 "net",
                 "cache",

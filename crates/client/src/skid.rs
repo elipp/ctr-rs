@@ -40,7 +40,7 @@ const LIFT: f32 = 4.0;
 /// The kart's fade anchor, which each vertex of its marks carries (in world units): the view's
 /// distance to it sets how bright the marks are (`skid.wesl`).
 const ATTRIBUTE_ANCHOR: MeshVertexAttribute =
-    MeshVertexAttribute::new("SkidAnchor", 0x73_6b_69_64, VertexFormat::Float32x3);
+    MeshVertexAttribute::new("SkidAnchor", u32::from_be_bytes(*b"skid") as u64, VertexFormat::Float32x3);
 
 /// What `skid.wesl` needs of retail's fade: the distances, and `vehicle::skid::intensity` as a
 /// table, the brightness at the full-intensity depth first and then past it for each count of

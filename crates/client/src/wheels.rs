@@ -24,7 +24,7 @@ const ATTRIBUTE_AXLE: MeshVertexAttribute =
 
 /// To which side of the kart a wheel is (xyz), and whether it is a right-hand one (w: 1 or 0).
 const ATTRIBUTE_SIDE: MeshVertexAttribute =
-    MeshVertexAttribute::new("WheelSide", 0x77_68_73_64, VertexFormat::Float32x4);
+    MeshVertexAttribute::new("WheelSide", u32::from_be_bytes(*b"whsd") as u64, VertexFormat::Float32x4);
 
 /// What `wheels.wesl` needs to pick a picture: retail's table of them by the angle, and how many
 /// the atlas has.

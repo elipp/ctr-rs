@@ -113,17 +113,20 @@ pub fn model_positions(
     parts
 }
 
+/// A part's positions and colours.
+pub type PartVertices = (Vec<[f32; 3]>, Vec<[f32; 4]>);
+
 /// What changes between the poses of a model whose colours change too: the positions and the
 /// colours of the parts [`model_mesh`] makes of `header` in `frame`, in the same order.
 pub fn model_vertices(
     header: &ModelHeader,
     frame: &Frame,
     inst_scale: [i16; 3],
-) -> [(Vec<[f32; 3]>, Vec<[f32; 4]>); PARTS] {
+) -> [PartVertices; PARTS] {
     let k: [f32; 3] = std::array::from_fn(|a| {
         header.scale[a] as f32 / 4096.0 * inst_scale[a] as f32 / 4096.0 * SCALE
     });
-    let mut parts: [(Vec<[f32; 3]>, Vec<[f32; 4]>); PARTS] = Default::default();
+    let mut parts: [PartVertices; PARTS] = Default::default();
     for tri in header.triangles(frame) {
         let texture = tri
             .texture

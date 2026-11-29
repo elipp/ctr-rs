@@ -56,7 +56,7 @@ fn clip(corners: [(Vertex, f32); 3], above: bool) -> Vec<Vertex> {
 /// the line (or on it) and the faces under it. The triangles keep their winding.
 pub fn split(part: &MeshPart, heights: &[f32]) -> (MeshPart, MeshPart) {
     let (mut over, mut under) = (MeshPart::default(), MeshPart::default());
-    for tri in part.indices.chunks_exact(3) {
+    for tri in part.indices.as_chunks::<3>().0 {
         let corners = [0, 1, 2].map(|k| (Vertex::of(part, tri[k]), heights[tri[k] as usize]));
         for (half, above) in [(&mut over, true), (&mut under, false)] {
             let polygon = clip(corners, above);

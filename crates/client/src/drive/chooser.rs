@@ -3,8 +3,10 @@
 //! in that player's part of the window, with the pick's profile beside it. The portraits shrink
 //! to fit the part ([`fit`]): with 2 or 4 players a part is only 120 of the 240 lines tall.
 //!
-//! While it is open the player's kart gets a neutral pad (`drive_tick`): it coasts, as the first
-//! player's does online while the pause menu is open.
+//! However it is opened (its key, Select, the pause menu's Character select, `/character`, the
+//! page's button), it is the same menu, and it pauses what the pause menu does (`pause::Hold`).
+//! In a lobby's race, which goes on, the player's kart gets a neutral pad instead (`drive_tick`):
+//! it coasts, as the first player's does while the pause menu is open.
 //!
 //! The first player's pick goes the way `/character` does (the lobby may refuse it, and says so).
 //! The others' karts are swapped here, offline only (the change is not in the rollback's
@@ -25,7 +27,7 @@ use crate::font::{CtrText, Fonts, TexelSize};
 use crate::hud_view::HudView;
 use crate::icon_grid::{self, HasIconGrid, Icons, Mode, SheetId, Steered};
 use crate::lobby::Lobby;
-use crate::pause::{BORDER, PANEL, PauseMenu, RacerMenu};
+use crate::pause::{BORDER, HoldSound, PANEL, Panel, PauseMenu};
 use crate::props::Sim;
 use crate::sound::{MENU_BACK_SFX, MENU_MOVE_SFX, MENU_TAKE_SFX, Sounds};
 use crate::CHARACTERS;
@@ -134,26 +136,41 @@ impl Chosen {
     }
 }
 
+/// `/character` alone, or the page's Character button: our first player's racer menu opens, as
+/// its key would open it.
+#[derive(Resource, Default)]
+pub(crate) struct RacerMenuAsked(bool);
+
+pub(super) fn ask(mut actions: MessageReader<Action>, mut asked: ResMut<RacerMenuAsked>) {
+    asked.0 |= actions.read().any(|a| matches!(a, Action::RacerMenu));
+    #[cfg(target_arch = "wasm32")]
+    {
+        asked.0 |= crate::web::take_racer_menu();
+    }
+}
+
 /// Opens and closes the menus, moves the picks, and takes them.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn input(
-    controller: Controller,
+    // The controller reads the keys, which a pick's Enter is then cleared from.
+    mut input: ParamSet<(Controller, ResMut<ButtonInput<KeyCode>>)>,
     mut drive: ResMut<Drive>,
     mut sim: ResMut<Sim>,
     mut chosen: ResMut<Chosen>,
     lobby: Res<Lobby>,
     race_on: Res<crate::race_on::RaceOn>,
-    mut pause: ResMut<PauseMenu>,
+    pause: Res<PauseMenu>,
     sounds: Option<Res<Sounds>>,
+    mut hold_sound: MessageWriter<HoldSound>,
     mut pointer: ResMut<ChooserPointer>,
+    mut menu_asked: ResMut<RacerMenuAsked>,
     mut kits: ResMut<crate::Kits>,
     mut actions: MessageWriter<Action>,
 ) {
-    // The pause menu has the controls (and the pads' buttons are its own then). Opened over
-    // its own racer menu (Escape), it takes it back.
-    if pause.open && pause.racer_menu == RacerMenu::Nested {
-        pause.racer_menu = RacerMenu::No;
-        if let Some(view) = drive.views.first_mut() {
+    // The pause menu has the controls (and the pads' buttons are its own then). Opened over the
+    // racer menus (Escape), it takes their place.
+    if pause.open {
+        for view in &mut drive.views {
             view.chooser.open = false;
         }
     }
@@ -171,16 +188,14 @@ pub(super) fn input(
     let pointed = pointer.pointed.take();
     let pointer_taken = pointer.taken.take();
     // (Taken even when it is open already: left set, it would open it again once closed.)
-    // Closed under it some other way (the views rebuilt), it would hold the pause for good.
-    if pause.racer_menu == RacerMenu::Nested && !drive.views.first().is_some_and(|v| v.chooser.open) {
-        pause.racer_menu = RacerMenu::Done;
-    }
-    // (Done unless it opens, below: the pause must still be ended.)
-    let asked = pause.racer_menu == RacerMenu::Asked;
-    if asked {
-        pause.racer_menu = RacerMenu::Done;
-    }
+    let asked = std::mem::take(&mut menu_asked.0);
+    // Opening and closing one may start or end the pause, which plays these: `pause::Hold`.
+    let mut hold_sound = |id| {
+        hold_sound.write(HoldSound(id));
+    };
     let mut picked = Vec::new();
+    let mut entered = false;
+    let controller = input.p0();
     for view in 0..drive.views.len() {
         let device = drive.views[view].device.clone();
         let mut stick = drive.views[view].chooser.stick;
@@ -192,21 +207,15 @@ pub(super) fn input(
         };
         let chooser = &mut drive.views[view].chooser;
         chooser.stick = stick;
-        let nested = view == 0 && (asked || pause.racer_menu == RacerMenu::Nested);
+        let toggle = taps.toggle || (view == 0 && asked);
         if !chooser.open {
             // (No menu in a race or a cup: the racers are fixed then.)
-            if !(taps.toggle || nested) || locked {
+            if !toggle || locked {
                 continue;
             }
             chooser.open_on(current);
-            if nested {
-                pause.racer_menu = RacerMenu::Nested;
-            }
-            sound(MENU_TAKE_SFX);
+            hold_sound(MENU_TAKE_SFX);
             continue;
-        }
-        if view == 0 && asked {
-            pause.racer_menu = RacerMenu::Nested;
         }
         let way = IVec2::new(
             taps.right as i32 - taps.left as i32,
@@ -225,23 +234,19 @@ pub(super) fn input(
             chooser.pick = icon;
         }
         if taps.take || clicked.is_some() {
+            entered |= taps.take && matches!(device, super::Device::Primary);
             chooser.open = false;
             picked.push((view, chooser.pick));
-            if nested {
-                // (The menu sounds it as the pause ends.)
-                pause.racer_menu = RacerMenu::Done;
-            } else {
-                sound(MENU_TAKE_SFX);
-            }
-        } else if taps.back || taps.toggle {
+            hold_sound(MENU_TAKE_SFX);
+        } else if taps.back || toggle {
             chooser.open = false;
-            if nested {
-                // (The menu sounds it as it reopens.)
-                pause.racer_menu = RacerMenu::Back;
-            } else {
-                sound(MENU_BACK_SFX);
-            }
+            hold_sound(MENU_BACK_SFX);
         }
+    }
+    // (Or the command line opens too: `command::open`.)
+    if entered {
+        input.p1().clear_just_pressed(KeyCode::Enter);
+        input.p1().clear_just_pressed(KeyCode::NumpadEnter);
     }
     for (view, character) in picked {
         if view == 0 {
@@ -357,6 +362,26 @@ pub(super) struct ChooserUi;
 #[derive(Component)]
 pub(super) struct ChooserName(usize);
 
+/// The button that takes the pick, under the profile of view `.0`'s menu.
+#[derive(Component)]
+pub(super) struct ChooserHint(usize);
+
+/// Above [`ChooserHint`], in texels.
+const HINT_GAP: usize = 6;
+
+/// What takes the pick on `device` (`Controller::menu`'s `take`): Enter on the keyboard, a second
+/// set of keys' hop, Cross.
+fn take_prompt(device: &super::Device) -> crate::prompt::Prompt {
+    use crate::pad_glyph::PadGlyph;
+    use crate::prompt::Prompt;
+    match device {
+        super::Device::Keys(controls) => {
+            Prompt::bound(PadGlyph::Cross, controls.keys(crate::controls::Control::Hop), "select")
+        }
+        _ => Prompt::new(PadGlyph::Cross, KeyCode::Enter, "select"),
+    }
+}
+
 /// The fill of stat `stat` (of [`STATS`]) of view `view`'s profile.
 #[derive(Component)]
 pub(super) struct ChooserBar {
@@ -375,7 +400,8 @@ struct Layout {
 fn fit(area: Vec2, label: usize, name: usize) -> Layout {
     let profile = name.max(label + 4 + BAR);
     let line = Font::Middle.line_height();
-    let profile_height = line + 3 + STATS.len() * (line + 3);
+    // The name, the stats, and the hint, whose keycap is a little taller than a line.
+    let profile_height = line + 3 + STATS.len() * (line + 3) + HINT_GAP + line + 3;
     let layout = |portrait| Layout { portrait, profile };
     for portrait in PORTRAIT_SIZES {
         let grid = icon_grid::extent(CHARACTERS.len(), COLUMNS, portrait, true);
@@ -404,9 +430,16 @@ pub(super) fn show(
     roots: Query<(Entity, &HudView), With<ChooserUi>>,
     mut names: Query<
         (&ChooserName, &mut CtrText),
-        Without<icon_grid::GridCaption<ChooserPointer>>,
+        (Without<icon_grid::GridCaption<ChooserPointer>>, Without<ChooserHint>),
     >,
     mut bars: Query<(&ChooserBar, &mut Node)>,
+    (last, mut hints): (
+        Res<crate::last_input::LastInput>,
+        Query<
+            (&ChooserHint, &mut CtrText),
+            (Without<ChooserName>, Without<icon_grid::GridCaption<ChooserPointer>>),
+        >,
+    ),
     mut frames: icon_grid::Frames<ChooserPointer>,
     mut captions: icon_grid::Captions<ChooserPointer>,
 ) {
@@ -465,6 +498,15 @@ pub(super) fn show(
             text.text = CHARACTERS[pick].to_string();
         }
     }
+    for (hint, mut text) in &mut hints {
+        let Some(local) = views.get(hint.0).filter(|v| v.chooser.open) else {
+            continue;
+        };
+        let wanted = take_prompt(&local.device).text(last.pad_of(&local.device));
+        if text.text != wanted {
+            text.text = wanted;
+        }
+    }
     for (bar, mut node) in &mut bars {
         let Some(pick) = pick(bar.view) else {
             continue;
@@ -514,6 +556,7 @@ fn spawn(
                 border: UiRect::axes(size.x(1), size.y(1)),
                 ..default()
             },
+            Panel,
             BackgroundColor(PANEL),
             BorderColor::all(BORDER),
         ))
@@ -605,6 +648,16 @@ fn spawn(
             BackgroundColor(BAR_FILL),
         ));
     }
+    // (Its text follows the last input: `show`.)
+    commands.spawn((
+        ChildOf(column),
+        ChooserHint(view),
+        CtrText::new("", Font::Middle, crate::toast::gradient(crate::portrait_row::DIM)),
+        Node {
+            margin: UiRect::top(size.y(HINT_GAP)),
+            ..default()
+        },
+    ));
     root
 }
 

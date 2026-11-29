@@ -81,7 +81,7 @@ pub(super) fn sync(
     let sky = skies
         .iter()
         .find(|(view, _, _)| view.0 == 0)
-        .map(|(_, projection, camera)| (projection, camera.clear_color.clone()));
+        .map(|(_, projection, camera)| (projection, camera.clear_color));
     for entity in &extras {
         builder.commands.entity(entity).try_despawn();
     }
@@ -144,13 +144,13 @@ pub(super) fn sync(
         let birth = race::Kart::birth(&track.0, slot, &spec);
         let device = match free.pop() {
             Some(pad) => Device::Pad(pad),
-            None if view == 1 => Device::Keys(Controls::second()),
+            None if view == 1 => Device::Keys(Box::new(Controls::second())),
             None => {
                 toasts.write(Toast::new(
                     format!("Player {} has no pad: connect one, then /players again", view + 1),
                     4000,
                 ));
-                Device::Keys(Controls::none())
+                Device::Keys(Box::new(Controls::none()))
             }
         };
         let kart = builder.spawn_in(
@@ -165,8 +165,8 @@ pub(super) fn sync(
             &mut builder.commands,
             view,
             projection,
-            camera.clear_color.clone(),
-            sky.clone(),
+            camera.clear_color,
+            sky,
         );
         let mut view = LocalView::new(&track, &birth.driver, slot, device);
         view.spec = Some(spec);

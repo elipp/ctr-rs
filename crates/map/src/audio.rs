@@ -24,7 +24,7 @@ const MAX_RANGES: usize = 40;
 /// What differs between the disc and the one the patch makes, for people to read.
 pub fn audit(original: &Path, patch: &Path) -> io::Result<String> {
     let bytes: Arc<[u8]> = std::fs::read(patch)?.into();
-    let old = || Ok(loader::disc::open_file(original)?);
+    let old = || loader::disc::open_file(original);
     let new = || xdelta::Patched::new(loader::disc::open_file(original)?, bytes.clone());
     let mut out = String::new();
 
@@ -252,7 +252,7 @@ pub fn carve(
     reverb: Option<u8>,
     own_pack_only: bool,
 ) -> io::Result<Option<crate::Audio>> {
-    let old = || Ok(loader::disc::open_file(original)?);
+    let old = || loader::disc::open_file(original);
     let new = || xdelta::Patched::new(loader::disc::open_file(original)?, patch.clone());
     let mut audio = crate::Audio {
         level,
@@ -397,8 +397,11 @@ fn events(data: &[u8], mut at: usize) -> Vec<Event> {
 struct Music {
     instruments: Vec<loader::howl::Instrument>,
     drums: Vec<loader::howl::Drum>,
-    songs: Vec<(i16, i16, Vec<(bool, Vec<Event>)>)>,
+    songs: Vec<(i16, i16, Vec<Sequence>)>,
 }
+
+/// Whether it is the drums, and its notes.
+type Sequence = (bool, Vec<Event>);
 
 fn music(c: &loader::howl::Cseq) -> Music {
     Music {
@@ -524,7 +527,7 @@ pub struct PackChange {
 
 /// The song packs of the patch that do not sound like the game's.
 pub fn changed_packs(original: &Path, patch: &Arc<[u8]>) -> io::Result<Vec<PackChange>> {
-    let old = || Ok(loader::disc::open_file(original)?);
+    let old = || loader::disc::open_file(original);
     let new = || xdelta::Patched::new(loader::disc::open_file(original)?, patch.clone());
     let ((mut a, x), (mut b, y)) = (open_howl_with(old)?, open_howl_with(new)?);
     let tempos = |c: &Option<loader::howl::Cseq>| -> Vec<i16> {
@@ -562,7 +565,7 @@ pub fn changed_packs(original: &Path, patch: &Arc<[u8]>) -> io::Result<Vec<PackC
 /// The levels whose reverb mode the patched executable changes, with the mode the game has and
 /// the one the patch gives (`data.reverbMode`).
 pub fn changed_reverbs(original: &Path, patch: &Arc<[u8]>) -> io::Result<Vec<(usize, u8, u8)>> {
-    let old = || Ok(loader::disc::open_file(original)?);
+    let old = || loader::disc::open_file(original);
     let new = || xdelta::Patched::new(loader::disc::open_file(original)?, patch.clone());
     let (Some(a), Some(b)) = (read_file_with(old, EXE)?, read_file_with(new, EXE)?) else {
         return Ok(Vec::new());

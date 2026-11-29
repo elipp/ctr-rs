@@ -75,6 +75,8 @@ fn invalid(msg: impl Into<String>) -> io::Error {
 }
 
 type PatchedDisc = RawSectorReader<xdelta::Patched<FileDisc>>;
+/// The strings of a language file.
+type Strings = Vec<Vec<u8>>;
 
 /// A patch read against the disc: both discs open, and what the patch changes in `BIGFILE.BIG`.
 pub struct Scan {
@@ -228,7 +230,7 @@ impl Scan {
 
     /// The English strings of the disc and of the patched one; none if either won't parse (the
     /// maps are then named for the retail tracks).
-    fn track_names(&mut self) -> Option<(Vec<Vec<u8>>, Vec<Vec<u8>>)> {
+    fn track_names(&mut self) -> Option<(Strings, Strings)> {
         let entry = BigIndex::LANGUAGE_FILE.nth(loader::lng::ENGLISH).get();
         let retail = loader::lng::parse(&self.big.read(&mut self.disc, entry).ok()?).ok()?;
         let patched = self.new_big.read(&mut self.new_disc, entry).ok()?;

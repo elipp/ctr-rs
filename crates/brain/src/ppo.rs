@@ -249,12 +249,12 @@ impl<'a> Trainer<'a> {
         let (t, n) = (self.config.steps, self.envs.len());
         let (gamma, lambda) = (self.config.gamma, self.config.lambda);
         let mut adv = vec![0.0; t * n];
-        for e in 0..n {
+        for (e, &last) in last_values.iter().enumerate().take(n) {
             let mut running = 0.0;
             for s in (0..t).rev() {
                 let i = s * n + e;
                 let go_on = if r.cut[i] { 0.0 } else { 1.0 };
-                let next = if s + 1 == t { last_values[e] } else { r.values[i + n] };
+                let next = if s + 1 == t { last } else { r.values[i + n] };
                 let delta = r.rewards[i] + gamma * next * go_on - r.values[i];
                 running = delta + gamma * lambda * go_on * running;
                 adv[i] = running;

@@ -1,7 +1,7 @@
 //! The client: the race on the keyboard, see `drive.rs`, and, with `/debug viewer`, a fly-through
 //! viewer for a track's geometry (textured). There are no command line options: the level is 0
-//! and the racer the one driven last time (`config.rs`), and `]` / Page Up and `[` / Page Down
-//! switch to the next and the previous level, `.` and `,` to the next and the previous racer. The
+//! and the racer the one driven last time (`config.rs`); `/track` and `/character` (or the menus)
+//! change them. The
 //! disc image is `CTR_BIN`, the `iso` of the config, or `assets/ctr-u.bin`
 //! in a debug build; without one a file dialog asks for it (see `disc.rs`).
 //!
@@ -29,6 +29,8 @@ mod accordion;
 mod animation;
 mod assets;
 mod banner;
+mod bands;
+mod blink;
 mod between;
 mod billboard;
 mod command;
@@ -60,7 +62,9 @@ mod hud_view;
 mod icon_grid;
 mod icons;
 mod kart;
+mod key_hints;
 mod laps;
+mod last_input;
 mod learned;
 mod leaderboard;
 mod lights;
@@ -68,6 +72,7 @@ mod loading;
 mod lobby;
 mod lobby_list;
 mod maps;
+mod match_found;
 mod mask;
 mod mesh_stats;
 mod mesh_write;
@@ -76,17 +81,21 @@ mod names;
 mod nav;
 mod nav_edit;
 mod ordered;
+mod pad_glyph;
 mod paths;
 mod pause;
 mod place;
 mod podium;
 mod portrait_row;
 mod probe;
+mod prompt;
 mod projectile;
 
 mod pb;
+mod recordings;
 mod player;
 mod props;
+mod quick_ready;
 mod race_on;
 mod replay;
 mod public_lobbies;
@@ -119,6 +128,7 @@ mod unlit;
 mod version;
 mod weapon;
 mod weather;
+mod welcome;
 #[cfg(target_arch = "wasm32")]
 mod web;
 mod wheels;
@@ -158,17 +168,23 @@ fn log_filter() -> String {
 
 fn main() {
     crash::install();
+    scene::stage("main: start");
     #[cfg(target_arch = "wasm32")]
     {
         web::take_kept();
+        scene::stage("main: kept store taken");
         web::take_disc_image();
     }
     let track_id = 0;
     let mut config = config::Config::load();
     disc::locate(&mut config);
+    scene::stage("main: disc located");
     disc::prepare();
+    scene::stage("main: disc prepared");
     maps::make_builtins();
+    scene::stage("main: builtin maps made");
     maps::load();
+    scene::stage("main: maps loaded");
     #[cfg(target_arch = "wasm32")]
     web::release_disc();
     // The character driven last time.
@@ -178,6 +194,7 @@ fn main() {
         .unwrap_or(0);
     let options = Options { racer };
     let LevelData { level, dram, vram } = load_level(track_id, instance::lev_init::LevMode::Arcade);
+    scene::stage("main: level loaded");
     let Shared {
         kart_parts,
         crate_explosion,
@@ -189,6 +206,7 @@ fn main() {
         fonts,
         digits,
     } = load_shared();
+    scene::stage("main: shared loaded");
     let loaded = Track(level, LevelId(track_id), instance::lev_init::LevMode::Arcade);
     let textures = Textures { dram, vram };
 
@@ -230,6 +248,7 @@ fn main() {
     #[cfg(target_arch = "wasm32")]
     let plugins = plugins.disable::<bevy::app::PanicHandlerPlugin>();
     app.add_plugins(plugins);
+    scene::stage("main: default plugins added");
     app.world_mut()
         .resource_mut::<bevy::app::MainScheduleOrder>()
         .insert_after(StateTransition, LevelChange);
@@ -248,6 +267,7 @@ fn main() {
         .expect("the default font can be replaced");
     font::register_bold(&mut app.world_mut().resource_mut());
     icons::register(&mut app.world_mut().resource_mut());
+    pad_glyph::register(&mut app.world_mut().resource_mut());
     let digits = place::BigDigits::new(digits, &mut app.world_mut().resource_mut());
     app.insert_resource(digits);
     app.insert_resource(ClearColor(Color::srgb(0.05, 0.06, 0.1)))
@@ -300,6 +320,7 @@ fn main() {
         .add_plugins(MaterialPlugin::<SubtractMaterial>::default())
         .add_plugins(unlit::UnlitPlugin)
         .add_plugins(between::BetweenPlugin)
+        .add_plugins(last_input::LastInputPlugin)
         .insert_resource(Time::<Fixed>::from_hz(GAME_TICK_HZ))
         .add_systems(
             FixedUpdate,
@@ -308,7 +329,6 @@ fn main() {
                 animate_water,
                 animate_scenery,
                 props::animate,
-                banner::wave,
                 // Driving ticks the objects with the karts (`drive_tick`).
                 props::tick_objects.run_if(not(drive::driving)),
                 props::pose_hazards,
@@ -329,6 +349,7 @@ fn main() {
                 props::set_crate_bias,
                 props::place_hazards,
                 fire::update,
+                banner::wave_cloths,
             )
                 .chain(),
         );
@@ -362,7 +383,9 @@ fn main() {
             },
             scene::keep_viewer_start,
         );
+    scene::stage("main: before sounds");
     app.insert_resource(sound::Sounds::load(disc::source()));
+    scene::stage("main: sounds loaded");
     app.add_plugins((
         drive::DrivePlugin,
         sound::SoundPlugin,
@@ -390,7 +413,6 @@ fn main() {
         .init_resource::<scene::Picked>()
         .add_systems(Update, (
                 switch_mode,
-                scene::racer_keys.before(scene::keep_picks),
                 scene::keep_picks,
             ),);
     app.insert_resource(scene_systems);
@@ -408,5 +430,6 @@ fn main() {
             single(&mut render.world_mut().resource_mut::<Schedules>());
         }
     }
+    scene::stage("main: app built, running");
     app.run();
 }

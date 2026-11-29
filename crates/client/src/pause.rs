@@ -29,12 +29,12 @@
 //! a special case on an `Item`. The menu is respawned whenever the `Vec<Entry>` compares unequal,
 //! so per-frame state (pick, grid cursor, scroll) lives in `PauseMenu`, not in entries.
 //!
-//! A free drive or a race alone stops while the menu is open. A lobby's race goes on, as the
-//! others are still racing: the menu only takes our controls, and our kart gets no input until
-//! it closes.
+//! A free drive or a race alone stops while the menu, or a racer menu, is open ([`Hold`]). A
+//! lobby's race goes on, as the others are still racing: the menu only takes our controls, and
+//! our kart gets no input until it closes.
 //!
 //! While it is open it takes the keyboard, as the command line does: its keys do not drive the
-//! kart, open the command line or switch the level.
+//! kart or open the command line.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::system::SystemParam;
@@ -55,6 +55,7 @@ use std::hash::BuildHasher;
 
 use crate::LevelNumber;
 use crate::about;
+use crate::prompt::Prompt;
 use crate::accordion::{self, Accordion, HasAccordion, Steer};
 use crate::bots_menu::{self, BotsItem};
 use crate::command::Action;
@@ -63,7 +64,7 @@ use crate::controls::{self, Control};
 use crate::cup_wizard::{self, CupItem, Draft, Go};
 use crate::font::{CtrText, Fonts, TexelSize};
 use crate::icon_grid::{self, HasIconGrid, Icons, Steered};
-use crate::lobby::Lobby;
+use crate::lobby::{Lobby, Queue};
 use crate::maps;
 use crate::public_lobbies::{self, PublicLobbies, Status};
 use crate::race_on::RaceOn;
@@ -84,8 +85,6 @@ pub struct PauseMenu {
     selected: usize,
     /// The item that was clicked, to take in the next update.
     clicked: Option<usize>,
-    /// The first player's racer menu as a submenu of this one; see [`RacerMenu`].
-    pub racer_menu: RacerMenu,
     /// The way the keyboard slides a volume, -1, 0 or 1: Left or Right is held.
     slide_keys: i32,
     /// The ways the left stick was pushed the last frame (right and up 1), to tap with it.
@@ -120,33 +119,67 @@ pub struct PauseMenu {
     /// which can't type, can still create with Create.
     lobby_name: String,
     private_lobby: bool,
+    /// The match found (by when it came) that the menu was taken down for.
+    ready_check: Option<f32>,
 }
 
-/// Hands the first player's racer menu (`chooser::input`) back and forth with Character select,
-/// so that leaving it lands back on that item. A racer menu opened by its own key is not this
-/// menu's, and leaves to the drive.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub enum RacerMenu {
-    #[default]
-    No,
-    /// Taken here: opens next update.
-    Asked,
-    /// Open for this menu. The menu opening (Escape) closes it.
-    Nested,
-    /// Left without a pick: the menu reopens next update.
-    Back,
-    /// Left with a pick (or never opened): the pause ends next update. Not ended by the racer
-    /// menu itself, as ending it cuts the sounds played in it, the pick's included.
-    Done,
+/// The pauses: ours, and the host's `/cup pause`. The one place that says so: the clock
+/// (`loading::hold_clock`) and the sounds ([`hold_sounds`]) go by it.
+#[derive(SystemParam)]
+pub(crate) struct Hold<'w> {
+    menu: Res<'w, PauseMenu>,
+    drive: Option<Res<'w, crate::drive::Drive>>,
+    race_on: Res<'w, RaceOn>,
+    sim: Option<Res<'w, crate::props::Sim>>,
+}
+
+impl Hold<'_> {
+    /// Ours, which stops the clock: the menu or a local player's racer menu (`drive/chooser.rs`)
+    /// is up, and the race is not a lobby's, which goes on for the others.
+    pub(crate) fn on(&self) -> bool {
+        let racers = (self.drive.iter()).any(|d| d.views().iter().any(|v| v.chooser.open));
+        (self.menu.open || racers) && !self.race_on.shared()
+    }
+
+    /// Ours, or the host's, which only stops the race's ticks (`drive_tick`).
+    pub(crate) fn sounds(&self) -> bool {
+        let host = (self.sim.as_ref()).is_some_and(|sim| self.race_on.host_paused(sim.race.tick()));
+        self.on() || host
+    }
+}
+
+/// A menu sound of what starts or ends the pause. Played straight away, it would be paused with
+/// the rest, or cut by the pause's end (`Sounds::unpause`): [`hold_sounds`] plays it after.
+#[derive(Message, Clone, Copy)]
+pub(crate) struct HoldSound(pub u16);
+
+/// The pause's sounds (`MainFrame_TogglePauseAudio`), as [`Hold::sounds`] changes, and then the
+/// [`HoldSound`]s.
+fn hold_sounds(
+    hold: Hold,
+    sounds: Option<Res<Sounds>>,
+    mut queued: MessageReader<HoldSound>,
+    mut was: Local<bool>,
+) {
+    let on = hold.sounds();
+    let Some(sounds) = sounds else {
+        queued.clear();
+        return;
+    };
+    if on != *was {
+        if on {
+            sounds.pause();
+        } else {
+            sounds.unpause();
+        }
+        *was = on;
+    }
+    for &HoldSound(id) in queued.read() {
+        sounds.menu(id);
+    }
 }
 
 impl PauseMenu {
-    /// The pause is on, offline (`loading::hold_clock`, the sounds): the menu or its racer menu
-    /// is up.
-    pub fn holds(&self) -> bool {
-        self.open || self.racer_menu != RacerMenu::No
-    }
-
     /// Systems with their own hotkeys (mute, `/cup pause` key, racer menu) must check this.
     pub fn takes_keys(&self) -> bool {
         self.capturing.is_some() || self.typing.is_some()
@@ -226,6 +259,13 @@ pub(crate) enum Item {
     SplitScreen,
     LeaveLobby,
     Multiplayer,
+    /// `/quick`.
+    QuickPlay,
+    /// `/quick rejoin`.
+    Rejoin,
+    /// `/quick ready`, `/quick unready`.
+    QuickReady,
+    QuickUnready,
     /// Shows the realm's list.
     PublicLobbies,
     /// Creates a lobby, public or private as `PauseMenu::private_lobby`, which Left and Right
@@ -276,6 +316,17 @@ pub(crate) struct Entry {
     font: Font,
     /// What the row means, in the footer while it is picked.
     help: Option<Cow<'static, str>>,
+    /// A button the row takes, in the footer under its help while it is picked.
+    prompt: Option<Prompt>,
+}
+
+/// What removes the picked row's thing (`remove`).
+const REMOVE_KEY: KeyCode = KeyCode::Delete;
+const REMOVE_BUTTON: GamepadButton = GamepadButton::West;
+
+/// The prompt of a row that [`REMOVE_KEY`] or [`REMOVE_BUTTON`] removes: `does` is what it says.
+pub(crate) fn remove_prompt(does: &'static str) -> Prompt {
+    Prompt::new(crate::pad_glyph::PadGlyph::Square, REMOVE_KEY, does)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -304,11 +355,17 @@ impl Entry {
             inline: false,
             font: Font::Middle,
             help: None,
+            prompt: None,
         }
     }
 
     pub(crate) fn help(mut self, help: impl Into<Cow<'static, str>>) -> Entry {
         self.help = Some(help.into());
+        self
+    }
+
+    pub(crate) fn prompt(mut self, prompt: Prompt) -> Entry {
+        self.prompt = Some(prompt);
         self
     }
 
@@ -378,6 +435,10 @@ fn items(
         }
         View::Multiplayer => {
             let mut items = vec![
+                entry(Item::QuickPlay, "Quick play").help(
+                    "Race whoever else is looking for a race: 3 laps on a random track. You \
+                     can drive around while it searches.",
+                ),
                 entry(Item::PublicLobbies, "Public lobbies")
                     .help(
                         "Lobbies that others have listed for anyone to join. Others see you by \
@@ -395,6 +456,15 @@ fn items(
                     "Public: listed under Public lobbies for anyone to join."
                 }),
             ];
+            if lobby.last_match.is_some() {
+                items.insert(
+                    1,
+                    entry(Item::Rejoin, "Rejoin match").help(
+                        "Back into the last quick play match's lobby, if it is still on; \
+                         else this is Quick play.",
+                    ),
+                );
+            }
             // (`/players` is refused in a race; the view is only offered out of a lobby.)
             if !race_on.is_on() {
                 items.push(
@@ -446,6 +516,19 @@ fn items(
         View::Main => {}
     }
     let mut items = vec![entry(Item::Resume, "Resume")];
+    if lobby.matched_waiting(race_on) && !lobby.again {
+        items.insert(
+            0,
+            entry(Item::QuickReady, "Ready").help(
+                "Everyone in the lobby races the next race: once all are ready it starts \
+                 sooner. Leave lobby takes you out of the match.",
+            ),
+        );
+    }
+    // (Not once the countdown has told the race.)
+    if lobby.matched_waiting(race_on) && lobby.again && lobby.starting.is_none() {
+        items.insert(0, entry(Item::QuickUnready, "Not ready"));
+    }
     // (Not a lobby's: the host restarts and ends it for everyone, as `/race restart|stop`.)
     if race_on.is_on() && !race_on.shared() {
         items.push(entry(Item::Restart, "Restart"));
@@ -454,11 +537,7 @@ fn items(
     items.push(entry(Item::TrackSelect, "Track select"));
     // (Same lock as the racer menu's own key: the racers are fixed in a race or a cup.)
     if !race_on.is_on() && !lobby.characters_locked() {
-        let keys = config.controls.describe(Control::RacerMenu);
-        items.push(
-            entry(Item::CharSelect, "Character select")
-                .help(format!("Shortcut: {keys} (pad: Select)")),
-        );
+        items.push(entry(Item::CharSelect, "Character select"));
     }
     // (A race on refuses `/race relic|time-trial`: the buttons would only toast why.)
     if !lobby.is_open() && !race_on.is_on() {
@@ -470,7 +549,9 @@ fn items(
         items.push(entry(Item::BotsMenu, "Bots"));
     }
     // (Out of a lobby, a race on is one alone: it ends before any lobby begins.)
-    if lobby.is_open() {
+    if lobby.queue.is_some() {
+        items.push(entry(Item::LeaveLobby, "Cancel search"));
+    } else if lobby.is_open() {
         items.push(entry(Item::LeaveLobby, "Leave lobby"));
     } else if !race_on.is_on() {
         items.push(entry(Item::Multiplayer, "Multiplayer"));
@@ -610,8 +691,9 @@ const FOOTER_GAP: usize = 3;
 const FOOTER_TEXELS: f32 = 5.0;
 /// [`PANEL`] nearly opaque: the race behind washed the text out.
 const FOOTER_BACKGROUND: Color = Color::srgba(0.04, 0.04, 0.06, 0.92);
-/// White with a little blue.
-const FOOTER_TEXT: Color = Color::srgb(0.78, 0.88, 1.0);
+/// The items' orange (a `Text` takes no gradient): a quarter of the way from its top to its
+/// bottom, a little darker than `tint`'s.
+const FOOTER_TEXT: Color = Color::srgb_u8(0xf8, 0xa2, 0x28);
 
 /// The most the items take down, in texels of the 2D art (of its 240): taller, they scroll.
 const LIST_TEXELS: usize = 180;
@@ -638,10 +720,14 @@ struct Shown {
 #[derive(Component)]
 struct List;
 
-/// The picked row's [`Entry::help`], under the panel. Only there when some row of the view has
-/// one.
-#[derive(Component)]
-struct Footer;
+/// The picked row's [`Entry::help`] and [`Entry::prompt`], in a box under the panel. Only there
+/// when some row of the view has either.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+enum Footer {
+    Box,
+    Help,
+    Prompt,
+}
 
 /// A cell of an item, and the item's place in the menu.
 #[derive(Component)]
@@ -715,22 +801,22 @@ impl Plugin for PausePlugin {
             .init_resource::<PublicLobbies>()
             .init_resource::<icon_grid::Sheets>()
             .add_systems(Startup, (make_wedge, make_arrows))
+            .add_message::<HoldSound>()
             .add_systems(Update, public_lobbies::poll.run_if(crate::drive::driving))
             .add_systems(
                 PreUpdate,
                 input
                     .after(InputSystems)
                     .after(crate::command::capture)
-                    // (Its keys reset must come before `scene::switch_level`, in `LevelChange`,
-                    // or `]`/`[` switch the level while typing.)
                     .run_if(crate::drive::driving),
             )
+            .add_systems(PostUpdate, hold_sounds)
             .add_systems(Update, show.run_if(crate::drive::driving));
     }
 }
 
-/// Opens and closes the menu, moves the pick and takes an item, with the menu's sounds. Offline
-/// it pauses the race's sounds too (`MainFreeze_IfPressStart`, `MainFrame_TogglePauseAudio`).
+/// Opens and closes the menu, moves the pick and takes an item, with the menu's sounds
+/// (`MainFreeze_IfPressStart`). What it opens and closes is the pause's: [`Hold`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn input(
     mut menu: ResMut<PauseMenu>,
@@ -745,7 +831,7 @@ pub(crate) fn input(
     mut public: ResMut<PublicLobbies>,
     mut config: ResMut<Config>,
     time: Res<Time<Real>>,
-    sounds: Option<Res<Sounds>>,
+    (sounds, mut hold_sound): (Option<Res<Sounds>>, MessageWriter<HoldSound>),
     mut actions: MessageWriter<Action>,
     mut toasts: MessageWriter<Toast>,
     mut exit: MessageWriter<AppExit>,
@@ -796,23 +882,17 @@ pub(crate) fn input(
             sounds.menu(id);
         }
     };
-    let was_holding = menu.holds();
-    // The pause's sounds (`MainFrame_TogglePauseAudio`): its end cuts the sounds played in it, so
-    // a sound of what ended it goes after this.
-    let hold_sounds = |menu: &PauseMenu| {
-        if let Some(sounds) = sounds.as_ref().filter(|_| offline && menu.holds() != was_holding) {
-            if menu.holds() {
-                sounds.pause();
-            } else {
-                sounds.unpause();
-            }
+    // The ready check (`match_found.rs`) goes under the menu: a match found takes the menu down,
+    // once, so that it can be opened again over the box.
+    if let Some(Queue::Found { at, accepted: false, .. }) = &lobby.queue
+        && menu.ready_check != Some(*at)
+    {
+        menu.ready_check = Some(*at);
+        if menu.open {
+            menu.open = false;
+            go_to(&mut menu, View::Main);
+            return finish(was_open, &menu, &mut keys, &mut pads);
         }
-    };
-    if menu.racer_menu == RacerMenu::Done {
-        menu.racer_menu = RacerMenu::No;
-        hold_sounds(&menu);
-        sound(MENU_TAKE_SFX);
-        return finish(was_open, &menu, &mut keys, &mut pads);
     }
     let key = |codes: &[KeyCode]| codes.iter().any(|&k| keys.just_pressed(k));
     let pad = |button: GamepadButton| pads.iter().any(|p| p.just_pressed(button));
@@ -839,7 +919,7 @@ pub(crate) fn input(
             menu.capturing = None;
             sound(MENU_BACK_SFX);
         } else if let Some(key) = first_press {
-            let refuse = |why: String| Toast::new(why, 3000).color(Color::srgb(1.0, 0.4, 0.4));
+            let refuse = |why: String| Toast::error(why, 3000);
             if let Some(what) = controls::taken(key) {
                 toasts.write(refuse(format!("{} {what}", controls::label(key))));
             } else if !controls::bindable(key) {
@@ -890,19 +970,9 @@ pub(crate) fn input(
     }
     // In a submenu Escape is Back (below); P and Start still close the menu from anywhere.
     let in_submenu = menu.open && menu.view != View::Main;
-    // (Backspace and North are Back in a submenu, and the racer menu is one.)
-    let to_racers = !menu.open && matches!(menu.racer_menu, RacerMenu::Nested | RacerMenu::Back);
-    let racers_back = to_racers
-        && (menu.racer_menu == RacerMenu::Back
-            || key(&[KeyCode::Backspace])
-            || pad(GamepadButton::North));
-    if menu.racer_menu == RacerMenu::Back {
-        menu.racer_menu = RacerMenu::No;
-    }
     if (key(&[KeyCode::Escape]) && !in_submenu)
         || key(&[KeyCode::KeyP])
         || pad(GamepadButton::Start)
-        || racers_back
     {
         if menu.open && !leave(&menu, &lobby, &mut actions, &mut toasts) {
             sound(MENU_BACK_SFX);
@@ -916,14 +986,8 @@ pub(crate) fn input(
         menu.capturing = None;
         menu.typing = None;
         menu.grid_cursor = 0;
-        if to_racers {
-            let (_, items) = items(&lobby, &race_on, &menu, &public, &config, players.0);
-            menu.selected = items.iter().position(|e| e.item == Item::CharSelect).unwrap_or(0);
-            menu.follow = true;
-        }
         test_sound(&menu, &race_on, &config, &time, sounds.as_deref());
-        hold_sounds(&menu);
-        sound(if to_racers { MENU_BACK_SFX } else { MENU_TAKE_SFX });
+        hold_sound.write(HoldSound(MENU_TAKE_SFX));
         save(&mut menu, &config, &mut toasts);
         return finish(was_open, &menu, &mut keys, &mut pads);
     } else if menu.open {
@@ -989,7 +1053,7 @@ pub(crate) fn input(
         {
             sound(MENU_MOVE_SFX);
         }
-        if (key(&[KeyCode::Delete]) || pad(GamepadButton::West))
+        if (key(&[REMOVE_KEY]) || pad(REMOVE_BUTTON))
             && let Some(entry) = items.get(menu.selected)
             && remove(entry.item, &mut menu, &config)
         {
@@ -1092,9 +1156,10 @@ pub(crate) fn input(
                 menu.open = false;
                 actions.write(Action::RestartRace);
             }
+            // (Its pick or its leaving sounds the pause's end.)
             Some(Item::CharSelect) => {
                 menu.open = false;
-                menu.racer_menu = RacerMenu::Asked;
+                actions.write(Action::RacerMenu);
             }
             Some(Item::EndRace) => {
                 menu.open = false;
@@ -1121,6 +1186,22 @@ pub(crate) fn input(
             Some(Item::Multiplayer) => {
                 menu.view = View::Multiplayer;
                 menu.selected = 0;
+            }
+            Some(Item::QuickPlay) => {
+                menu.open = false;
+                actions.write(Action::QuickPlay { rejoin: false });
+            }
+            Some(Item::Rejoin) => {
+                menu.open = false;
+                actions.write(Action::QuickPlay { rejoin: true });
+            }
+            Some(Item::QuickReady) => {
+                menu.open = false;
+                actions.write(Action::QuickReady);
+            }
+            Some(Item::QuickUnready) => {
+                menu.open = false;
+                actions.write(Action::QuickUnready);
             }
             Some(Item::NewLobby) if menu.private_lobby => {
                 menu.open = false;
@@ -1239,11 +1320,10 @@ pub(crate) fn input(
             menu.grid_cursor = 0;
         }
         test_sound(&menu, &race_on, &config, &time, sounds.as_deref());
-        // Leaving the pause cuts the sound of what left it.
-        hold_sounds(&menu);
-        // A leaderboard goes up over the race: taking it is not a way out of the pause.
-        if offline && !menu.holds() && matches!(taken_item, Some(Item::Leaderboard(_))) {
-            sound(MENU_TAKE_SFX);
+        // Leaving the pause cuts the sound of what left it, but a leaderboard's: it goes up over
+        // the race, and taking it is not a way out of the pause.
+        if offline && !menu.open && matches!(taken_item, Some(Item::Leaderboard(_))) {
+            hold_sound.write(HoldSound(MENU_TAKE_SFX));
         }
     }
     save(&mut menu, &config, &mut toasts);
@@ -1332,10 +1412,21 @@ fn leave(
             true
         }
         Err(why) => {
-            toasts.write(Toast::new(why, 2000).color(Color::srgb(1.0, 0.4, 0.4)));
+            toasts.write(Toast::error(why, 2000));
             false
         }
     }
+}
+
+/// Shows `view` from its top, with nothing of the one before going on.
+fn go_to(menu: &mut PauseMenu, view: View) {
+    menu.view = view;
+    menu.selected = 0;
+    menu.scroll = 0.0;
+    menu.clicked = None;
+    menu.capturing = None;
+    menu.typing = None;
+    menu.grid_cursor = 0;
 }
 
 fn write(actions: &mut MessageWriter<Action>, action: Option<Action>) -> bool {
@@ -1488,7 +1579,7 @@ fn save(menu: &mut PauseMenu, config: &Config, toasts: &mut MessageWriter<Toast>
         menu.unsaved = false;
         menu.slide_keys = 0;
         if let Err(why) = config.save() {
-            toasts.write(Toast::new(why, 3000).color(Color::srgb(1.0, 0.4, 0.4)));
+            toasts.write(Toast::error(why, 3000));
         }
     }
 }
@@ -1514,16 +1605,19 @@ fn show(
     mut menu: ResMut<PauseMenu>,
     (lobby, race_on, players): (Res<Lobby>, Res<RaceOn>, Res<crate::drive::LocalPlayers>),
     public: Res<PublicLobbies>,
-    config: Res<Config>,
+    (config, last): (Res<Config>, Res<crate::last_input::LastInput>),
     (size, fonts): (Res<TexelSize>, Res<Fonts>),
     mut art: Art,
     shown: Query<(Entity, &Shown)>,
     rows: Query<(&Row, &Children, &ComputedNode, &UiGlobalTransform)>,
     mut list: Query<(&ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<List>>,
-    mut texts: Query<&mut CtrText, Without<icon_grid::GridCaption<PauseMenu>>>,
+    mut texts: Query<&mut CtrText, (Without<icon_grid::GridCaption<PauseMenu>>, Without<Footer>)>,
     (mut knobs, mut footer): (
         Query<(&Knob, &mut Node), Without<Footer>>,
-        Query<(&mut Text, &mut Node), (With<Footer>, Without<accordion::AccordionLine<PauseMenu>>)>,
+        Query<
+            (&Footer, &mut Node, Option<&mut Text>, Option<&mut CtrText>),
+            (Without<accordion::AccordionLine<PauseMenu>>, Without<icon_grid::GridCaption<PauseMenu>>),
+        >,
     ),
     (mut arrows, mut picture_frames): (
         Query<(&Arrow, &mut ImageNode)>,
@@ -1580,6 +1674,7 @@ fn show(
                 layout,
                 &size,
                 &mut art,
+                *last,
             );
         }
         return;
@@ -1618,17 +1713,31 @@ fn show(
             node.left = at;
         }
     }
-    if let Ok((mut text, mut node)) = footer.single_mut()
-        && let Some((_, shown)) = shown.single().ok()
-    {
-        let help = shown.items.get(menu.selected).and_then(|item| item.help.as_deref());
-        let display = if help.is_some() { Display::Flex } else { Display::None };
-        if node.display != display {
-            node.display = display;
-        }
-        let help = help.unwrap_or_default();
-        if text.0 != help {
-            text.0 = help.into();
+    if let Ok((_, shown)) = shown.single() {
+        let picked = shown.items.get(menu.selected);
+        let help = picked.and_then(|item| item.help.as_deref());
+        let prompt = picked.and_then(|item| item.prompt).map(|p| p.text(last.pad()));
+        for (part, mut node, text, ctr) in &mut footer {
+            let shows = match part {
+                Footer::Box => help.is_some() || prompt.is_some(),
+                Footer::Help => help.is_some(),
+                Footer::Prompt => prompt.is_some(),
+            };
+            let display = if shows { Display::Flex } else { Display::None };
+            if node.display != display {
+                node.display = display;
+            }
+            if let Some(mut text) = text
+                && text.0 != help.unwrap_or_default()
+            {
+                text.0 = help.unwrap_or_default().into();
+            }
+            if let Some(mut ctr) = ctr
+                && let Some(prompt) = &prompt
+                && ctr.text != *prompt
+            {
+                ctr.text = prompt.clone();
+            }
         }
     }
     for (row, children, ..) in &rows {
@@ -1727,6 +1836,49 @@ fn gradient(picked: bool) -> Gradient {
     }
 }
 
+/// A box over the game: the menu's panel, or the racer menu's (`drive/chooser.rs`). What the HUD
+/// keeps out of the way of goes by it (`key_hints.rs`).
+#[derive(Component)]
+pub(crate) struct Panel;
+
+/// The menu's panel, with `title` at its top, in `parent`; what goes in it after is centred under
+/// the title. Every box of the kind is this one (`rect_menu`'s too).
+pub(crate) fn spawn_panel(
+    commands: &mut Commands,
+    parent: Entity,
+    size: &TexelSize,
+    title: &str,
+) -> Entity {
+    let panel = commands
+        .spawn((
+            ChildOf(parent),
+            Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                padding: UiRect::axes(size.x(12), size.y(6)),
+                border: UiRect::axes(size.x(1), size.y(1)),
+                ..default()
+            },
+            Panel,
+            BackgroundColor(PANEL),
+            BorderColor::all(BORDER),
+            BoxShadow::new(SHADOW, size.x(4), size.y(4), Val::ZERO, Val::ZERO),
+        ))
+        .id();
+    commands.spawn((
+        ChildOf(panel),
+        CtrText::new(title, Font::Large, Gradient::ORANGE),
+        Node {
+            margin: UiRect::bottom(size.y(TITLE_GAP)),
+            ..default()
+        },
+    ));
+    panel
+}
+
+/// Under the panel's title.
+const TITLE_GAP: usize = 4;
+
 /// The menu, and the about page's list if it shows it.
 #[allow(clippy::too_many_arguments)]
 fn spawn(
@@ -1738,10 +1890,11 @@ fn spawn(
     layout: PageLayout,
     size: &TexelSize,
     art: &mut Art,
+    last: crate::last_input::LastInput,
 ) {
     let items = shown.items.clone();
     let title = shown.title.clone();
-    // The whole window, to put the panel in its middle. Under the command line.
+    // The whole window, to put the panel in its middle. Over the console.
     let root = commands
         .spawn((
             shown,
@@ -1753,62 +1906,62 @@ fn spawn(
                 align_items: AlignItems::Center,
                 ..default()
             },
-            GlobalZIndex(i32::MAX - 1),
+            GlobalZIndex(i32::MAX),
         ))
         .id();
-    let panel = commands
-        .spawn((
-            ChildOf(root),
-            Node {
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                padding: UiRect::axes(size.x(12), size.y(6)),
-                border: UiRect::axes(size.x(1), size.y(1)),
-                ..default()
-            },
-            BackgroundColor(PANEL),
-            BorderColor::all(BORDER),
-            BoxShadow::new(SHADOW, size.x(4), size.y(4), Val::ZERO, Val::ZERO),
-        ))
-        .id();
-    commands.spawn((
-        ChildOf(panel),
-        CtrText::new(title, Font::Large, Gradient::ORANGE),
-        Node {
-            margin: UiRect::bottom(size.y(4)),
-            ..default()
-        },
-    ));
+    let panel = spawn_panel(commands, root, size, &title);
     if let Some(list) = about {
         spawn_about(commands, panel, list, size);
     }
     // Absolute, so the panel is no wider for it (the text wraps to the panel's width instead)
     // and does not change height as the pick moves between rows with and without help.
-    if items.iter().any(|item| item.help.is_some()) {
+    if items.iter().any(|item| item.help.is_some() || item.prompt.is_some()) {
         let help = items.get(selected).and_then(|item| item.help.as_deref());
+        let prompt = items.get(selected).and_then(|item| item.prompt).map(|p| p.text(last.pad()));
+        let display = |shows: bool| if shows { Display::Flex } else { Display::None };
+        let footer = commands
+            .spawn((
+                ChildOf(panel),
+                Footer::Box,
+                Node {
+                    display: display(help.is_some() || prompt.is_some()),
+                    position_type: PositionType::Absolute,
+                    top: Val::Percent(100.0),
+                    // (Out to the panel's border.)
+                    left: Val::Px(-size.0.x),
+                    right: Val::Px(-size.0.x),
+                    margin: UiRect::top(size.y(FOOTER_GAP)),
+                    padding: UiRect::axes(size.x(6), size.y(3)),
+                    border: UiRect::axes(size.x(1), size.y(1)),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: size.y(3),
+                    ..default()
+                },
+                BackgroundColor(FOOTER_BACKGROUND),
+                BorderColor::all(BORDER),
+                Pickable::IGNORE,
+            ))
+            .id();
         commands.spawn((
-            ChildOf(panel),
-            Footer,
+            ChildOf(footer),
+            Footer::Help,
             Text::new(help.unwrap_or_default()),
-            crate::font::bold(TextFont {
-                font_size: (size.0.y * FOOTER_TEXELS).into(),
-                ..default()
-            }),
+            crate::font::bold(TextFont::from_font_size(size.0.y * FOOTER_TEXELS)),
             TextColor(FOOTER_TEXT),
             Node {
-                display: if help.is_some() { Display::Flex } else { Display::None },
-                position_type: PositionType::Absolute,
-                top: Val::Percent(100.0),
-                // (Out to the panel's border.)
-                left: Val::Px(-size.0.x),
-                right: Val::Px(-size.0.x),
-                margin: UiRect::top(size.y(FOOTER_GAP)),
-                padding: UiRect::axes(size.x(6), size.y(3)),
-                border: UiRect::axes(size.x(1), size.y(1)),
+                display: display(help.is_some()),
                 ..default()
             },
-            BackgroundColor(FOOTER_BACKGROUND),
-            BorderColor::all(BORDER),
+            Pickable::IGNORE,
+        ));
+        commands.spawn((
+            ChildOf(footer),
+            Footer::Prompt,
+            CtrText::new(prompt.clone().unwrap_or_default(), Font::Middle, Gradient::ORANGE),
+            Node {
+                display: display(prompt.is_some()),
+                ..default()
+            },
             Pickable::IGNORE,
         ));
     }
@@ -2086,10 +2239,7 @@ fn spawn_about(commands: &mut Commands, panel: Entity, list: &Accordion, size: &
         Text::new(format!(
             "ctr-rs {VERSION}\nFree software under the GNU GPL 3. Source: https://github.com/elipp/ctr-rs"
         )),
-        TextFont {
-            font_size: font_size.into(),
-            ..default()
-        },
+        TextFont::from_font_size(font_size),
         TextColor(accordion::TEXT),
         Node {
             margin: UiRect::bottom(size.y(4)),

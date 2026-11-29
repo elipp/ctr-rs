@@ -10,6 +10,7 @@ pub mod bot;
 pub mod clock;
 pub mod desync;
 pub mod infer;
+pub mod multi;
 pub mod nn;
 pub mod relic;
 pub mod solo;
@@ -1138,8 +1139,8 @@ impl Race {
                 // The last decrement, the one that would go below 0, is silent.
                 let left = *frozen - env.elapsed_time_ms;
                 *frozen = left.max(0);
-                if left >= 0 && self.tick % 6 == 0 {
-                    self.clock_beat = Some(if self.tick % 12 == 0 {
+                if left >= 0 && self.tick.is_multiple_of(6) {
+                    self.clock_beat = Some(if self.tick.is_multiple_of(12) {
                         ClockBeat::Tick
                     } else {
                         ClockBeat::Tock

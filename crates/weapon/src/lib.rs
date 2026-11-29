@@ -517,8 +517,7 @@ impl Weapons {
         doors: &Doors,
     ) -> Tick {
         let mut tick = std::mem::take(&mut self.pending);
-        let mut coll = Collision::default();
-        coll.door_access_flags = doors.access;
+        let mut coll = Collision { door_access_flags: doors.access, ..Default::default() };
         // The mines come first (their bucket does).
         self.tick_mines(&mut mine::Ctx {
             bodies,
@@ -725,6 +724,7 @@ fn collide_with_drivers_in(
 
 /// `RB_MovingExplosive_ThTick`, for the weapon `p`: steer, move, and look for what it hits. `all`
 /// are the weapons as they were at the start of the tick; the crates it breaks go into `crate_hits`.
+#[allow(clippy::too_many_arguments)]
 fn fly(
     p: &mut Projectile,
     coll: &mut Collision,

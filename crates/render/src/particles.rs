@@ -1145,11 +1145,11 @@ impl Particle {
     pub fn plant_tire(plant: [i32; 3], facing: [i16; 2], icons: usize, rng: &mut Rng) -> Particle {
         let mut p = Particle::new(&PLANT_TIRES, rng);
         let [fx, fz] = facing.map(i32::from);
-        p.axes[axis::POS_X].start += (plant[0] + (fx * 9 >> 7)) * 0x100;
+        p.axes[axis::POS_X].start += (plant[0] + ((fx * 9) >> 7)) * 0x100;
         p.axes[axis::POS_Y].start += (plant[1] + 0x20) * 0x100;
-        p.axes[axis::POS_Z].start += (plant[2] + (fz * 9 >> 7)) * 0x100;
+        p.axes[axis::POS_Z].start += (plant[2] + ((fz * 9) >> 7)) * 0x100;
         // Each horizontal axis keeps its own launch, with more to it along where it faces.
-        let launch = |rng: &mut Rng, f: i32| ((rng.mix(10) + 0x10) * f >> 12) * 0x100;
+        let launch = |rng: &mut Rng, f: i32| (((rng.mix(10) + 0x10) * f) >> 12) * 0x100;
         let x = launch(rng, fx);
         let z = launch(rng, fz);
         p.axes[axis::POS_X].velocity = p.axes[axis::POS_X].velocity.wrapping_add(x as i16);

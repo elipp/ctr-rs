@@ -401,7 +401,7 @@ const AIR_PREDICT_TICKS: i32 = 3;
 pub fn air_steer(progress: &Progress, driver: &Driver) -> Option<u8> {
     let heading = progress.flight_heading.filter(|_| progress.in_gap_flight())?;
     let mut error = ((heading - travel_angle(driver) + 0x800) & 0xfff) - 0x800;
-    error -= driver.amp_turn_state as i32 * AIR_PREDICT_TICKS >> 8;
+    error -= (driver.amp_turn_state as i32 * AIR_PREDICT_TICKS) >> 8;
     if error.abs() <= AIR_DEAD_ERROR {
         return Some(STEER_STEPS as u8);
     }
@@ -828,7 +828,7 @@ impl Progress {
         if !on_ground {
             return false;
         }
-        let stalled = self.stalled > 0 && self.stalled % SWITCH_AFTER_STALLED == 0;
+        let stalled = self.stalled > 0 && self.stalled.is_multiple_of(SWITCH_AFTER_STALLED);
         let looped = std::mem::take(&mut self.loop_switch);
         stalled || looped
     }
@@ -926,10 +926,10 @@ impl Progress {
         self.total += progress;
         // Carried by the mask, or put somewhere else: where it ends up is the new furthest, not
         // ground to make up.
-        if relocated || driver.kart_state == kart_state::MASK_GRABBED {
-            self.furthest = self.total;
-            self.stalled = 0;
-        } else if self.total > self.furthest {
+        if relocated
+            || driver.kart_state == kart_state::MASK_GRABBED
+            || self.total > self.furthest
+        {
             self.furthest = self.total;
             self.stalled = 0;
         } else {

@@ -31,11 +31,6 @@ pub enum Control {
     AimUp,
     /// Triangle: swaps the minimap and the speedometer (`speedometer.rs`).
     Speedometer,
-    /// The next or the previous level, and racer (`scene.rs`).
-    NextLevel,
-    PreviousLevel,
-    NextRacer,
-    PreviousRacer,
     /// Opens the menu that picks the racer of a local player (`drive/chooser.rs`), as a pad's
     /// Select does.
     RacerMenu,
@@ -59,7 +54,7 @@ pub enum Control {
 }
 
 impl Control {
-    pub const ALL: [Control; 23] = [
+    pub const ALL: [Control; 19] = [
         Control::Gas,
         Control::Brake,
         Control::Left,
@@ -69,10 +64,6 @@ impl Control {
         Control::Item,
         Control::AimUp,
         Control::Speedometer,
-        Control::NextLevel,
-        Control::PreviousLevel,
-        Control::NextRacer,
-        Control::PreviousRacer,
         Control::RacerMenu,
         Control::Ghost,
         Control::MuteMusic,
@@ -97,10 +88,6 @@ impl Control {
             Control::Item => "item",
             Control::AimUp => "aim-up",
             Control::Speedometer => "speedometer",
-            Control::NextLevel => "next-level",
-            Control::PreviousLevel => "previous-level",
-            Control::NextRacer => "next-racer",
-            Control::PreviousRacer => "previous-racer",
             Control::RacerMenu => "racer-menu",
             Control::Ghost => "ghost",
             Control::MuteMusic => "mute-music",
@@ -126,10 +113,6 @@ impl Control {
             Control::Item => "Item",
             Control::AimUp => "Aim up",
             Control::Speedometer => "Speedometer",
-            Control::NextLevel => "Next level",
-            Control::PreviousLevel => "Previous level",
-            Control::NextRacer => "Next racer",
-            Control::PreviousRacer => "Previous racer",
             Control::RacerMenu => "Racer menu",
             Control::Ghost => "Ghost",
             Control::MuteMusic => "Mute music",
@@ -154,10 +137,6 @@ impl Control {
             Control::Item => &[KeyCode::KeyD],
             Control::AimUp => &[KeyCode::KeyE],
             Control::Speedometer => &[KeyCode::KeyH],
-            Control::NextLevel => &[KeyCode::BracketRight, KeyCode::PageUp],
-            Control::PreviousLevel => &[KeyCode::BracketLeft, KeyCode::PageDown],
-            Control::NextRacer => &[KeyCode::Period],
-            Control::PreviousRacer => &[KeyCode::Comma],
             Control::RacerMenu => &[KeyCode::KeyC],
             Control::Ghost => &[KeyCode::KeyV],
             Control::MuteMusic => &[KeyCode::KeyM],
@@ -197,8 +176,7 @@ impl Controls {
     }
 
     /// The keys of the second player on the same keyboard: the I, J, K and L keys steer, with the
-    /// hops, the item and the camera beside them. Only what the kart and its camera do is bound: the rest (the menu's
-    /// level and racer keys, the mutes, the pause, the scoreboard) is the one keyboard's, and
+    /// hops, the item and the camera beside them. Only what the kart and its camera do is bound: the rest (the mutes, the pause, the scoreboard) is the one keyboard's, and
     /// stays the first player's.
     pub fn second() -> Controls {
         let keys = |control: Control| -> Vec<KeyCode> {
@@ -324,7 +302,7 @@ pub fn label(key: KeyCode) -> &'static str {
 
 /// The keys that have names: those that can be bound, and the [`taken`] ones.
 const KEYS: &[(KeyCode, &str)] = &[
-    (KeyCode::Escape, "Escape"),
+    (KeyCode::Escape, "Esc"),
     (KeyCode::Enter, "Enter"),
     (KeyCode::NumpadEnter, "Num Enter"),
     (KeyCode::Home, "Home"),

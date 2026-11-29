@@ -67,6 +67,12 @@ commands:
                                       leaderboard would and prints its outcome; MAPS is the
                                       run's `.ctrmap`, or a folder of them to find it in by hash
 
+  replay RECORDING MAPS               plays a race recording (a client's `races/*.race`) on our
+                                      sim: the finishing order, and whether the recorder's
+                                      hashes hold; MAPS as for verify
+  diff A B                            two recordings of one race (two clients'): the first tick
+                                      their pads differ at, and their hashes
+
 environment: CTR_BIN is the disc image.
 ";
 
@@ -1133,11 +1139,41 @@ fn run() -> Result<(), String> {
         args.finish()?;
         return verify(&run, &maps);
     }
+    if command == "replay" {
+        let mut args = Args(args);
+        let recording = PathBuf::from(args.positional("RECORDING")?);
+        let maps = PathBuf::from(args.positional("MAPS")?);
+        args.finish()?;
+        return replay(&recording, &maps);
+    }
+    if command == "diff" {
+        let mut args = Args(args);
+        let a = PathBuf::from(args.positional("A")?);
+        let b = PathBuf::from(args.positional("B")?);
+        args.finish()?;
+        return diff(&a, &b);
+    }
     if command == "strings" {
         return strings(Args(args));
     }
     if command == "font" {
         return font_glyphs(Args(args));
+    }
+    if command == "banner-faces" {
+        let id = level_id(args.first().ok_or("missing LEVEL")?)?;
+        return banner_faces(id);
+    }
+    if command == "banner" {
+        let levels: Vec<LevelId> = match args.first() {
+            Some(level) => vec![level_id(level)?],
+            None => (0..=17).map(LevelId).collect(),
+        };
+        for id in levels {
+            if let Err(e) = banner_textures(id) {
+                println!("level {}: {e}", id.0);
+            }
+        }
+        return Ok(());
     }
     if command == "crates" {
         let mut args = Args(args);
@@ -1225,6 +1261,262 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
+/// The start banner's faces on level `id` as they lie: their sides, and their texture's place.
+fn banner_faces(id: LevelId) -> Result<(), String> {
+    use loader::model::Model;
+    let l = load(id)?;
+    let inst = l
+        .level
+        .instances
+        .iter()
+        .find(|i| i.model_name == "startbanner")
+        .ok_or("no start banner")?;
+    let model = Model::parse_at(&l.dram, inst.model).map_err(|e| e.to_string())?;
+    let header = model.headers.first().ok_or("no header")?;
+    let frame = header
+        .animations
+        .first()
+        .and_then(|a| a.frames.first())
+        .or(header.static_frame.as_ref())
+        .ok_or("no frame")?;
+    let vram = {
+        use loader::vram::{Vram, parse_vram_file};
+        let path = disc_path();
+        let (mut disc, big) =
+            open_bigfile(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut vram = Vram::default();
+        for index in [BigIndex::level(id, Lod::OnePlayer, LevFile::Vram), BigIndex::SHARED_MPK_VRM] {
+            let file = big.read(&mut disc, index.get()).map_err(|e| e.to_string())?;
+            for img in parse_vram_file(&file).map_err(|e| e.to_string())? {
+                vram.upload(&img).map_err(|e| e.to_string())?;
+            }
+        }
+        vram
+    };
+    // A texel as RGB in hex, `....` for a clear one.
+    let texel = |tex: &loader::texture::TextureLayout, u: u8, v: u8| match vram.texel(tex, u, v) {
+        Ok(Some(c)) => format!("{:02x}{:02x}{:02x}", c[0], c[1], c[2]),
+        _ => "......".into(),
+    };
+    let mut counts = BTreeMap::new();
+    for (n, t) in header.triangles(frame).iter().enumerate() {
+        let [a, b, c] = t.positions;
+        let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        let z = [a[2], b[2], c[2]];
+        let uv = t
+            .texture
+            .checked_sub(1)
+            .and_then(|i| header.textures.get(i))
+            .map(|tex| format!("{:?}", &tex.uv[..3]))
+            .unwrap_or_else(|| "-".into());
+        *counts
+            .entry(area.signum())
+            .or_insert(0) += 1;
+        println!(
+            "#{n:3} xy-area {area:6} z {z:?} tex {:3} uv {uv} pos {:?}",
+            t.texture, t.positions
+        );
+        // The texels of a small patch, one past its far edges.
+        if let Some(tex) = t.texture.checked_sub(1).and_then(|i| header.textures.get(i)) {
+            let us = tex.uv[..3].iter().map(|uv| uv.0);
+            let vs = tex.uv[..3].iter().map(|uv| uv.1);
+            let (u0, u1) = (us.clone().min().unwrap(), us.max().unwrap());
+            let (v0, v1) = (vs.clone().min().unwrap(), vs.max().unwrap());
+            if u1 - u0 <= 4 && v1 - v0 <= 4 {
+                for v in v0..=v1.saturating_add(1) {
+                    let row: Vec<String> =
+                        (u0..=u1.saturating_add(1)).map(|u| texel(tex, u, v)).collect();
+                    println!("      v {v:3} u {u0}..: {}", row.join(" "));
+                }
+            }
+        }
+    }
+    println!("sign of area -> faces: {counts:?}");
+
+    // The faces drawn flat, 4 pixels a unit, as the client's bake samples them: clear texels
+    // magenta, past the page's edge cyan, nothing black.
+    const S: i32 = 4;
+    let (w, h) = (256 * S, 256 * S);
+    let mut ppm = vec![0u8; (w * h * 3) as usize];
+    for (face, t) in header.triangles(frame).into_iter().enumerate() {
+        let mut clear = 0;
+        let Some(tex) = t.texture.checked_sub(1).and_then(|i| header.textures.get(i)) else {
+            continue;
+        };
+        let p = t.positions.map(|p| [((p[0] + 128) * S) as f32, ((p[1] + 128) * S) as f32]);
+        let cross = |a: [f32; 2], b: [f32; 2], c: [f32; 2]| {
+            (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        };
+        let area = cross(p[0], p[1], p[2]);
+        if area == 0.0 {
+            continue;
+        }
+        for y in 0..h {
+            for x in 0..w {
+                let c = [x as f32 + 0.5, y as f32 + 0.5];
+                let b = [
+                    cross(p[1], p[2], c) / area,
+                    cross(p[2], p[0], c) / area,
+                    cross(p[0], p[1], c) / area,
+                ];
+                if b.iter().any(|&b| b < 0.0) {
+                    continue;
+                }
+                let at = |a: usize| {
+                    (0..3).map(|i| b[i] * ([tex.uv[i].0, tex.uv[i].1][a] as f32 + 1.0 / 16.0)).sum::<f32>()
+                };
+                let (u, v) = (at(0).floor() as i32, at(1).floor() as i32);
+                let rgb = if !(0..256).contains(&u) || !(0..256).contains(&v) {
+                    [0, 255, 255]
+                } else {
+                    match vram.texel(tex, u as u8, v as u8) {
+                        Ok(Some(c)) => [c[0], c[1], c[2]],
+                        _ => {
+                            clear += 1;
+                            [255, 0, 255]
+                        }
+                    }
+                };
+                let n = (((h - 1 - y) * w + x) * 3) as usize;
+                ppm[n..n + 3].copy_from_slice(&rgb);
+            }
+        }
+        if clear > 0 {
+            println!("face #{face}: {clear} clear pixels, tex {} uv {:?}", t.texture, tex.uv);
+        }
+    }
+    let out = format!("/tmp/banner-{}.ppm", id.0);
+    let mut file = format!("P6 {w} {h} 255\n").into_bytes();
+    file.extend(ppm);
+    std::fs::write(&out, file).map_err(|e| e.to_string())?;
+    println!("wrote {out}");
+    Ok(())
+}
+
+/// The start banner's texture layouts on level `id`, and which uploaded images (the level's own
+/// texture pages, then the shared ones as the client uploads them after) land on their texels or
+/// palettes, with the clear texels each way.
+fn banner_textures(id: LevelId) -> Result<(), String> {
+    use loader::model::Model;
+    use loader::texture::ColorMode;
+    use loader::vram::{Vram, VramImage, parse_vram_file};
+
+    let path = disc_path();
+    let (mut disc, big) = open_bigfile(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut read = |index: BigIndex| big.read(&mut disc, index.get()).map_err(|e| e.to_string());
+    let lev = read(BigIndex::level(id, Lod::OnePlayer, LevFile::Lev))?;
+    let level_images =
+        parse_vram_file(&read(BigIndex::level(id, Lod::OnePlayer, LevFile::Vram))?)
+            .map_err(|e| e.to_string())?;
+    let shared_images =
+        parse_vram_file(&read(BigIndex::SHARED_MPK_VRM)?).map_err(|e| e.to_string())?;
+    let dram = DramFile::parse(&lev).map_err(|e| e.to_string())?;
+    let level = Level::parse(&dram).map_err(|e| e.to_string())?;
+    let Some(inst) = level.instances.iter().find(|i| i.model_name == "startbanner") else {
+        println!("level {}: no start banner", id.0);
+        return Ok(());
+    };
+    let model = Model::parse_at(&dram, inst.model).map_err(|e| e.to_string())?;
+    let header = model.headers.first().ok_or("no header")?;
+
+    let vram_of = |lists: &[&[VramImage]]| {
+        let mut vram = Vram::default();
+        for img in lists.iter().flat_map(|l| l.iter()) {
+            vram.upload(img).unwrap();
+        }
+        vram
+    };
+    let level_only = vram_of(&[&level_images]);
+    let client = vram_of(&[&level_images, &shared_images]);
+    let shared_first = vram_of(&[&shared_images, &level_images]);
+
+    println!(
+        "level {}: banner {:?}, {} textures, {} level images, {} shared images",
+        id.0,
+        inst.model_name,
+        header.textures.len(),
+        level_images.len(),
+        shared_images.len()
+    );
+    let mut seen = Vec::new();
+    for (i, t) in header.textures.iter().enumerate() {
+        if seen.contains(t) {
+            continue;
+        }
+        seen.push(*t);
+        let mode = t.color_mode().map_err(|e| e.to_string())?;
+        let per_pixel = match mode {
+            ColorMode::Palette4 => 4,
+            ColorMode::Palette8 => 2,
+            ColorMode::Direct15 => 1,
+        };
+        let (u0, u1) = (t.uv.iter().map(|uv| uv.0).min().unwrap(), t.uv.iter().map(|uv| uv.0).max().unwrap());
+        let (v0, v1) = (t.uv.iter().map(|uv| uv.1).min().unwrap(), t.uv.iter().map(|uv| uv.1).max().unwrap());
+        let (px, py) = t.tpage_xy();
+        let texels = (
+            px + u0 as usize / per_pixel,
+            py + v0 as usize,
+            px + u1 as usize / per_pixel,
+            py + v1 as usize,
+        );
+        let (cx, cy) = t.clut_xy();
+        let clut_len = match mode {
+            ColorMode::Palette4 => 16,
+            ColorMode::Palette8 => 256,
+            ColorMode::Direct15 => 0,
+        };
+        let clear = |vram: &Vram| {
+            let mut n = 0;
+            for v in v0..=v1 {
+                for u in u0..=u1 {
+                    n += vram.texel(t, u, v).ok().flatten().is_none() as usize;
+                }
+            }
+            n
+        };
+        println!(
+            "  texture {}: {mode:?} uv {:?} page ({px},{py}) texels ({},{})..=({},{}) clut ({cx},{cy}) x{clut_len}",
+            i + 1,
+            t.uv,
+            texels.0,
+            texels.1,
+            texels.2,
+            texels.3
+        );
+        println!(
+            "    clear texels of {}: level only {}, level then shared (client) {}, shared then level {}",
+            (u1 - u0 + 1) as usize * (v1 - v0 + 1) as usize,
+            clear(&level_only),
+            clear(&client),
+            clear(&shared_first)
+        );
+        let overlaps = |img: &VramImage, x0: usize, y0: usize, x1: usize, y1: usize| {
+            let (ix, iy) = (img.x as usize, img.y as usize);
+            let (ix1, iy1) = (ix + img.w as usize, iy + img.h as usize);
+            ix <= x1 && x0 < ix1 && iy <= y1 && y0 < iy1
+        };
+        for (what, list) in [("level", &level_images), ("shared", &shared_images)] {
+            for (j, img) in list.iter().enumerate() {
+                let on_texels = overlaps(img, texels.0, texels.1, texels.2, texels.3);
+                let on_clut =
+                    clut_len > 0 && overlaps(img, cx, cy, cx + clut_len - 1, cy);
+                if on_texels || on_clut {
+                    println!(
+                        "    {what} image {j} ({},{}) {}x{} covers{}{}",
+                        img.x,
+                        img.y,
+                        img.w,
+                        img.h,
+                        if on_texels { " texels" } else { "" },
+                        if on_clut { " clut" } else { "" }
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// What `score-server` will do with a submitted run, minus the board.
 fn verify(run: &std::path::Path, maps: &std::path::Path) -> Result<(), String> {
     use race::solo::{Run, board_seed};
@@ -1267,6 +1559,90 @@ fn verify(run: &std::path::Path, maps: &std::path::Path) -> Result<(), String> {
             o.finish_tick
         ),
         None => println!("no finish"),
+    }
+    Ok(())
+}
+
+fn read_recording(path: &std::path::Path) -> Result<race::multi::Recording, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    race::multi::Recording::from_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn describe(rec: &race::multi::Recording) {
+    let setup = &rec.setup;
+    println!(
+        "track {}, map {:016x}, {} laps, seed {}, sim {} (ours {}), {} ticks, recorded by {}",
+        setup.track,
+        setup.map_hash,
+        setup.laps,
+        setup.seed,
+        rec.sim_version,
+        race::SIM_VERSION,
+        rec.length(),
+        rec.recorder.map_or("a spectator".to_string(), |slot| format!("slot {slot}")),
+    );
+    let brains = rec.demos.len().saturating_sub(setup.brain_bots as usize);
+    for (slot, demo) in rec.demos.iter().enumerate() {
+        let name = rec.names.get(slot).map_or("?", String::as_str);
+        let bot = if slot >= brains { " (brain bot)" } else { "" };
+        let left = rec.left.get(slot).copied().flatten().map_or(String::new(), |at| format!(", left at tick {at}"));
+        println!("  {slot}: {name}{bot}, character {}, {} changes{left}", demo.character, demo.changes.len());
+    }
+    if !setup.retail.is_empty() {
+        println!("  retail bots {:?}, difficulty {}, cup {}", setup.retail, setup.difficulty, setup.cup);
+    }
+}
+
+/// A race recording played on our sim: who finished where, and whether its hashes held.
+fn replay(path: &std::path::Path, maps: &std::path::Path) -> Result<(), String> {
+    let rec = read_recording(path)?;
+    describe(&rec);
+    let map = find_map(maps, rec.setup.map_hash)?;
+    let track = race::track::track_of(&map).map_err(|e| e.to_string())?;
+    let made = race::track::sim_level(&map, track, Default::default());
+    for why in &made.left_out {
+        println!("a bot path amendment is left out: {why}");
+    }
+    let objects = instance::Objects::new(&made.level, made.dram);
+    let setup = &rec.setup;
+    if let Some(c) = (setup.characters.iter().chain(&setup.retail))
+        .find(|&&c| race::track::ANIM_NUM_FRAMES.get(c as usize).is_none())
+    {
+        return Err(format!("no character {c}"));
+    }
+    let frames = |c: usize| race::track::ANIM_NUM_FRAMES[c];
+    let (specs, retail) = rec.setup.specs(frames);
+    let outcome = rec.replay(&made.level, objects, &specs, &retail);
+    for (place, (slot, tick)) in outcome.finishers.iter().enumerate() {
+        let name = rec.names.get(*slot).map_or("bot", String::as_str);
+        println!("{}. slot {slot} {name} at tick {tick}", place + 1);
+    }
+    match outcome.mismatch {
+        Some(tick) => println!("the replay parts from the recorder's sim at tick {tick} (or before)"),
+        None if rec.checksums.is_empty() => println!("no hashes to check against"),
+        None => println!("all {} hashes match", rec.checksums.len()),
+    }
+    Ok(())
+}
+
+/// Two recordings of one race (by two clients): where their pads or their hashes first differ.
+fn diff(a: &std::path::Path, b: &std::path::Path) -> Result<(), String> {
+    let (ra, rb) = (read_recording(a)?, read_recording(b)?);
+    describe(&ra);
+    describe(&rb);
+    if ra.setup != rb.setup {
+        println!("not the same race: the setups differ");
+    }
+    match ra.first_pad_difference(&rb) {
+        Some((tick, slot)) => println!("pads differ first at tick {tick}, slot {slot}"),
+        None => println!("pads agree over {} ticks", ra.length().min(rb.length())),
+    }
+    if ra.left != rb.left {
+        println!("leaves differ: {:?} vs {:?}", ra.left, rb.left);
+    }
+    match ra.first_hash_difference(&rb) {
+        Some(tick) => println!("hashes differ first at tick {tick}"),
+        None => println!("hashes agree"),
     }
     Ok(())
 }

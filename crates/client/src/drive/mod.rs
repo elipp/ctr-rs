@@ -41,7 +41,7 @@ use vehicle::Driver;
 
 use crate::Track;
 use follow::{chase, chase_extra};
-use overlay::{hud, reserves_hud, reward_hud, split_toast, wumpa_hud};
+use overlay::{hud, lobby_hud, reserves_hud, reward_hud, split_toast, wumpa_hud};
 use tick::{debug_actions, drive_tick};
 
 pub use follow::{ChaseCamera, MainView, ViewOf};
@@ -49,7 +49,7 @@ pub(crate) use follow::push_buffer_view;
 pub use chooser::Chosen;
 pub use practice::PracticeAsk;
 pub(crate) use practice::{Practice, RunUpKart};
-pub(crate) use input::{Controller, Pads};
+pub(crate) use input::{Controller, Device, MENU_STICK, Pads};
 pub(crate) use local::LocalView;
 pub(crate) use split::{HudCamera, UnderCamera, window_rect};
 pub(crate) use overlay::spawn_hud;
@@ -153,7 +153,14 @@ impl Plugin for DrivePlugin {
             .init_resource::<crate::pb::BestSplits>()
             .add_systems(Update, (practice::input, practice::build).run_if(driving))
             .init_resource::<chooser::ChooserPointer>()
-            .add_systems(Update, (chooser::input, chooser::sync, chooser::show).chain().run_if(driving))
+            .init_resource::<chooser::RacerMenuAsked>()
+            .add_systems(
+                Update,
+                (chooser::ask, chooser::input, chooser::sync, chooser::show)
+                    .chain()
+                    .before(crate::command::open)
+                    .run_if(driving),
+            )
             .insert_resource(crate::exhaust::Particles::new())
             .init_gizmo_group::<crate::weather::WeatherGizmos>()
             .init_resource::<crate::flash::Flashes>()
@@ -194,11 +201,7 @@ impl Plugin for DrivePlugin {
                     crate::spider::draw_webs,
                     crate::spider::shadows,
                     crate::flash::show,
-                    hud,
-                    wumpa_hud,
-                    split_toast,
-                    reserves_hud,
-                    reward_hud,
+                    (hud, lobby_hud, wumpa_hud, split_toast, reserves_hud, reward_hud).chain(),
                 )
                     .chain()
                     .distributive_run_if(driving),

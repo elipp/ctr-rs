@@ -376,13 +376,13 @@ pub fn resolve(text: &str) -> Result<u32, String> {
     }
     // A custom track's number as `/track list` prints it: eight hex digits (the game's numbers
     // are small, so this is nothing else) unless no track has it, when it may be a name.
-    if slug.len() == 8 && slug.bytes().all(|b| b.is_ascii_hexdigit()) {
-        if let Some(id) = u32::from_str_radix(&slug, 16)
+    if slug.len() == 8
+        && slug.bytes().all(|b| b.is_ascii_hexdigit())
+        && let Some(id) = u32::from_str_radix(&slug, 16)
             .ok()
             .filter(|id| cycle().contains(id))
-        {
-            return Ok(id);
-        }
+    {
+        return Ok(id);
     }
     let number = match slug.strip_prefix("0x") {
         Some(hex) => u32::from_str_radix(hex, 16),

@@ -52,6 +52,19 @@ pub enum Action {
         public: Option<String>,
     },
     JoinLobby(Ticket),
+    /// Queue for quick play (`/quick`), until a match is found and goes; or to get back into
+    /// the last match's lobby (`/quick rejoin`), if it is still on.
+    QuickPlay { rejoin: bool },
+    /// Accept the match found, or decline it.
+    AnswerMatch(bool),
+    /// Quick play, waiting for a race: ready for the next one (`/quick ready`), which starts sooner
+    /// once everyone is.
+    QuickReady,
+    /// Quick play, waiting for a race: not ready after all (`/quick unready`), until the next race's
+    /// countdown.
+    QuickUnready,
+    /// Quick play, waiting for a race: vote for the next race's track (`/quick vote <track>`).
+    VoteTrack(u32),
     /// Join a lobby to watch its races, not to drive in them.
     SpectateLobby(Ticket),
     /// Watch instead of driving, or drive again, in the lobby we are in (a guest's).
@@ -60,9 +73,12 @@ pub enum Action {
     /// Hand the lobby over to the player called that (a nickname or the short key): they host it
     /// from now on, and we are a guest of theirs (the host only, between races).
     Promote(String),
-    /// Drive that character (`CHARACTERS` order), as the keys `.` and `,` go to the next.
+    /// Drive that character (`CHARACTERS` order).
     Character(u32),
-    /// Be on that track (a `LevelId`), as `[` and `]` go to the next. In a lobby it is ours until
+    /// `/character` alone: opens our first player's racer menu (`drive/chooser.rs`), as its key
+    /// does.
+    RacerMenu,
+    /// Be on that track (a `LevelId`). In a lobby it is ours until
     /// a race goes to the host's, and the host's is the one its next race is on.
     Track(u32),
     /// Delete the maps other players sent us (`maps::purge`).
@@ -164,12 +180,12 @@ pub enum Action {
     NetInfo,
     /// Set how the drawing eases the karts of the others after a rollback.
     NetSmoothing(crate::kart::Smoothing),
-    /// Show a toast for each rollback, or stop.
-    NetRollbacks(bool),
     /// Change a setting (`config.rs` does it).
     SetConfig(crate::config::Setting),
     /// Toast the version of this build (`version.rs`).
     Version,
+    /// Show the welcome box again (`welcome.rs`).
+    Welcome,
     /// Print the player key (`player.rs`).
     ScoreKeyExport,
     /// Replace the player key with one exported before.
@@ -259,7 +275,6 @@ fn pool(text: &str) -> Result<u16, String> {
 const LOBBY_USAGE: &str = "Usage: /lobby create [private | public [name]] | join <address> | spectate [address] | close";
 const CONFIG_USAGE: &str = "Usage: /config set <setting> <value>, like /config set nick Penta";
 const PROMOTE_USAGE: &str = "Usage: /promote <player>, to make them the host of the lobby";
-const CHARACTER_USAGE: &str = "Usage: /character <name>";
 const TRACK_USAGE: &str = "Usage: /track <name> | list";
 const CACHE_USAGE: &str = "Usage: /cache purge";
 const SCORE_USAGE: &str = "Usage: /score submit | top relic | time-trial [track] | forget | key export | key import <key>";
@@ -271,7 +286,7 @@ const PRACTICE_USAGE: &str = "Usage: /practice set | run-up (keys F and T, or L3
 const CUP_USAGE: &str = "Usage: /cup create <name> <track,track,...> <laps> | start <name> | random <tracks> [laps] | pause | resume | next | previous | stop | delete <name>\nA track is its name, its short name (dingo_canyon), or its number (/track list)";
 const DEBUG_USAGE: &str = "Usage: /debug wumpa <0 to 10> | weapon <0 to 4 or 6 to 11> | stall <duration, like 3s> | lag <delay> [jitter] | lag off | viewer | podium [first] [second] [third] | ranking | hud [on|off] | toast <text> | level hidden|cull|colors|crate-fixup | crate bias <number> | fx [...] | navpaths";
 const NET_USAGE: &str =
-    "Usage: /net info | smoothing ping|replay|<duration, like 120ms> | rollbacks on|off | relay add <url> | relay clear | relay only on|off";
+    "Usage: /net info | smoothing ping|replay|<duration, like 120ms> | relay add <url> | relay clear | relay only on|off";
 
 /// The longest stall that can be set.
 const STALL_MAX_MS: f64 = 60_000.0;
@@ -300,6 +315,18 @@ impl Action {
         let (name, rest) = word(line);
         match name {
             "lobby" => Action::lobby(rest),
+            "quick" => match rest {
+                "" => Ok(Action::QuickPlay { rejoin: false }),
+                "rejoin" => Ok(Action::QuickPlay { rejoin: true }),
+                "accept" => Ok(Action::AnswerMatch(true)),
+                "decline" => Ok(Action::AnswerMatch(false)),
+                "ready" => Ok(Action::QuickReady),
+                "unready" => Ok(Action::QuickUnready),
+                _ => match word(rest) {
+                    ("vote", track) if !track.is_empty() => Ok(Action::VoteTrack(crate::maps::resolve(track)?)),
+                    _ => Err("Usage: /quick [accept | decline | ready | unready | vote <track> | rejoin] (leave with /lobby close)".into()),
+                },
+            },
             "race" => Action::race(rest),
             "bots" => Action::bots(rest),
             "autopilot" => match rest {
@@ -325,7 +352,7 @@ impl Action {
             "cup" => Action::cup(rest),
             "promote" if rest.is_empty() => Err(PROMOTE_USAGE.into()),
             "promote" => Ok(Action::Promote(rest.into())),
-            "character" if rest.is_empty() => Err(CHARACTER_USAGE.into()),
+            "character" if rest.is_empty() => Ok(Action::RacerMenu),
             "character" => crate::CHARACTERS
                 .iter()
                 .position(|name| name.eq_ignore_ascii_case(rest))
@@ -342,6 +369,8 @@ impl Action {
             "config" => Action::config(rest),
             "version" if rest.is_empty() => Ok(Action::Version),
             "version" => Err("Usage: /version".into()),
+            "welcome" if rest.is_empty() => Ok(Action::Welcome),
+            "welcome" => Err("Usage: /welcome".into()),
             "clear" if rest.is_empty() => Ok(Action::Clear),
             "clear" => Err("Usage: /clear".into()),
             "net" => Action::net(rest),
@@ -381,11 +410,6 @@ impl Action {
         match sub {
             "info" => Ok(Action::NetInfo),
             "smoothing" => Action::smoothing(rest),
-            "rollbacks" => match rest {
-                "on" => Ok(Action::NetRollbacks(true)),
-                "off" => Ok(Action::NetRollbacks(false)),
-                _ => Err("Usage: /net rollbacks on|off".into()),
-            },
             "relay" => match word(rest) {
                 ("add", url) if !url.is_empty() => net::parse_relay(url)
                     .map(|url| Action::SetConfig(crate::config::Setting::AddRelay(url))),
@@ -1314,42 +1338,10 @@ impl Plugin for CommandPlugin {
         app.init_resource::<CommandLine>()
             .add_message::<Action>()
             .add_systems(PreUpdate, capture.after(InputSystems))
-            .add_systems(Update, (open, submit, show, show_offer_picture).chain())
-            .add_systems(Update, greet.run_if(crate::drive::driving));
+            .add_systems(Update, (open, submit, show, show_offer_picture).chain());
         #[cfg(target_arch = "wasm32")]
         app.add_systems(Update, tell_page.after(submit));
     }
-}
-
-const GREETING: &str =
-    "Press Enter and / to see the list of available commands, or Escape/Start button to show the menu.";
-/// The page's touch controls: a tap on the console opens the line, and its Menu button is top
-/// right (`web/play.html`).
-#[cfg(target_arch = "wasm32")]
-const TOUCH_GREETING: &str =
-    "Tap here and type / to see the list of available commands, or the Menu button (top right) to show the menu.";
-const GREETING_COLOR: Color = Color::srgb(1.0, 0.95, 0.4);
-
-/// Once, when the first level is up (behind the loading screen it would go unseen).
-fn greet(
-    mut greeted: Local<bool>,
-    loading: Option<Res<crate::loading::Loading>>,
-    mut logs: MessageWriter<Log>,
-) {
-    if *greeted || loading.is_some() {
-        return;
-    }
-    *greeted = true;
-    logs.write(Log::default().then_bold("Welcome to ctr-rs!", GREETING_COLOR));
-    #[cfg(target_arch = "wasm32")]
-    let greeting = if crate::web::has_touch() {
-        TOUCH_GREETING
-    } else {
-        GREETING
-    };
-    #[cfg(not(target_arch = "wasm32"))]
-    let greeting = GREETING;
-    logs.write(Log::colored(greeting, GREETING_COLOR));
 }
 
 /// Which of the modifier keys are held.
@@ -1497,8 +1489,9 @@ fn paste(_: &mut CommandLine) {
     crate::web::request_paste();
 }
 
-/// Return opens the line, unless we are typing in it already.
-fn open(
+/// Return opens the line, unless we are typing in it already (or a racer menu took it:
+/// `drive/chooser.rs` runs before).
+pub(crate) fn open(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time<Real>>,
     options: Res<crate::Options>,
@@ -1598,10 +1591,7 @@ const ABOUT: Color = Color::srgb(0.6, 0.6, 0.6);
 
 /// The line and its suggestions, for the console to put at the bottom of its window.
 pub(crate) fn input_row() -> impl Bundle {
-    let font = TextFont {
-        font_size: FONT_SIZE.into(),
-        ..default()
-    };
+    let font = TextFont::from_font_size(FONT_SIZE);
     (
         InputRow,
         Node {
@@ -1737,7 +1727,7 @@ fn show(
         (None, Some(c)) => (c.to_string(), &ghost[c.len_utf8()..]),
         (None, None) => (" ".to_string(), ""),
     };
-    let blink_on = ((time.elapsed_secs() / BLINK_SECONDS) as u32).is_multiple_of(2);
+    let blink_on = crate::blink::on(time.elapsed_secs(), BLINK_SECONDS);
     for mut text in &mut prompt {
         assign(&mut text.0, &format!("> {before}"));
     }
@@ -1783,10 +1773,7 @@ fn show(
     } else {
         Display::Grid
     };
-    let font = TextFont {
-        font_size: FONT_SIZE.into(),
-        ..default()
-    };
+    let font = TextFont::from_font_size(FONT_SIZE);
     for (name, about, color) in rows {
         commands.spawn((
             Text::new(name),
@@ -2229,15 +2216,6 @@ mod tests {
             smoothing("net smoothing 80"),
             Some(Fixed(Duration::from_millis(80)))
         );
-        assert!(matches!(
-            Action::parse("net rollbacks on"),
-            Ok(Action::NetRollbacks(true))
-        ));
-        assert!(matches!(
-            Action::parse("net rollbacks off"),
-            Ok(Action::NetRollbacks(false))
-        ));
-        assert!(Action::parse("net rollbacks").is_err());
         assert_eq!(smoothing("net smoothing"), None);
         assert_eq!(smoothing("net smoothing 5s"), None);
         assert_eq!(smoothing("net smoothing fast"), None);
@@ -2382,7 +2360,7 @@ mod tests {
         let line = typed("/character nobody");
         assert_eq!(line.offer(), None);
         assert!(Action::parse("character nobody").unwrap_err().contains("Oxide"));
-        assert!(Action::parse("character").unwrap_err().starts_with("Usage"));
+        assert!(matches!(Action::parse("character"), Ok(Action::RacerMenu)));
         // Other lines have none.
         assert_eq!(typed("/race ").offer(), None);
     }

@@ -351,8 +351,7 @@ impl Weapons {
         }
 
         // Where the ground is, and whether it was dropped into a level instance.
-        let mut coll = Collision::default();
-        coll.door_access_flags = doors.access;
+        let mut coll = Collision { door_access_flags: doors.access, ..Default::default() };
         {
             let q = &mut coll.sps.quad_block_coll;
             q.quad_flags_wanted = quad_flags::GROUND as u32;

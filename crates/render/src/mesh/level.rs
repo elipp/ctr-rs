@@ -151,8 +151,9 @@ pub fn level_mesh(
         // The ordering table slot offset of a face: a byte of the block each (`DrawLevelOvr1P_GetProjectedOtIndex`).
         let [low_order, ..] = quad.draw_order_low.to_le_bytes().map(|b| b as i8);
         let face_order = quad.draw_order_high.to_le_bytes().map(|b| b as i8);
-        let mut faces: Vec<(u32, Option<TextureLayout>, [usize; 4], [usize; 4], bool, i8)> =
-            Vec::new();
+        // (texture pointer, its layout, corner slots, UV order, back to front, OT offset)
+        type Face = (u32, Option<TextureLayout>, [usize; 4], [usize; 4], bool, i8);
+        let mut faces: Vec<Face> = Vec::new();
         if is_water {
             // The water list draws the block's faces with the environment map's
             // palette and page; the UVs come from the animated vertices.

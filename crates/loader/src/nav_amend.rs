@@ -135,8 +135,8 @@ impl Amendments {
              {\n",
         );
         // Every frame that has a change, in order, with its move and its flags.
-        let mut frames: BTreeMap<(u32, usize, usize), (Option<&Move>, Option<&Flags>)> =
-            BTreeMap::new();
+        type Changes<'a> = (Option<&'a Move>, Option<&'a Flags>);
+        let mut frames: BTreeMap<(u32, usize, usize), Changes> = BTreeMap::new();
         for m in &self.moves {
             frames.entry((m.track, m.path, m.frame)).or_default().0 = Some(m);
         }

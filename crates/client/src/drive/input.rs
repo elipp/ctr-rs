@@ -45,7 +45,7 @@ pub(crate) enum Device {
     /// is not another player's.
     Primary,
     /// A set of keys of its own, and no pad.
-    Keys(Controls),
+    Keys(Box<Controls>),
     /// One pad, and no keys.
     Pad(Entity),
 }
@@ -136,9 +136,14 @@ impl Controller<'_, '_> {
             down: key(Control::Brake) || pad(GamepadButton::DPadDown) || tapped_y(-1),
             left: key(Control::Left) || pad(GamepadButton::DPadLeft) || tapped_x(-1),
             right: key(Control::Right) || pad(GamepadButton::DPadRight) || tapped_x(1),
-            take: key(Control::Hop) || pad(GamepadButton::South),
+            take: if matches!(device, super::Device::Primary) {
+                (self.keys).any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter])
+            } else {
+                key(Control::Hop)
+            } || pad(GamepadButton::South),
             back: key(Control::Item) || pad(GamepadButton::East),
             toggle: key(Control::RacerMenu) || pad(GamepadButton::Select),
+            triangle: key(Control::Speedometer) || pad(GamepadButton::North),
         }
     }
 }
@@ -153,7 +158,7 @@ pub(super) struct CameraButtons {
 }
 
 /// How far the left stick is pushed to tap a menu: as in the pause menu.
-const MENU_STICK: f32 = 0x60 as f32 / 127.0;
+pub(crate) const MENU_STICK: f32 = 0x60 as f32 / 127.0;
 
 /// The taps of a device in a menu of its player's own.
 #[derive(Clone, Copy, Default)]
@@ -162,12 +167,14 @@ pub(crate) struct MenuTaps {
     pub down: bool,
     pub left: bool,
     pub right: bool,
-    /// Hop, or Cross.
+    /// Enter (the command line's key: the taker clears it), a second keyboard's hop, or Cross.
     pub take: bool,
     /// Item, or Circle.
     pub back: bool,
     /// The racer menu's key, or Select: opens it and closes it.
     pub toggle: bool,
+    /// The speedometer's key, or Triangle: quick play's ready (`quick_ready.rs`).
+    pub triangle: bool,
 }
 
 fn read_input(
