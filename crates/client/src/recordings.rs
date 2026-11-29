@@ -6,6 +6,7 @@
 
 use crate::props::Sim;
 use crate::race_on::CurrentRace;
+use bevy::log::{error, info, warn};
 
 /// A race of 8 for 3 laps is some tens of kB.
 #[cfg(not(target_arch = "wasm32"))]
