@@ -51,30 +51,15 @@ pub(super) struct ReservesHud;
 #[derive(Component)]
 pub(super) struct NetHud;
 
+/// Our lobby's name if it is public, with `/debug hud`, above [`NetHud`].
+#[derive(Component)]
+pub(super) struct LobbyHud;
+
 /// `/autopilot`'s reward so far, with `/debug hud`: click it to start over from 0.
 #[derive(Component)]
 pub(super) struct RewardHud;
 
 pub(crate) fn spawn_hud(mut commands: Commands) {
-    commands
-        .spawn((
-            RewardHud,
-            Text::new(""),
-            TextLayout::justify(Justify::Right),
-            Node {
-                position_type: PositionType::Absolute,
-                top: hud::y(64.0),
-                right: Val::Px(8.0),
-                ..default()
-            },
-        ))
-        .observe(
-            |click: On<PointerClick>, mut brains: ResMut<crate::learned::Brains>| {
-                if click.button == PointerButton::Primary {
-                    brains.reset_own_reward();
-                }
-            },
-        );
     commands.spawn((
         ReservesHud,
         Text::new(""),
@@ -82,7 +67,7 @@ pub(crate) fn spawn_hud(mut commands: Commands) {
         TextLayout::justify(Justify::Left),
         Node {
             position_type: PositionType::Absolute,
-            bottom: Val::Px(8.0),
+            bottom: hud::y(crate::key_hints::TOP + 2.0),
             right: Val::Px(20.0),
             width: Val::Px(RESERVES_WIDTH),
             ..default()
@@ -92,28 +77,42 @@ pub(crate) fn spawn_hud(mut commands: Commands) {
     // the place's and the top right the lap's. These are left of the minimap and the slide meter
     // (the widest map reaches 100 pixels of retail's screen in from the right edge), and under
     // the lap.
-    commands.spawn((
-        Hud,
-        Text::new(""),
-        TextLayout::justify(Justify::Right),
-        Node {
+    // (A column, the reward's line on top.)
+    commands
+        .spawn(Node {
             position_type: PositionType::Absolute,
-            bottom: Val::Px(8.0),
+            bottom: hud::y(crate::key_hints::TOP + 2.0),
             right: hud::x(108.0),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::FlexEnd,
             ..default()
-        },
-    ));
-    commands.spawn((
-        NetHud,
-        Text::new(""),
-        TextLayout::justify(Justify::Right),
-        Node {
+        })
+        .with_children(|column| {
+            column
+                .spawn((RewardHud, Text::new(""), TextLayout::justify(Justify::Right)))
+                .observe(
+                    |click: On<PointerClick>, mut brains: ResMut<crate::learned::Brains>| {
+                        if click.button == PointerButton::Primary {
+                            brains.reset_own_reward();
+                        }
+                    },
+                );
+            column.spawn((Hud, Text::new(""), TextLayout::justify(Justify::Right)));
+        });
+    // A column, so that the summary follows the lobby's line, if any.
+    commands
+        .spawn(Node {
             position_type: PositionType::Absolute,
             top: hud::y(32.0),
             right: Val::Px(8.0),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::FlexEnd,
             ..default()
-        },
-    ));
+        })
+        .with_children(|column| {
+            column.spawn((LobbyHud, Text::new(""), TextLayout::justify(Justify::Right)));
+            column.spawn((NetHud, Text::new(""), TextLayout::justify(Justify::Right)));
+        });
 }
 
 /// The autopilot's reward so far, as a line of the development text.
@@ -253,11 +252,9 @@ pub(super) fn reserves_hud(
 }
 
 /// The development text (see `Config::debug_hud`): the frame rate and the time a frame takes
-/// (smoothed over the last few frames), then where the kart is and what it does, the name of our
-/// lobby if it is public, and the version of the build.
+/// (smoothed over the last few frames), then where the kart is and what it does.
 pub(super) fn hud(
     sim: Res<crate::props::Sim>,
-    lobby: Res<crate::lobby::Lobby>,
     diagnostics: Res<DiagnosticsStore>,
     config: Res<crate::config::Config>,
     mut text: Query<&mut Text, With<Hud>>,
@@ -282,28 +279,33 @@ pub(super) fn hud(
     };
     for mut text in &mut text {
         text.0 = format!(
-            "{fps}\nspeed {:5}  {:?}{}{}{}{}{}\nbuild {}",
+            "{fps}\nspeed {:5}  {:?}{}{}{}",
             d.speed_approx,
             d.phys_state,
             if grounded { "" } else { "  airborne" },
             if d.wall_rub_timer != 0 { "  wall" } else { "" },
             if d.phys_state == vehicle::PhysState::PowerSlide {
-                format!(
-                    "  meter {} boosts {}",
-                    d.turbo_meter_room_left, d.num_boosts_success
-                )
+                format!("  boosts {}", d.num_boosts_success)
             } else {
                 String::new()
             },
-            match d.last_drift_end {
-                Some(why) => format!("  last drift ended: {why:?}"),
-                None => String::new(),
-            },
-            match lobby.public_name() {
-                Some(name) => format!("\nlobby \"{name}\" (public)"),
-                None => String::new(),
-            },
-            crate::version::VERSION,
         );
+    }
+}
+
+/// See [`LobbyHud`].
+pub(super) fn lobby_hud(
+    lobby: Res<crate::lobby::Lobby>,
+    config: Res<crate::config::Config>,
+    mut text: Query<&mut Text, With<LobbyHud>>,
+) {
+    let line = match lobby.public_name() {
+        Some(name) if config.debug_hud => format!("lobby \"{name}\" (public)"),
+        _ => String::new(),
+    };
+    for mut text in &mut text {
+        if text.0 != line {
+            text.0 = line.clone();
+        }
     }
 }

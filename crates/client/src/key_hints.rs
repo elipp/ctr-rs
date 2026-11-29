@@ -17,6 +17,8 @@ use crate::prompt::Prompt;
 /// line 210, and a line of keycaps is about 11 tall.
 const RIGHT: f32 = 12.0;
 const BOTTOM: f32 = 4.0;
+/// Where the legend ends, in lines of retail's screen from the bottom: the readouts go above it.
+pub(crate) const TOP: f32 = BOTTOM + 11.0;
 /// Between two entries of a line.
 const ENTRY_GAP: &str = "   ";
 

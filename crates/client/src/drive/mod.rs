@@ -41,7 +41,7 @@ use vehicle::Driver;
 
 use crate::Track;
 use follow::{chase, chase_extra};
-use overlay::{hud, reserves_hud, reward_hud, split_toast, wumpa_hud};
+use overlay::{hud, lobby_hud, reserves_hud, reward_hud, split_toast, wumpa_hud};
 use tick::{debug_actions, drive_tick};
 
 pub use follow::{ChaseCamera, MainView, ViewOf};
@@ -201,11 +201,7 @@ impl Plugin for DrivePlugin {
                     crate::spider::draw_webs,
                     crate::spider::shadows,
                     crate::flash::show,
-                    hud,
-                    wumpa_hud,
-                    split_toast,
-                    reserves_hud,
-                    reward_hud,
+                    (hud, lobby_hud, wumpa_hud, split_toast, reserves_hud, reward_hud).chain(),
                 )
                     .chain()
                     .distributive_run_if(driving),
