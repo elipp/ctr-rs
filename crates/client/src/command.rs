@@ -2360,7 +2360,7 @@ mod tests {
         let line = typed("/character nobody");
         assert_eq!(line.offer(), None);
         assert!(Action::parse("character nobody").unwrap_err().contains("Oxide"));
-        assert!(Action::parse("character").unwrap_err().starts_with("Usage"));
+        assert!(matches!(Action::parse("character"), Ok(Action::RacerMenu)));
         // Other lines have none.
         assert_eq!(typed("/race ").offer(), None);
     }

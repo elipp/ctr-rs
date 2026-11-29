@@ -306,7 +306,7 @@ pub(crate) const COMMANDS: &[Spec] = &[
         options: &[leaf("list", "Print available tracks")],
         arg: Some("[name, Up/Down]"),
     },
-    takes("character", "Change character, or pick one from the racer menu", "[name, Up/Down]"),
+    takes("character", "Change character", "[name, Up/Down]"),
     node(
         "config",
         "Change a setting",
