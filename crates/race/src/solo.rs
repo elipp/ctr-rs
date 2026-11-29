@@ -162,7 +162,7 @@ impl Run {
         if format != FORMAT {
             return Err(format!("solo run format {format}, this build reads {FORMAT}"));
         }
-        let unpacked = zstd::bulk::decompress(rest, MAX_DECODED).map_err(|e| format!("not zstd: {e}"))?;
+        let unpacked = map::unpack_capped(rest, MAX_DECODED).map_err(|e| format!("not zstd: {e}"))?;
         bitcode::decode(&unpacked).map_err(|e| format!("bad solo run: {e}"))
     }
 }

@@ -233,7 +233,7 @@ impl Recording {
         if format != FORMAT {
             return Err(format!("race recording format {format}, this build reads {FORMAT}"));
         }
-        let unpacked = zstd::bulk::decompress(rest, MAX_DECODED).map_err(|e| format!("not zstd: {e}"))?;
+        let unpacked = map::unpack_capped(rest, MAX_DECODED).map_err(|e| format!("not zstd: {e}"))?;
         bitcode::decode(&unpacked).map_err(|e| format!("bad race recording: {e}"))
     }
 }

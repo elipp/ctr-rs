@@ -146,6 +146,21 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
     })
 }
 
+/// Unpacks a zstd stream of at most `max` bytes, refusing a longer one. Grows to what the stream
+/// holds rather than reserving `max` up front as `zstd::bulk::decompress` does: in wasm, whose
+/// memory never shrinks, that reservation per map (256 MB) was the high-water mark.
+pub fn unpack_capped(packed: &[u8], max: usize) -> io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    zstd::stream::read::Decoder::new(packed)?
+        .take(max as u64 + 1)
+        .read_to_end(&mut out)?;
+    if out.len() > max {
+        return Err(invalid(format!("unpacks to more than {max} bytes")));
+    }
+    Ok(out)
+}
+
 fn invalid(msg: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.into())
 }
@@ -197,7 +212,7 @@ impl Map {
                 "the track file is version {version}, this build reads version {VERSION}"
             )));
         }
-        let unpacked = zstd::bulk::decompress(rest, MAX_UNPACKED)
+        let unpacked = unpack_capped(rest, MAX_UNPACKED)
             .map_err(|e| invalid(format!("unpacking the track: {e}")))?;
         let map: Map = bitcode::deserialize(&unpacked)
             .map_err(|e| invalid(format!("reading the track: {e}")))?;

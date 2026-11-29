@@ -4,8 +4,6 @@
 //! Not in a browser yet: it has no folder, and IndexedDB would need a store of its own
 //! (`pb.rs` has one for the bests).
 
-use bevy::prelude::*;
-
 use crate::props::Sim;
 use crate::race_on::CurrentRace;
 

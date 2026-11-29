@@ -168,17 +168,23 @@ fn log_filter() -> String {
 
 fn main() {
     crash::install();
+    scene::stage("main: start");
     #[cfg(target_arch = "wasm32")]
     {
         web::take_kept();
+        scene::stage("main: kept store taken");
         web::take_disc_image();
     }
     let track_id = 0;
     let mut config = config::Config::load();
     disc::locate(&mut config);
+    scene::stage("main: disc located");
     disc::prepare();
+    scene::stage("main: disc prepared");
     maps::make_builtins();
+    scene::stage("main: builtin maps made");
     maps::load();
+    scene::stage("main: maps loaded");
     #[cfg(target_arch = "wasm32")]
     web::release_disc();
     // The character driven last time.
@@ -188,6 +194,7 @@ fn main() {
         .unwrap_or(0);
     let options = Options { racer };
     let LevelData { level, dram, vram } = load_level(track_id, instance::lev_init::LevMode::Arcade);
+    scene::stage("main: level loaded");
     let Shared {
         kart_parts,
         crate_explosion,
@@ -199,6 +206,7 @@ fn main() {
         fonts,
         digits,
     } = load_shared();
+    scene::stage("main: shared loaded");
     let loaded = Track(level, LevelId(track_id), instance::lev_init::LevMode::Arcade);
     let textures = Textures { dram, vram };
 
@@ -240,6 +248,7 @@ fn main() {
     #[cfg(target_arch = "wasm32")]
     let plugins = plugins.disable::<bevy::app::PanicHandlerPlugin>();
     app.add_plugins(plugins);
+    scene::stage("main: default plugins added");
     app.world_mut()
         .resource_mut::<bevy::app::MainScheduleOrder>()
         .insert_after(StateTransition, LevelChange);
@@ -374,7 +383,9 @@ fn main() {
             },
             scene::keep_viewer_start,
         );
+    scene::stage("main: before sounds");
     app.insert_resource(sound::Sounds::load(disc::source()));
+    scene::stage("main: sounds loaded");
     app.add_plugins((
         drive::DrivePlugin,
         sound::SoundPlugin,
@@ -419,5 +430,6 @@ fn main() {
             single(&mut render.world_mut().resource_mut::<Schedules>());
         }
     }
+    scene::stage("main: app built, running");
     app.run();
 }
