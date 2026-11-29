@@ -9,9 +9,12 @@ pub const FONT: Handle<Font> = bevy::asset::uuid_handle!("1aaf8033-bdaa-4c68-885
 
 pub const VIDEO_CAMERA: char = '\u{E4DA}';
 pub const CROWN_SIMPLE: char = '\u{E616}';
+#[expect(dead_code)]
 pub const CHECK_CIRCLE: char = '\u{E184}';
 pub const CHECK_FAT: char = '\u{EBA6}';
+#[expect(dead_code)]
 pub const CHECK: char = '\u{E182}';
+#[expect(dead_code)]
 pub const CHECK_SQUARE: char = '\u{E186}';
 
 /// Puts [`FONT`] in the font assets.

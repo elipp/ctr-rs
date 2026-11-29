@@ -12,6 +12,8 @@ n0-future = "0.3.2"
 # The disc tracks a match's rematch picks from (`Matchmade::reroll`), and their names.
 map = { path = "../map" }
 race = { path = "../race" }
+# The difficulty of a match's retail bots (`Matchmade::retail_bots`).
+vehicle = { path = "../vehicle" }
 realm-proto = { path = "../realm-proto" }
 score = { path = "../score" }
 tokio = { version = "1.54", features = ["rt", "sync", "macros", "time"] }

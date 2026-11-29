@@ -5586,6 +5586,7 @@ dependencies = [
  "realm-proto",
  "score",
  "tokio",
+ "vehicle",
 ]
 
 [[package]]

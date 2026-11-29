@@ -17,7 +17,7 @@ use score::{Action, Auth};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::peers::Role;
-use crate::{Command, Error, Event, Io, Rules, Ticket};
+use crate::{CHARACTERS, Command, Error, Event, Io, MAX_PLAYERS, RetailBots, Rules, Ticket};
 
 /// How long the first net report may take: past it the queue goes without (the worst NAT).
 const REPORT_WAIT: Duration = Duration::from_secs(3);
@@ -82,6 +82,8 @@ pub(crate) struct Matchmade {
     /// (`pick`), the others keep the last `Message::Next`/`Start` they heard.
     pub(crate) track: u32,
     pub(crate) rules: Rules,
+    /// Each race is filled up to this many karts with retail bots (`Match::bots`).
+    fill: u8,
     /// Between races, everyone (`Message::Next`, so an heir goes on with them): when the next
     /// race starts, and its track unless the votes say otherwise.
     pub(crate) next: Option<Instant>,
@@ -117,6 +119,7 @@ impl Matchmade {
             lobby: found.lobby,
             track: found.track,
             rules: rules_of(found),
+            fill: found.bots,
             next: None,
             rolled: found.track,
             tie: 0,
@@ -129,6 +132,23 @@ impl Matchmade {
             votes: HashMap::new(),
             unhurried: None,
         })
+    }
+
+    /// The host, at a start: the retail bots that fill the race up to the match's kart count,
+    /// out of the `room` the players leave, on characters none of them (`taken`) drives.
+    pub(crate) fn retail_bots(&self, taken: &[u8], room: usize) -> RetailBots {
+        let count = room.saturating_sub(MAX_PLAYERS.saturating_sub(self.fill.into()));
+        // The time is mixed in for the web, whose `RandomState` is not random.
+        let state = RandomState::new();
+        let salt = state.hash_one(self.deadline.elapsed().as_nanos());
+        let mut free: Vec<u8> = (0..CHARACTERS).filter(|c| !taken.contains(c)).collect();
+        free.sort_by_key(|&c| state.hash_one((salt, c)));
+        free.truncate(count);
+        RetailBots {
+            characters: free,
+            difficulty: vehicle::bot::difficulty_level::MEDIUM as u16,
+            cup: false,
+        }
     }
 
     /// When the host has to look at the start again: the countdown's end, the first race's

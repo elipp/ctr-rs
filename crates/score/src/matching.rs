@@ -156,7 +156,9 @@ pub struct Match {
     pub masked_weapons: u16,
     pub even_odds: bool,
     pub seed: u16,
-    /// Slots the coordinator fills with bots. Always 0 for now (MATCHMAKING.md, bot fill).
+    /// Whoever hosts fills each race up to this many karts with retail bots (medium, characters
+    /// nobody drives); 0 for none. Recounted at each start, so players who come take bots'
+    /// places.
     pub bots: u8,
 }
 

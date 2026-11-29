@@ -37,6 +37,11 @@ const UNREACHED_MS: u32 = 2000;
 
 /// The fixed quick-play rules (MATCHMAKING.md, decided 2026-11-26).
 const QUICK_LAPS: u8 = 3;
+/// Each race of a match is filled up to this many karts with retail bots (MATCHMAKING.md, bot
+/// fill, decided 2026-11-29).
+// TODO(matchmaking): a vote on the bot fill between races, next to the track vote (stub, not
+// built).
+const FILL_TO: u8 = race::MAX_KARTS as u8;
 
 /// [`QUICK_LAPS`], or `CTR_QUICK_PLAY_LAPS` from the environment to iterate on quick play faster.
 // TODO(matchmaking): remove later, with the 0-lap sprint (`vehicle::lap::update`).
@@ -411,7 +416,7 @@ impl Matchmaker {
             masked_weapons: 0,
             even_odds: false,
             seed: (random >> 32) as u16,
-            bots: 0,
+            bots: FILL_TO,
         }
     }
 

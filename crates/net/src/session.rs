@@ -1640,6 +1640,14 @@ pub(crate) async fn run(
             };
             let own_extras = fit(&host.extras);
             let guest_extras: Vec<Vec<u8>> = racers.iter().map(|g| fit(&g.extras)).collect();
+            if let Some(m) = &matchmade {
+                let taken: Vec<u8> = std::iter::once(character)
+                    .chain(racers.iter().filter_map(|g| g.hello.map(|(_, c)| c)))
+                    .chain(own_extras.iter().copied())
+                    .chain(guest_extras.iter().flatten().copied())
+                    .collect();
+                retail = m.retail_bots(&taken, room);
+            }
             // A race has one kind of bot: the retail ones, if it was started with any, else ours.
             retail.characters.truncate(room);
             let brains = if retail.characters.is_empty() { room } else { 0 };
