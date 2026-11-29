@@ -48,7 +48,7 @@ pub fn prepare() {
     tell!("{}...", why);
     let mut told = 0;
     let made = source.prepare(|done, of| {
-        let tenth = if of == 0 { 10 } else { done * 10 / of };
+        let tenth = (done * 10).checked_div(of).unwrap_or(10);
         if tenth > told {
             told = tenth;
             tell!("  {}%", tenth * 10);

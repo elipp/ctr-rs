@@ -409,12 +409,12 @@ fn emit(figure: &Figure, tilt: SVec3, spawns: &[Spawn], rng: &mut Rng, out: &mut
             continue;
         };
         let local =
-            std::array::from_fn(|a| ((vertex[a] * scale) >> 12) * header.scale[a] as i32 >> 12);
+            std::array::from_fn(|a| (((vertex[a] * scale) >> 12) * header.scale[a] as i32) >> 12);
         let turned = vehicle::exhaust::rotate(&matrix, local);
         for _ in 0..spawn.count {
             let mut particle = Particle::new(&spawn.set, rng);
-            for a in 0..3 {
-                particle.axes[a].start += (turned[a] + figure.origin[a]) << 8;
+            for (a, turned) in turned.iter().enumerate() {
+                particle.axes[a].start += (turned + figure.origin[a]) << 8;
             }
             out.push(particle);
         }

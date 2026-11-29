@@ -45,7 +45,7 @@ pub(crate) enum Device {
     /// is not another player's.
     Primary,
     /// A set of keys of its own, and no pad.
-    Keys(Controls),
+    Keys(Box<Controls>),
     /// One pad, and no keys.
     Pad(Entity),
 }

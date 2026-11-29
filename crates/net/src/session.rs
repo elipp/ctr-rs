@@ -255,6 +255,7 @@ pub(crate) fn hard_nat(endpoint: &Endpoint) -> bool {
         .unwrap_or(false)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn run(
     endpoint: Endpoint,
     mut io: Io,
@@ -511,10 +512,10 @@ pub(crate) async fn run(
                 }
                 Command::Lock(_) | Command::ShowBots(_) | Command::Bots(_) if matchmade.is_some() => {}
                 // Goes ahead below, once every guest has said what it drives.
-                Command::Start { track, hash, rules, retail } => if let Some(host) = &mut host {
-                    if host.handoff.is_none() {
-                        host.start_wanted = Some((track, hash, rules, retail));
-                    }
+                Command::Start { track, hash, rules, retail } => if let Some(host) = &mut host
+                    && host.handoff.is_none()
+                {
+                    host.start_wanted = Some((track, hash, rules, retail));
                 },
                 Command::Promote(to) => if let Some(host) = &mut host {
                     match handoff_problem(host, me, to) {

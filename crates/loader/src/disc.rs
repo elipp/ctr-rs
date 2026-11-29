@@ -157,7 +157,7 @@ impl<R: Read + Seek> ChdDisc<R> {
         let chd = chd::Chd::open(inner, None).map_err(|e| invalid(format!("not a CHD: {e}")))?;
         let hunk_count = chd.header().hunk_count() as u64;
         let hunk_size = chd.header().hunk_size() as u64;
-        if hunk_size == 0 || hunk_size % CHD_FRAME_SIZE != 0 {
+        if hunk_size == 0 || !hunk_size.is_multiple_of(CHD_FRAME_SIZE) {
             return Err(invalid(format!(
                 "not a CHD of a CD: its hunks are {hunk_size} bytes, not whole sectors of {CHD_FRAME_SIZE}"
             )));

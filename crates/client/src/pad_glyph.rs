@@ -185,9 +185,9 @@ fn halve(rgba: &[u8], width: usize, height: usize) -> Vec<u8> {
                 sum[3] += a;
             }
             let o = &mut out[(y * w + x) * 4..][..4];
-            if sum[3] > 0 {
-                for c in 0..3 {
-                    o[c] = ((sum[c] + sum[3] / 2) / sum[3]) as u8;
+            for c in 0..3 {
+                if let Some(v) = (sum[c] + sum[3] / 2).checked_div(sum[3]) {
+                    o[c] = v as u8;
                 }
             }
             o[3] = ((sum[3] + 2) / 4) as u8;

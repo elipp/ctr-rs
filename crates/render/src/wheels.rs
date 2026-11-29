@@ -99,8 +99,8 @@ fn local_pairs(scale: [i32; 3], wheel_rotation: i16, hazard_timer: i16) -> [(Vec
     }
     for (wheel, quarter) in [(0, 0), (2, 0x400), (1, 0x800), (3, 0xc00)] {
         let (sin, cos) = math::sin_cos((angle + quarter) as u32);
-        rims[wheel].y += ((cos as i32) >> shift) as f32;
-        rims[wheel].z += ((sin as i32) >> shift) as f32;
+        rims[wheel].y += (cos >> shift) as f32;
+        rims[wheel].z += (sin >> shift) as f32;
     }
     std::array::from_fn(|i| (centers[i], rims[i]))
 }

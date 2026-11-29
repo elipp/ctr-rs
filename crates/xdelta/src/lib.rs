@@ -341,13 +341,12 @@ impl<R: Read + Seek> Patched<R> {
                         } else {
                             // From earlier in the window, where the copy may run into its own
                             // output: one byte at a time.
-                            let mut from = (address - window.source_len) as usize;
-                            if from >= out.len() {
+                            let start = (address - window.source_len) as usize;
+                            if start >= out.len() {
                                 return Err(invalid("a copy reaches past the window"));
                             }
-                            for _ in 0..size {
+                            for from in start..start + size {
                                 out.push(out[from]);
-                                from += 1;
                             }
                         }
                     }

@@ -220,7 +220,7 @@ impl Brains {
         {
             return Vec::new();
         }
-        let decide = tick % nn::REPEAT == 0;
+        let decide = tick.is_multiple_of(nn::REPEAT);
         for k in &mut self.karts {
             let frames = &level.nav_paths[k.path].frames;
             if frames.len() < 2 {

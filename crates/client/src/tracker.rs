@@ -222,7 +222,7 @@ fn step_state(state: &mut Tracker, closest: Option<Chaser>, tick: u32) {
         } else {
             BEEP_RATE_NEAR
         };
-        white = tick % rate == 0;
+        white = tick.is_multiple_of(rate);
     }
     state.frame = Some(Frame {
         x,

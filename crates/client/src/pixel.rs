@@ -47,7 +47,7 @@ impl RenderSize {
     /// Where a spot of the picture (in its logical pixels, as `Camera::world_to_viewport` gives
     /// it) is on the window, in the window's. The picture is centred on the window, and may stick
     /// out of it a little on each side.
-    pub fn to_window(&self, at: Vec2) -> Vec2 {
+    pub fn to_window(self, at: Vec2) -> Vec2 {
         (at - self.logical() / 2.0) * self.shown + self.window / 2.0
     }
 }

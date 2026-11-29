@@ -403,7 +403,7 @@ fn start_capture(
     let mut cameras = vec![
         commands
             .spawn((
-                camera(-10, main.clear_color.clone(), &target),
+                camera(-10, main.clear_color, &target),
                 projection.clone(),
                 at.compute_transform(),
             ))
@@ -412,7 +412,7 @@ fn start_capture(
     cameras.extend(sky.iter().next().map(|(sky, projection, layers)| {
         commands
             .spawn((
-                camera(-11, sky.clear_color.clone(), &target),
+                camera(-11, sky.clear_color, &target),
                 projection.clone(),
                 layers.clone(),
                 Transform::from_rotation(at.rotation()),
@@ -590,7 +590,7 @@ fn spawn_preview(
                     if dome.is_some() {
                         ClearColorConfig::None
                     } else {
-                        clear.clone()
+                        clear
                     },
                     &target,
                 ),

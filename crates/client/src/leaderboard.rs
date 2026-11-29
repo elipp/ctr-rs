@@ -120,9 +120,9 @@ fn build(
             Pickable::IGNORE,
         ))
         .id();
-    for slot in 0..players {
+    for (slot, &kart) in karts.iter().enumerate().take(players) {
         let y = slot as f32 * SLOT;
-        let portrait = spawn_portrait(&mut commands, column, &image, karts[slot], Vec2::new(ICON_X, ICON_Y + y), 1.0);
+        let portrait = spawn_portrait(&mut commands, column, &image, kart, Vec2::new(ICON_X, ICON_Y + y), 1.0);
         commands.entity(portrait).insert(Row { slot, y, pop: 0.0 });
         let label = race.kart_label(slot);
         // The host is slot 0 (`net::Event::Start`).

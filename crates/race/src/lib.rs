@@ -1139,8 +1139,8 @@ impl Race {
                 // The last decrement, the one that would go below 0, is silent.
                 let left = *frozen - env.elapsed_time_ms;
                 *frozen = left.max(0);
-                if left >= 0 && self.tick % 6 == 0 {
-                    self.clock_beat = Some(if self.tick % 12 == 0 {
+                if left >= 0 && self.tick.is_multiple_of(6) {
+                    self.clock_beat = Some(if self.tick.is_multiple_of(12) {
                         ClockBeat::Tick
                     } else {
                         ClockBeat::Tock

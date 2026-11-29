@@ -57,7 +57,7 @@ impl Fade {
 
     /// Greys a picture's texels; alpha is left alone (`alpha` goes on the material).
     pub fn rgba(self, rgba: &mut [u8]) {
-        for texel in rgba.chunks_exact_mut(4) {
+        for texel in rgba.as_chunks_mut::<4>().0 {
             let rgb = [0, 1, 2].map(|i| texel[i] as f32);
             for (out, c) in texel.iter_mut().zip(self.grey(rgb)) {
                 *out = c.round().clamp(0.0, 255.0) as u8;

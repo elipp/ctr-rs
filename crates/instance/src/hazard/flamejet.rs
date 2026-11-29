@@ -41,8 +41,8 @@ impl FlameJet {
             pos: [def.pos.x as i32, def.pos.y as i32, def.pos.z as i32],
             matrix,
             dir: [
-                (-(matrix.m[0][2] as i32) * FLAME_SPEED >> 5) as i16,
-                ((matrix.m[2][2] as i32) * FLAME_SPEED >> 5) as i16,
+                ((-(matrix.m[0][2] as i32) * FLAME_SPEED) >> 5) as i16,
+                (((matrix.m[2][2] as i32) * FLAME_SPEED) >> 5) as i16,
             ],
             cycle_timer: 0,
             cooldown: delay as i32,

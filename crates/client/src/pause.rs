@@ -1713,7 +1713,7 @@ fn show(
             node.left = at;
         }
     }
-    if let Some((_, shown)) = shown.single().ok() {
+    if let Ok((_, shown)) = shown.single() {
         let picked = shown.items.get(menu.selected);
         let help = picked.and_then(|item| item.help.as_deref());
         let prompt = picked.and_then(|item| item.prompt).map(|p| p.text(last.pad()));

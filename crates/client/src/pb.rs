@@ -55,7 +55,7 @@ impl Timed {
     /// Without `set_at`.
     const OLD_LEN: usize = 45;
 
-    fn to_bytes(&self) -> Vec<u8> {
+    fn to_bytes(self) -> Vec<u8> {
         let mut b = Self::MAGIC.to_vec();
         b.push(match self.kind {
             Kind::Relic => 0,

@@ -388,6 +388,7 @@ pub fn tick_with(
 ///
 /// (The original runs each stage over all the drivers before the next stage: see [`tick_all`],
 /// which does that, and the three parts this one runs.)
+#[allow(clippy::too_many_arguments)]
 pub fn tick_among(
     d: &mut Driver,
     coll: &mut Collision,

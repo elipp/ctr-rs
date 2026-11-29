@@ -89,7 +89,7 @@ impl Sheets {
 
 fn greyed(atlas: &Atlas) -> Atlas {
     let mut rgba = atlas.rgba.clone();
-    for texel in rgba.chunks_exact_mut(4) {
+    for texel in rgba.as_chunks_mut::<4>().0 {
         let [r, g, b] = [texel[0], texel[1], texel[2]].map(f32::from);
         let grey = ((0.299 * r + 0.587 * g + 0.114 * b) * GREY_SHADE).round() as u8;
         texel[..3].fill(grey);
