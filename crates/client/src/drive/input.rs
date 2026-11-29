@@ -136,7 +136,11 @@ impl Controller<'_, '_> {
             down: key(Control::Brake) || pad(GamepadButton::DPadDown) || tapped_y(-1),
             left: key(Control::Left) || pad(GamepadButton::DPadLeft) || tapped_x(-1),
             right: key(Control::Right) || pad(GamepadButton::DPadRight) || tapped_x(1),
-            take: key(Control::Hop) || pad(GamepadButton::South),
+            take: if matches!(device, super::Device::Primary) {
+                (self.keys).any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter])
+            } else {
+                key(Control::Hop)
+            } || pad(GamepadButton::South),
             back: key(Control::Item) || pad(GamepadButton::East),
             toggle: key(Control::RacerMenu) || pad(GamepadButton::Select),
             triangle: key(Control::Speedometer) || pad(GamepadButton::North),
@@ -163,7 +167,7 @@ pub(crate) struct MenuTaps {
     pub down: bool,
     pub left: bool,
     pub right: bool,
-    /// Hop, or Cross.
+    /// Enter (the command line's key: the taker clears it), a second keyboard's hop, or Cross.
     pub take: bool,
     /// Item, or Circle.
     pub back: bool,

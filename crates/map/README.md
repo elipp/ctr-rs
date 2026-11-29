@@ -62,7 +62,7 @@ there are more, and steps through them with `M`. `ctr-map info` lists them.
 The viewer reads every `*.ctrmap` in its cache's `custom-tracks` folder when it starts (`assets/.cache/custom-tracks`
 in a debug build; in a release build `%APPDATA%\ctr-rs\.cache\custom-tracks` on Windows,
 `~/.config/ctr-rs/.cache/custom-tracks` on Linux), where `ctr-map import`, a patch or `.ctrmap` dropped on
-the window, and the tracks other players sent all go; `/cache purge` deletes it. It lists the custom tracks after the game's: `[` and `]` step through the tracks (from the first track, `[` goes to the last custom one). The
+the window, and the tracks other players sent all go; `/cache purge` deletes it. It lists the custom tracks after the game's. The
 window title shows the track's name. A file that cannot be read is reported on stderr and left out.
 
 A custom track has the id `Map::id()`, made from its contents, with the top bit set (`is_map_id`). The game's

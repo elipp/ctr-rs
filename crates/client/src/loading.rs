@@ -454,19 +454,18 @@ pub fn bring_in(world: &mut World) {
 }
 
 /// The one place the game clock is stopped: while a scene settles ([`Loading`]), while a race's
-/// flag is coming in, and while the pause menu is open over a race that is not shared.
+/// flag is coming in, and while the pause is on (`pause::Hold`).
 /// Stopping the clock rather than the race alone stops `FixedUpdate` (the level's animations
 /// count `GameTick` there) and `Time<Fixed>`, which what is drawn between ticks goes by
 /// (`between::Between`).
 fn hold_clock(
     loading: Option<Res<Loading>>,
     screens: Query<&LoadingScreen>,
-    menu: Res<crate::pause::PauseMenu>,
-    race_on: Res<crate::race_on::RaceOn>,
+    pause: crate::pause::Hold,
     mut time: ResMut<Time<Virtual>>,
 ) {
     let hold = loading.is_some()
-        || (menu.holds() && !race_on.shared())
+        || pause.on()
         || screens
             .iter()
             .any(|s| matches!(s.hold, Hold::Race(_)) && !s.leaving && s.position > COVERED_AT);

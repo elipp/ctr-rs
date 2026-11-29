@@ -57,8 +57,6 @@ pub(super) struct Shown<'w, 's> {
 /// What [`drive_tick`] keeps from one tick to the next.
 #[derive(Default)]
 pub(super) struct Memory {
-    /// The host's `/cup pause` stopped the race last tick.
-    was_host_paused: bool,
     /// The ticks waited for a late player, and the buttons held last tick (a watching client's
     /// pick the kart to follow).
     waits: (u32, u32),
@@ -89,10 +87,7 @@ pub(super) fn drive_tick(
         mut toasts,
         mut sfx,
     } = shown;
-    let Memory {
-        was_host_paused,
-        waits,
-    } = &mut *memory;
+    let Memory { waits } = &mut *memory;
     let drive = &mut *drive;
     // (Before any early return: `is_added` is as of this system's last run.)
     if sim.is_added() {
@@ -108,15 +103,8 @@ pub(super) fn drive_tick(
         return;
     }
 
-    // The host's `/cup pause`: stop at its tick, or now if we are already past it. Rollback evens
-    // out the ticks we are ahead once the race resumes.
-    let host_paused = (race_on.net())
-        .and_then(|net| net.pause_at)
-        .is_some_and(|at| sim.race.tick() >= at);
-    if host_paused != *was_host_paused {
-        sfx.set_paused(host_paused);
-        *was_host_paused = host_paused;
-    }
+    // (Its sounds are the pause's: `pause::Hold`.)
+    let host_paused = race_on.host_paused(sim.race.tick());
     // The effects panel's freeze stops the race, unless the race is everyone's. (It holds only the
     // race, so that `/debug fx step` can run ticks: the pause menu stops the clock instead,
     // `loading::hold_clock`.)

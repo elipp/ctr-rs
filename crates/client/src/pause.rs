@@ -29,12 +29,12 @@
 //! a special case on an `Item`. The menu is respawned whenever the `Vec<Entry>` compares unequal,
 //! so per-frame state (pick, grid cursor, scroll) lives in `PauseMenu`, not in entries.
 //!
-//! A free drive or a race alone stops while the menu is open. A lobby's race goes on, as the
-//! others are still racing: the menu only takes our controls, and our kart gets no input until
-//! it closes.
+//! A free drive or a race alone stops while the menu, or a racer menu, is open ([`Hold`]). A
+//! lobby's race goes on, as the others are still racing: the menu only takes our controls, and
+//! our kart gets no input until it closes.
 //!
 //! While it is open it takes the keyboard, as the command line does: its keys do not drive the
-//! kart, open the command line or switch the level.
+//! kart or open the command line.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::system::SystemParam;
@@ -85,8 +85,6 @@ pub struct PauseMenu {
     selected: usize,
     /// The item that was clicked, to take in the next update.
     clicked: Option<usize>,
-    /// The first player's racer menu as a submenu of this one; see [`RacerMenu`].
-    pub racer_menu: RacerMenu,
     /// The way the keyboard slides a volume, -1, 0 or 1: Left or Right is held.
     slide_keys: i32,
     /// The ways the left stick was pushed the last frame (right and up 1), to tap with it.
@@ -125,31 +123,63 @@ pub struct PauseMenu {
     ready_check: Option<f32>,
 }
 
-/// Hands the first player's racer menu (`chooser::input`) back and forth with Character select,
-/// so that leaving it lands back on that item. A racer menu opened by its own key is not this
-/// menu's, and leaves to the drive.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub enum RacerMenu {
-    #[default]
-    No,
-    /// Taken here: opens next update.
-    Asked,
-    /// Open for this menu. The menu opening (Escape) closes it.
-    Nested,
-    /// Left without a pick: the menu reopens next update.
-    Back,
-    /// Left with a pick (or never opened): the pause ends next update. Not ended by the racer
-    /// menu itself, as ending it cuts the sounds played in it, the pick's included.
-    Done,
+/// The pauses: ours, and the host's `/cup pause`. The one place that says so: the clock
+/// (`loading::hold_clock`) and the sounds ([`hold_sounds`]) go by it.
+#[derive(SystemParam)]
+pub(crate) struct Hold<'w> {
+    menu: Res<'w, PauseMenu>,
+    drive: Option<Res<'w, crate::drive::Drive>>,
+    race_on: Res<'w, RaceOn>,
+    sim: Option<Res<'w, crate::props::Sim>>,
+}
+
+impl Hold<'_> {
+    /// Ours, which stops the clock: the menu or a local player's racer menu (`drive/chooser.rs`)
+    /// is up, and the race is not a lobby's, which goes on for the others.
+    pub(crate) fn on(&self) -> bool {
+        let racers = (self.drive.iter()).any(|d| d.views().iter().any(|v| v.chooser.open));
+        (self.menu.open || racers) && !self.race_on.shared()
+    }
+
+    /// Ours, or the host's, which only stops the race's ticks (`drive_tick`).
+    pub(crate) fn sounds(&self) -> bool {
+        let host = (self.sim.as_ref()).is_some_and(|sim| self.race_on.host_paused(sim.race.tick()));
+        self.on() || host
+    }
+}
+
+/// A menu sound of what starts or ends the pause. Played straight away, it would be paused with
+/// the rest, or cut by the pause's end (`Sounds::unpause`): [`hold_sounds`] plays it after.
+#[derive(Message, Clone, Copy)]
+pub(crate) struct HoldSound(pub u16);
+
+/// The pause's sounds (`MainFrame_TogglePauseAudio`), as [`Hold::sounds`] changes, and then the
+/// [`HoldSound`]s.
+fn hold_sounds(
+    hold: Hold,
+    sounds: Option<Res<Sounds>>,
+    mut queued: MessageReader<HoldSound>,
+    mut was: Local<bool>,
+) {
+    let on = hold.sounds();
+    let Some(sounds) = sounds else {
+        queued.clear();
+        return;
+    };
+    if on != *was {
+        if on {
+            sounds.pause();
+        } else {
+            sounds.unpause();
+        }
+        *was = on;
+    }
+    for &HoldSound(id) in queued.read() {
+        sounds.menu(id);
+    }
 }
 
 impl PauseMenu {
-    /// The pause is on, offline (`loading::hold_clock`, the sounds): the menu or its racer menu
-    /// is up.
-    pub fn holds(&self) -> bool {
-        self.open || self.racer_menu != RacerMenu::No
-    }
-
     /// Systems with their own hotkeys (mute, `/cup pause` key, racer menu) must check this.
     pub fn takes_keys(&self) -> bool {
         self.capturing.is_some() || self.typing.is_some()
@@ -507,11 +537,7 @@ fn items(
     items.push(entry(Item::TrackSelect, "Track select"));
     // (Same lock as the racer menu's own key: the racers are fixed in a race or a cup.)
     if !race_on.is_on() && !lobby.characters_locked() {
-        let keys = config.controls.describe(Control::RacerMenu);
-        items.push(
-            entry(Item::CharSelect, "Character select")
-                .help(format!("Shortcut: {keys} (pad: Select)")),
-        );
+        items.push(entry(Item::CharSelect, "Character select"));
     }
     // (A race on refuses `/race relic|time-trial`: the buttons would only toast why.)
     if !lobby.is_open() && !race_on.is_on() {
@@ -775,22 +801,22 @@ impl Plugin for PausePlugin {
             .init_resource::<PublicLobbies>()
             .init_resource::<icon_grid::Sheets>()
             .add_systems(Startup, (make_wedge, make_arrows))
+            .add_message::<HoldSound>()
             .add_systems(Update, public_lobbies::poll.run_if(crate::drive::driving))
             .add_systems(
                 PreUpdate,
                 input
                     .after(InputSystems)
                     .after(crate::command::capture)
-                    // (Its keys reset must come before `scene::switch_level`, in `LevelChange`,
-                    // or `]`/`[` switch the level while typing.)
                     .run_if(crate::drive::driving),
             )
+            .add_systems(PostUpdate, hold_sounds)
             .add_systems(Update, show.run_if(crate::drive::driving));
     }
 }
 
-/// Opens and closes the menu, moves the pick and takes an item, with the menu's sounds. Offline
-/// it pauses the race's sounds too (`MainFreeze_IfPressStart`, `MainFrame_TogglePauseAudio`).
+/// Opens and closes the menu, moves the pick and takes an item, with the menu's sounds
+/// (`MainFreeze_IfPressStart`). What it opens and closes is the pause's: [`Hold`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn input(
     mut menu: ResMut<PauseMenu>,
@@ -805,7 +831,7 @@ pub(crate) fn input(
     mut public: ResMut<PublicLobbies>,
     mut config: ResMut<Config>,
     time: Res<Time<Real>>,
-    sounds: Option<Res<Sounds>>,
+    (sounds, mut hold_sound): (Option<Res<Sounds>>, MessageWriter<HoldSound>),
     mut actions: MessageWriter<Action>,
     mut toasts: MessageWriter<Toast>,
     mut exit: MessageWriter<AppExit>,
@@ -856,24 +882,6 @@ pub(crate) fn input(
             sounds.menu(id);
         }
     };
-    let was_holding = menu.holds();
-    // The pause's sounds (`MainFrame_TogglePauseAudio`): its end cuts the sounds played in it, so
-    // a sound of what ended it goes after this.
-    let hold_sounds = |menu: &PauseMenu| {
-        if let Some(sounds) = sounds.as_ref().filter(|_| offline && menu.holds() != was_holding) {
-            if menu.holds() {
-                sounds.pause();
-            } else {
-                sounds.unpause();
-            }
-        }
-    };
-    if menu.racer_menu == RacerMenu::Done {
-        menu.racer_menu = RacerMenu::No;
-        hold_sounds(&menu);
-        sound(MENU_TAKE_SFX);
-        return finish(was_open, &menu, &mut keys, &mut pads);
-    }
     // The ready check (`match_found.rs`) goes under the menu: a match found takes the menu down,
     // once, so that it can be opened again over the box.
     if let Some(Queue::Found { at, accepted: false, .. }) = &lobby.queue
@@ -883,7 +891,6 @@ pub(crate) fn input(
         if menu.open {
             menu.open = false;
             go_to(&mut menu, View::Main);
-            hold_sounds(&menu);
             return finish(was_open, &menu, &mut keys, &mut pads);
         }
     }
@@ -963,19 +970,9 @@ pub(crate) fn input(
     }
     // In a submenu Escape is Back (below); P and Start still close the menu from anywhere.
     let in_submenu = menu.open && menu.view != View::Main;
-    // (Backspace and North are Back in a submenu, and the racer menu is one.)
-    let to_racers = !menu.open && matches!(menu.racer_menu, RacerMenu::Nested | RacerMenu::Back);
-    let racers_back = to_racers
-        && (menu.racer_menu == RacerMenu::Back
-            || key(&[KeyCode::Backspace])
-            || pad(GamepadButton::North));
-    if menu.racer_menu == RacerMenu::Back {
-        menu.racer_menu = RacerMenu::No;
-    }
     if (key(&[KeyCode::Escape]) && !in_submenu)
         || key(&[KeyCode::KeyP])
         || pad(GamepadButton::Start)
-        || racers_back
     {
         if menu.open && !leave(&menu, &lobby, &mut actions, &mut toasts) {
             sound(MENU_BACK_SFX);
@@ -989,14 +986,8 @@ pub(crate) fn input(
         menu.capturing = None;
         menu.typing = None;
         menu.grid_cursor = 0;
-        if to_racers {
-            let (_, items) = items(&lobby, &race_on, &menu, &public, &config, players.0);
-            menu.selected = items.iter().position(|e| e.item == Item::CharSelect).unwrap_or(0);
-            menu.follow = true;
-        }
         test_sound(&menu, &race_on, &config, &time, sounds.as_deref());
-        hold_sounds(&menu);
-        sound(if to_racers { MENU_BACK_SFX } else { MENU_TAKE_SFX });
+        hold_sound.write(HoldSound(MENU_TAKE_SFX));
         save(&mut menu, &config, &mut toasts);
         return finish(was_open, &menu, &mut keys, &mut pads);
     } else if menu.open {
@@ -1165,9 +1156,10 @@ pub(crate) fn input(
                 menu.open = false;
                 actions.write(Action::RestartRace);
             }
+            // (Its pick or its leaving sounds the pause's end.)
             Some(Item::CharSelect) => {
                 menu.open = false;
-                menu.racer_menu = RacerMenu::Asked;
+                actions.write(Action::RacerMenu);
             }
             Some(Item::EndRace) => {
                 menu.open = false;
@@ -1328,11 +1320,10 @@ pub(crate) fn input(
             menu.grid_cursor = 0;
         }
         test_sound(&menu, &race_on, &config, &time, sounds.as_deref());
-        // Leaving the pause cuts the sound of what left it.
-        hold_sounds(&menu);
-        // A leaderboard goes up over the race: taking it is not a way out of the pause.
-        if offline && !menu.holds() && matches!(taken_item, Some(Item::Leaderboard(_))) {
-            sound(MENU_TAKE_SFX);
+        // Leaving the pause cuts the sound of what left it, but a leaderboard's: it goes up over
+        // the race, and taking it is not a way out of the pause.
+        if offline && !menu.open && matches!(taken_item, Some(Item::Leaderboard(_))) {
+            hold_sound.write(HoldSound(MENU_TAKE_SFX));
         }
     }
     save(&mut menu, &config, &mut toasts);
@@ -1845,6 +1836,11 @@ fn gradient(picked: bool) -> Gradient {
     }
 }
 
+/// A box over the game: the menu's panel, or the racer menu's (`drive/chooser.rs`). What the HUD
+/// keeps out of the way of goes by it (`key_hints.rs`).
+#[derive(Component)]
+pub(crate) struct Panel;
+
 /// The menu's panel, with `title` at its top, in `parent`; what goes in it after is centred under
 /// the title. Every box of the kind is this one (`rect_menu`'s too).
 pub(crate) fn spawn_panel(
@@ -1863,6 +1859,7 @@ pub(crate) fn spawn_panel(
                 border: UiRect::axes(size.x(1), size.y(1)),
                 ..default()
             },
+            Panel,
             BackgroundColor(PANEL),
             BorderColor::all(BORDER),
             BoxShadow::new(SHADOW, size.x(4), size.y(4), Val::ZERO, Val::ZERO),

@@ -1,6 +1,5 @@
 //! Building the scene: the level, the kart and the cameras, and switching between them.
 
-use crate::controls::Control;
 use crate::subtract::SubtractMaterial;
 use crate::Mode;
 use crate::{
@@ -84,39 +83,13 @@ pub(crate) fn keep_picks(
     }
 }
 
-/// [`Control::NextRacer`] and [`Control::PreviousRacer`] (`.` and `,` at first): the next or the
-/// previous racer, as `/character` would pick it (and is refused
-/// alike: in a race, or a cup). On a touch screen the page's buttons step too
-/// (`web/play.html`).
-pub(crate) fn racer_keys(
-    keys: Res<ButtonInput<KeyCode>>,
-    config: Res<crate::config::Config>,
-    options: Res<Options>,
-    mut actions: MessageWriter<command::Action>,
-) {
-    let pressed = |control| config.controls.just_pressed(control, &keys) as i32;
-    #[allow(unused_mut)]
-    let mut step = pressed(Control::NextRacer) - pressed(Control::PreviousRacer);
-    #[cfg(target_arch = "wasm32")]
-    {
-        step += crate::web::take_racer_step();
-    }
-    if step != 0 {
-        let racer = (options.racer as i32 + step).rem_euclid(CHARACTERS.len() as i32) as u32;
-        actions.write(command::Action::Character(racer));
-    }
-}
-
 /// Where [`switch_level`] runs: between `StateTransition` and `Update` (`main.rs`).
 #[derive(bevy::ecs::schedule::ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct LevelChange;
 
-/// [`Control::NextLevel`] and [`Control::PreviousLevel`] (`]` / Page Up and `[` / Page Down at
-/// first): shows the next or the previous level; and the racer
-/// `/character` (or [`racer_keys`]) picked. A new level loads right here (the window stands still meanwhile) and
-/// builds the scene from scratch; a new racer only replaces the kart, which drives on from where
-/// it was (the race and its music go on). On a touch screen the page's buttons step to the next
-/// (`web/play.html`).
+/// Shows the level `/track` picked, and the racer `/character` did. A new level loads right here
+/// (the window stands still meanwhile) and builds the scene from scratch; a new racer only
+/// replaces the kart, which drives on from where it was (the race and its music go on).
 pub(crate) fn switch_level(world: &mut World) {
     // A scene that was just built is still settling (`loading.rs`): another change would despawn
     // what its commands are about to touch.
@@ -126,15 +99,6 @@ pub(crate) fn switch_level(world: &mut World) {
     // The flag is coming in before a race: the level loads once it covers the window.
     if crate::loading::entering(world) {
         return;
-    }
-    let keys = world.resource::<ButtonInput<KeyCode>>();
-    let controls = &world.resource::<crate::config::Config>().controls;
-    let pressed = |control| controls.just_pressed(control, keys) as i32;
-    #[allow(unused_mut)]
-    let mut level_step = pressed(Control::NextLevel) - pressed(Control::PreviousLevel);
-    #[cfg(target_arch = "wasm32")]
-    {
-        level_step += crate::web::take_level_step();
     }
     // A race has started: the loading screen comes in over what was shown first, and the race is
     // on once it covers the window (`RaceOn::start`).
@@ -192,13 +156,7 @@ pub(crate) fn switch_level(world: &mut World) {
         None if in_lobby => {}
         None => back = before.0.take(),
     }
-    if in_lobby {
-        level_step = 0;
-    }
     world.insert_resource(before);
-    if race_track.is_some() {
-        level_step = 0;
-    }
     let mut options = *world.resource::<Options>();
     let racer_step = picked
         .racer
@@ -210,14 +168,10 @@ pub(crate) fn switch_level(world: &mut World) {
         .or(back.filter(|&track| track != current))
         .or(picked_track.filter(|&track| track != current))
         .or((race_track.is_none() && mode_changed).then_some(current));
-    if wanted.is_none() && level_step == 0 && racer_step == 0 {
+    if wanted.is_none() && racer_step == 0 {
         return;
     }
-    let id = wanted.unwrap_or_else(|| {
-        let cycle = maps::cycle();
-        let at = cycle.iter().position(|&n| n == current).unwrap_or(0) as i32;
-        cycle[(at + level_step).rem_euclid(cycle.len() as i32) as usize]
-    });
+    let id = wanted.unwrap_or(current);
     options.racer = (options.racer as i32 + racer_step).rem_euclid(CHARACTERS.len() as i32) as u32;
     world.insert_resource(options);
     if racer_step != 0 {

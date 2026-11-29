@@ -82,13 +82,9 @@ extern "C" {
     #[wasm_bindgen(js_namespace = window, js_name = ctrConsoleArea)]
     pub fn console_area(left: f32, top: f32, right: f32, bottom: f32);
 
-    /// How many levels on the page's button has asked for, once.
-    #[wasm_bindgen(js_namespace = window, js_name = ctrTakeLevelStep)]
-    pub fn take_level_step() -> i32;
-
-    /// How many racers on the page's button has asked for, once.
-    #[wasm_bindgen(js_namespace = window, js_name = ctrTakeRacerStep)]
-    pub fn take_racer_step() -> i32;
+    /// Whether the page's Character button was pressed since last asked.
+    #[wasm_bindgen(js_namespace = window, js_name = ctrTakeRacerMenu)]
+    pub fn take_racer_menu() -> bool;
 
     /// Whether the page shows its touch controls.
     #[wasm_bindgen(js_namespace = window, js_name = ctrHasTouch)]

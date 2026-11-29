@@ -73,9 +73,12 @@ pub enum Action {
     /// Hand the lobby over to the player called that (a nickname or the short key): they host it
     /// from now on, and we are a guest of theirs (the host only, between races).
     Promote(String),
-    /// Drive that character (`CHARACTERS` order), as the keys `.` and `,` go to the next.
+    /// Drive that character (`CHARACTERS` order).
     Character(u32),
-    /// Be on that track (a `LevelId`), as `[` and `]` go to the next. In a lobby it is ours until
+    /// `/character` alone: opens our first player's racer menu (`drive/chooser.rs`), as its key
+    /// does.
+    RacerMenu,
+    /// Be on that track (a `LevelId`). In a lobby it is ours until
     /// a race goes to the host's, and the host's is the one its next race is on.
     Track(u32),
     /// Delete the maps other players sent us (`maps::purge`).
@@ -272,7 +275,6 @@ fn pool(text: &str) -> Result<u16, String> {
 const LOBBY_USAGE: &str = "Usage: /lobby create [private | public [name]] | join <address> | spectate [address] | close";
 const CONFIG_USAGE: &str = "Usage: /config set <setting> <value>, like /config set nick Penta";
 const PROMOTE_USAGE: &str = "Usage: /promote <player>, to make them the host of the lobby";
-const CHARACTER_USAGE: &str = "Usage: /character <name>";
 const TRACK_USAGE: &str = "Usage: /track <name> | list";
 const CACHE_USAGE: &str = "Usage: /cache purge";
 const SCORE_USAGE: &str = "Usage: /score submit | top relic | time-trial [track] | forget | key export | key import <key>";
@@ -350,7 +352,7 @@ impl Action {
             "cup" => Action::cup(rest),
             "promote" if rest.is_empty() => Err(PROMOTE_USAGE.into()),
             "promote" => Ok(Action::Promote(rest.into())),
-            "character" if rest.is_empty() => Err(CHARACTER_USAGE.into()),
+            "character" if rest.is_empty() => Ok(Action::RacerMenu),
             "character" => crate::CHARACTERS
                 .iter()
                 .position(|name| name.eq_ignore_ascii_case(rest))
@@ -1487,8 +1489,9 @@ fn paste(_: &mut CommandLine) {
     crate::web::request_paste();
 }
 
-/// Return opens the line, unless we are typing in it already.
-fn open(
+/// Return opens the line, unless we are typing in it already (or a racer menu took it:
+/// `drive/chooser.rs` runs before).
+pub(crate) fn open(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time<Real>>,
     options: Res<crate::Options>,

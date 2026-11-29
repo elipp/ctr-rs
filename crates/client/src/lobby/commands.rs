@@ -682,6 +682,7 @@ pub(super) fn run(
             | Action::DebugNavPaths
             | Action::SetConfig(_)
             | Action::Character(_)
+            | Action::RacerMenu
             | Action::Track(_)
             | Action::Version
             | Action::Welcome

@@ -79,6 +79,14 @@ impl RaceOn {
     pub fn net(&self) -> Option<&NetRace> {
         self.get()?.net.as_ref()
     }
+
+    /// Whether the host's `/cup pause` stops the race at `tick`: from its tick on, or now if we
+    /// are already past it. Rollback evens out the ticks we are ahead once the race resumes.
+    pub fn host_paused(&self, tick: u32) -> bool {
+        (self.net())
+            .and_then(|net| net.pause_at)
+            .is_some_and(|at| tick >= at)
+    }
 }
 
 /// How far our part of the race has got. Each step is taken by one system, in this order.

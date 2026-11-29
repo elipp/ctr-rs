@@ -61,6 +61,7 @@ impl PluginGroup for HudPlugins {
             .add(crate::ghost::GhostPlugin)
             .add(crate::toast::ToastPlugin)
             .add(crate::wrong_way::WrongWayPlugin)
+            .add(crate::key_hints::KeyHintsPlugin)
             .add(crate::version::VersionPlugin)
             .add(crate::welcome::WelcomePlugin)
             .add(crate::match_found::MatchFoundPlugin)

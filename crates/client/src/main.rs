@@ -1,7 +1,7 @@
 //! The client: the race on the keyboard, see `drive.rs`, and, with `/debug viewer`, a fly-through
 //! viewer for a track's geometry (textured). There are no command line options: the level is 0
-//! and the racer the one driven last time (`config.rs`), and `]` / Page Up and `[` / Page Down
-//! switch to the next and the previous level, `.` and `,` to the next and the previous racer. The
+//! and the racer the one driven last time (`config.rs`); `/track` and `/character` (or the menus)
+//! change them. The
 //! disc image is `CTR_BIN`, the `iso` of the config, or `assets/ctr-u.bin`
 //! in a debug build; without one a file dialog asks for it (see `disc.rs`).
 //!
@@ -62,6 +62,7 @@ mod hud_view;
 mod icon_grid;
 mod icons;
 mod kart;
+mod key_hints;
 mod laps;
 mod last_input;
 mod learned;
@@ -401,7 +402,6 @@ fn main() {
         .init_resource::<scene::Picked>()
         .add_systems(Update, (
                 switch_mode,
-                scene::racer_keys.before(scene::keep_picks),
                 scene::keep_picks,
             ),);
     app.insert_resource(scene_systems);

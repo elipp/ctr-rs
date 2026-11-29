@@ -153,7 +153,14 @@ impl Plugin for DrivePlugin {
             .init_resource::<crate::pb::BestSplits>()
             .add_systems(Update, (practice::input, practice::build).run_if(driving))
             .init_resource::<chooser::ChooserPointer>()
-            .add_systems(Update, (chooser::input, chooser::sync, chooser::show).chain().run_if(driving))
+            .init_resource::<chooser::RacerMenuAsked>()
+            .add_systems(
+                Update,
+                (chooser::ask, chooser::input, chooser::sync, chooser::show)
+                    .chain()
+                    .before(crate::command::open)
+                    .run_if(driving),
+            )
             .insert_resource(crate::exhaust::Particles::new())
             .init_gizmo_group::<crate::weather::WeatherGizmos>()
             .init_resource::<crate::flash::Flashes>()
