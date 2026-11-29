@@ -12,7 +12,6 @@
 //! ```ignore
 //! fn system(mut toasts: MessageWriter<Toast>) {
 //!     toasts.write(Toast::new("Kart collisions on", 2000).color(Color::srgb(1.0, 0.8, 0.2)));
-//!     toasts.write(Toast::new("3", 900).size(64.0).lowered(80.0));
 //! }
 //! ```
 
@@ -42,25 +41,21 @@ pub const WARNING_COLOR: Color = Color::srgb(1.0, 0.6, 0.3);
 /// The grey behind a toast, so that it reads over any scene (the fade scales its alpha).
 const BACKGROUND: Color = Color::srgba(0.1, 0.1, 0.1, 0.45);
 
-/// The font size of a toast unless it says otherwise.
-const DEFAULT_SIZE: f32 = 28.0;
+/// The font size of a toast.
+const SIZE: f32 = 28.0;
 
 /// How wide a toast's text is at most, in logical pixels (as the HUD's, which is 1024 wide): a
 /// longer one wraps at spaces.
 const MAX_WIDTH: f32 = 640.0;
 const PADDING: Vec2 = Vec2::new(12.0, 4.0);
 
-/// Asks the HUD to show `text` for `millis` milliseconds: white and of the default size, unless
-/// the builder methods say otherwise.
+/// Asks the HUD to show `text` for `millis` milliseconds: white unless the builder methods say
+/// otherwise.
 #[derive(Message, Clone, Debug)]
 pub struct Toast {
     pub text: String,
     pub millis: u64,
     pub color: Color,
-    /// The font size in pixels.
-    pub size: f32,
-    /// Extra space above the toast in pixels, which moves the ones under it as well.
-    pub lower: f32,
     /// In bold: the game's font's ([`CtrText::bold`]), or Inconsolata Bold.
     pub bold: bool,
 }
@@ -71,8 +66,6 @@ impl Toast {
             text: text.into(),
             millis,
             color: DEFAULT_COLOR,
-            size: DEFAULT_SIZE,
-            lower: 0.0,
             bold: false,
         }
     }
@@ -101,18 +94,6 @@ impl Toast {
         self.color = color;
         self
     }
-
-    #[expect(dead_code, reason = "the rollback toasts were the only smaller ones")]
-    pub fn size(mut self, size: f32) -> Toast {
-        self.size = size;
-        self
-    }
-
-    #[expect(dead_code, reason = "the start lights were the only lowered toasts")]
-    pub fn lowered(mut self, pixels: f32) -> Toast {
-        self.lower = pixels;
-        self
-    }
 }
 
 /// How much darker the bottom of a toast's gradient is than its top: as the white of the menus.
@@ -137,7 +118,7 @@ fn in_game_font(text: &str) -> bool {
 /// The size of a texel of a toast in the game's font: the HUD's, or half of it for a small toast,
 /// so that a texel is still a whole number of pixels on most screens.
 pub(crate) fn texel_size(size: f32) -> Vec2 {
-    let halves = (size / DEFAULT_SIZE * 2.0).round().max(1.0);
+    let halves = (size / SIZE * 2.0).round().max(1.0);
     crate::hud::PIXEL * halves / 2.0
 }
 
@@ -225,7 +206,6 @@ fn show(
                     color: toast.color,
                 },
                 Node {
-                    margin: UiRect::top(Val::Px(toast.lower)),
                     padding: UiRect::axes(Val::Px(PADDING.x), Val::Px(PADDING.y)),
                     // (Bevy's text wraps to it by itself.)
                     max_width: Val::Px(MAX_WIDTH + 2.0 * PADDING.x),
@@ -239,7 +219,7 @@ fn show(
             ))
             .id();
         if in_game_font(&toast.text) {
-            let texels = texel_size(toast.size);
+            let texels = texel_size(SIZE);
             let lines = match &fonts {
                 Some(fonts) => {
                     crate::font::wrap(fonts, Font::Middle, texels, toast.bold, &toast.text, MAX_WIDTH)
@@ -252,7 +232,7 @@ fn show(
                 commands.spawn((text, ChildOf(shown)));
             }
         } else {
-            let font = TextFont::from_font_size(toast.size);
+            let font = TextFont::from_font_size(SIZE);
             commands.spawn((
                 Text::new(toast.text.clone()),
                 if toast.bold { crate::font::bold(font) } else { font },
@@ -326,7 +306,7 @@ mod tests {
     #[test]
     fn white_is_the_menus_white() {
         assert_eq!(gradient(Color::WHITE), Gradient::WHITE);
-        assert_eq!(texel_size(DEFAULT_SIZE), crate::hud::PIXEL);
+        assert_eq!(texel_size(SIZE), crate::hud::PIXEL);
         assert_eq!(texel_size(16.0), crate::hud::PIXEL / 2.0);
     }
 }
