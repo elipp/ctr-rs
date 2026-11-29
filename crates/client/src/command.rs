@@ -177,8 +177,6 @@ pub enum Action {
     NetInfo,
     /// Set how the drawing eases the karts of the others after a rollback.
     NetSmoothing(crate::kart::Smoothing),
-    /// Show a toast for each rollback, or stop.
-    NetRollbacks(bool),
     /// Change a setting (`config.rs` does it).
     SetConfig(crate::config::Setting),
     /// Toast the version of this build (`version.rs`).
@@ -286,7 +284,7 @@ const PRACTICE_USAGE: &str = "Usage: /practice set | run-up (keys F and T, or L3
 const CUP_USAGE: &str = "Usage: /cup create <name> <track,track,...> <laps> | start <name> | random <tracks> [laps] | pause | resume | next | previous | stop | delete <name>\nA track is its name, its short name (dingo_canyon), or its number (/track list)";
 const DEBUG_USAGE: &str = "Usage: /debug wumpa <0 to 10> | weapon <0 to 4 or 6 to 11> | stall <duration, like 3s> | lag <delay> [jitter] | lag off | viewer | podium [first] [second] [third] | ranking | hud [on|off] | toast <text> | level hidden|cull|colors|crate-fixup | crate bias <number> | fx [...] | navpaths";
 const NET_USAGE: &str =
-    "Usage: /net info | smoothing ping|replay|<duration, like 120ms> | rollbacks on|off | relay add <url> | relay clear | relay only on|off";
+    "Usage: /net info | smoothing ping|replay|<duration, like 120ms> | relay add <url> | relay clear | relay only on|off";
 
 /// The longest stall that can be set.
 const STALL_MAX_MS: f64 = 60_000.0;
@@ -410,11 +408,6 @@ impl Action {
         match sub {
             "info" => Ok(Action::NetInfo),
             "smoothing" => Action::smoothing(rest),
-            "rollbacks" => match rest {
-                "on" => Ok(Action::NetRollbacks(true)),
-                "off" => Ok(Action::NetRollbacks(false)),
-                _ => Err("Usage: /net rollbacks on|off".into()),
-            },
             "relay" => match word(rest) {
                 ("add", url) if !url.is_empty() => net::parse_relay(url)
                     .map(|url| Action::SetConfig(crate::config::Setting::AddRelay(url))),
@@ -2220,15 +2213,6 @@ mod tests {
             smoothing("net smoothing 80"),
             Some(Fixed(Duration::from_millis(80)))
         );
-        assert!(matches!(
-            Action::parse("net rollbacks on"),
-            Ok(Action::NetRollbacks(true))
-        ));
-        assert!(matches!(
-            Action::parse("net rollbacks off"),
-            Ok(Action::NetRollbacks(false))
-        ));
-        assert!(Action::parse("net rollbacks").is_err());
         assert_eq!(smoothing("net smoothing"), None);
         assert_eq!(smoothing("net smoothing 5s"), None);
         assert_eq!(smoothing("net smoothing fast"), None);

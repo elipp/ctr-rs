@@ -27,7 +27,6 @@
 //! * `/net smoothing ping|replay|<duration>`: how long the drawing takes to ease a kart that a late
 //!   pad put right, by the ping, by the ticks the rollbacks replay, or fixed (`kart::Smoothing`), at
 //!   any time
-//! * `/net rollbacks on|off`: a toast for each rollback (on at first)
 //! * `/net relay add <url>`: use that relay too, besides the public ones (kept in the config; `clear` drops them all)
 //! * `/race stop`: end the race in progress for everyone, with no winner (the host only)
 //! * `/bots [count] [easy|medium|hard] [brain|retail] [ordered|random]`, `/bots off`: fill the
@@ -57,7 +56,7 @@ pub use hud::spawn_waiting;
 use hud::waiting;
 pub(crate) use progress::SPECTATE_BUFFER;
 use placing::placing;
-use progress::{RollbackToasts, finish, pace, rollback_toasts};
+use progress::{finish, pace};
 pub(crate) use progress::ordinal;
 use report::report;
 
@@ -969,7 +968,6 @@ impl Plugin for LobbyPlugin {
             .init_resource::<RaceOn>();
         app.init_resource::<Lobby>()
             .init_resource::<crate::kart::Smoothing>()
-            .init_resource::<RollbackToasts>()
             .init_resource::<lag::FakeLag>()
             // The talk with the others goes on on the podium: what comes in before the next race
             // (its start takes the podium away: `podium::from_lobby`), and the chat.
@@ -987,7 +985,6 @@ impl Plugin for LobbyPlugin {
                         crate::remote::build,
                         finish,
                         placing,
-                        rollback_toasts,
                         pace,
                         waiting,
                         hud::searching,

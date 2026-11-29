@@ -2,7 +2,6 @@
 
 use super::countdown::Then;
 use super::cup::{CupDef, Finisher, Series};
-use super::progress::RollbackToasts;
 use super::{ANNOUNCE_COLOR, BotKind, Lobby};
 use crate::ghost::Source;
 use crate::race_on::{CurrentRace, RaceOn};
@@ -211,7 +210,6 @@ pub(super) fn run(
     track: Res<crate::Track>,
     time: Res<Time<Real>>,
     mut smoothing: ResMut<crate::kart::Smoothing>,
-    mut rollbacks: ResMut<RollbackToasts>,
     mut lag: ResMut<super::lag::FakeLag>,
     mut config: ResMut<crate::config::Config>,
     mut brains: ResMut<crate::learned::Brains>,
@@ -651,14 +649,6 @@ pub(super) fn run(
                     None => "No lag on the pads of the others".to_string(),
                 };
                 toasts.write(Toast::new(text, 2500));
-                continue;
-            }
-            Action::NetRollbacks(on) => {
-                rollbacks.0 = *on;
-                toasts.write(Toast::new(
-                    format!("Rollback toasts {}", if *on { "on" } else { "off" }),
-                    2000,
-                ));
                 continue;
             }
             Action::Say(_) => continue,

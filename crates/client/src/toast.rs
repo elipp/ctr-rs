@@ -102,6 +102,7 @@ impl Toast {
         self
     }
 
+    #[expect(dead_code, reason = "the rollback toasts were the only smaller ones")]
     pub fn size(mut self, size: f32) -> Toast {
         self.size = size;
         self
