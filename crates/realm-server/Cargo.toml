@@ -3,7 +3,8 @@ name = "realm-server"
 version = "0.1.0"
 edition = "2024"
 
-# The directory of the public lobbies (see `realm-proto`).
+# Every online service on one endpoint: the public lobbies (`realm-proto`), the solo leaderboards
+# (TIME-TRIAL-RELIC-LEADERBOARDS.md) and the quick-play matchmaker (MATCHMAKING.md).
 [[bin]]
 name = "realm-server"
 path = "src/main.rs"
@@ -13,11 +14,24 @@ path = "src/main.rs"
 telegram = ["dep:reqwest", "dep:rustls", "dep:serde"]
 
 [dependencies]
+bitcode = "0.6.9"
+data-encoding = "2.11.1"
+instance = { path = "../instance" }
 iroh = "1.4.1"
+# The operator commands' dates, in UTC.
+jiff = { version = "1.0.0", default-features = false, features = ["std"] }
+map = { path = "../map" }
+race = { path = "../race" }
 realm-proto = { path = "../realm-proto" }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] , optional = true }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"], optional = true }
+score = { path = "../score" }
 serde = { version = "1", features = ["derive"], optional = true }
+sha2 = "0.11"
+tokio = { version = "1.54", features = ["rt-multi-thread", "sync", "macros", "time", "signal"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-tokio = { version = "1.54", features = ["rt", "sync", "macros", "time", "signal"] }
+
+[dev-dependencies]
+vehicle = { path = "../vehicle" }

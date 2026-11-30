@@ -23,8 +23,9 @@ RUN apt-get update \
 COPY --from=build /realm-server /usr/local/bin/realm-server
 USER realm
 WORKDIR /data
-# The key, which decides the realm's id, lives here.
+# The key, which decides the realm's id, and scores.db (with its -wal and -shm files: back up with
+# `sqlite3 .backup`, not by copying).
 VOLUME /data
 EXPOSE 4747/udp
-ENTRYPOINT ["realm-server", "--key", "/data/realm.key"]
+ENTRYPOINT ["realm-server", "--key", "/data/realm.key", "--db", "/data/scores.db", "--maps", "/maps"]
 CMD ["--port", "4747"]

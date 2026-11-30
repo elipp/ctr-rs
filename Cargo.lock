@@ -7117,14 +7117,24 @@ dependencies = [
 name = "realm-server"
 version = "0.1.0"
 dependencies = [
+ "bitcode",
+ "data-encoding",
+ "instance",
  "iroh",
+ "jiff",
+ "map",
+ "race",
  "realm-proto",
  "reqwest",
+ "rusqlite",
  "rustls",
+ "score",
  "serde",
+ "sha2",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "vehicle",
 ]
 
 [[package]]
@@ -7544,26 +7554,6 @@ dependencies = [
  "race",
  "realm-proto",
  "sha2",
-]
-
-[[package]]
-name = "score-server"
-version = "0.1.0"
-dependencies = [
- "bitcode",
- "data-encoding",
- "instance",
- "iroh",
- "jiff",
- "map",
- "race",
- "rusqlite",
- "score",
- "sha2",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "vehicle",
 ]
 
 [[package]]
