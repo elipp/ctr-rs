@@ -148,9 +148,15 @@ pub fn level_mesh(
         } else {
             None
         };
-        // The ordering table slot offset of a face: a byte of the block each (`DrawLevelOvr1P_GetProjectedOtIndex`).
+        // Draw order: the block's own in `draw_order_low`, refined per face in `draw_order_high`
+        // (each face byte is 0 or the block's). All-zero face bytes mean "not refined", not "0":
+        // the arenas ship that way, and their coplanar trim (Tiny Arena 1042 under 1046) only
+        // layers through the block byte.
         let [low_order, ..] = quad.draw_order_low.to_le_bytes().map(|b| b as i8);
-        let face_order = quad.draw_order_high.to_le_bytes().map(|b| b as i8);
+        let face_order = match quad.draw_order_high.to_le_bytes().map(|b| b as i8) {
+            [0, 0, 0, 0] => [low_order; 4],
+            refined => refined,
+        };
         // (texture pointer, its layout, corner slots, UV order, back to front, OT offset)
         type Face = (u32, Option<TextureLayout>, [usize; 4], [usize; 4], bool, i8);
         let mut faces: Vec<Face> = Vec::new();
