@@ -12,21 +12,6 @@ use score::{ALPN, Action, Auth, BoardId, Entry, MAX_RESPONSE, Request, Response,
 use crate::Error;
 use crate::pending::{Pending, Reply};
 
-/// The score server's id, built in, unless `CTR_SCORE` names another. The realm serves the
-/// boards too.
-pub const DEFAULT_SCORE: Option<&str> = Some(crate::realm::DEFAULT_REALM);
-
-/// The score server: the id in `CTR_SCORE` if there is one (to try a server of one's own), else
-/// [`DEFAULT_SCORE`].
-pub fn default_score() -> Option<EndpointId> {
-    std::env::var("CTR_SCORE")
-        .ok()
-        .and_then(|id| id.trim().parse().ok())
-        .or_else(|| {
-            DEFAULT_SCORE.map(|id| id.parse().expect("the default score server is an endpoint id"))
-        })
-}
-
 /// A request on its way, or its answer.
 pub type Answer = Pending<Result<Response, String>>;
 

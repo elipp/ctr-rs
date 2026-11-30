@@ -104,10 +104,9 @@ impl WorldRecord {
             .is_none_or(|at| at.elapsed().as_secs() >= FRESH_SECS);
         if self.asking.is_none()
             && stale
-            && let Some(server) = net::score::default_score()
         {
             let known = self.record.as_ref().map(|r| r.entry.run_id);
-            self.asking = Some(net::score::record(server, board, known));
+            self.asking = Some(net::score::record(net::default_realm(), board, known));
             self.asked = Some(Instant::now());
         }
         self.ghost(level, sim, race)
@@ -289,7 +288,6 @@ fn top(
         };
         let id = track.unwrap_or(level.0);
         let asked = || -> Result<_, String> {
-            let server = net::score::default_score().ok_or("No score server is set (CTR_SCORE)")?;
             let map_hash = crate::maps::hash(id).ok_or("No map of this track")?;
             let board = BoardId {
                 kind: *kind,
@@ -299,7 +297,7 @@ fn top(
             };
             Ok((
                 board,
-                net::score::ask(server, Request::Top { board, n: TOP }),
+                net::score::ask(net::default_realm(), Request::Top { board, n: TOP }),
             ))
         };
         match asked() {

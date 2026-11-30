@@ -269,10 +269,9 @@ pub(super) fn run(
             }
             Action::QuickPlay { rejoin } => {
                 let rejoin = lobby.last_match.filter(|_| *rejoin);
-                let queued = crate::player::key().and_then(|key| {
-                    let server = net::score::default_score().ok_or("No score server to queue at")?;
+                let queued = crate::player::key().map(|key| {
+                    let server = net::default_realm();
                     lobby.quick_play(key, server, character as u8, &extras, &config.nickname, rejoin);
-                    Ok(())
                 });
                 match queued {
                     Ok(()) if rejoin.is_some() => "Rejoining the match...",

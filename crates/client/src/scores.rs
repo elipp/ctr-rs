@@ -49,7 +49,7 @@ fn start(
     if scores.sending.is_some() {
         return Err("The board hasn't answered the last request yet".into());
     }
-    let server = net::score::default_score().ok_or("No score server is set (CTR_SCORE)")?;
+    let server = net::default_realm();
     let sent = crate::pb::to_submit(id, kind, laps)?;
     let key = crate::player::key()?;
     let answer = net::score::submit(
@@ -87,8 +87,7 @@ fn forget(
             if scores.sending.is_some() {
                 return Err("The board hasn't answered the last request yet".into());
             }
-            let server = net::score::default_score().ok_or("No score server is set (CTR_SCORE)")?;
-            let answer = net::score::forget(server, key);
+            let answer = net::score::forget(net::default_realm(), key);
             scores.sending = Some(Sending { answer, job: Job::Forget });
             Ok(None)
         };
