@@ -170,16 +170,28 @@ impl Plugin for FontPlugin {
     }
 }
 
-/// Follows the window's height.
-fn texel_size(windows: Query<&Window, With<PrimaryWindow>>, mut size: ResMut<TexelSize>) {
+/// Follows the window's height: a texel, and a line of the HUD's (`hud::PIXEL`, through Bevy's
+/// [`UiScale`]), is as many whole physical pixels down as the window fits 240 of. So every UI
+/// length is in units of `UiScale` logical pixels, which [`TexelSize`] is divided by: what is in
+/// the window's own logical pixels (`Window::size`, a camera's viewport, the HUD's 3D cameras)
+/// is multiplied by `UiScale` to meet it.
+fn texel_size(
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut size: ResMut<TexelSize>,
+    mut ui: ResMut<UiScale>,
+) {
     let Ok(window) = windows.single() else {
         return;
     };
     let tall = (window.physical_height() / SCREEN_LINES).max(1);
     let aspect = crate::hud::PIXEL.y / crate::hud::PIXEL.x;
     let wide = (tall as f32 / aspect).round().max(1.0);
+    let scale = tall as f32 / (crate::hud::PIXEL.y * window.scale_factor());
+    if ui.0 != scale {
+        ui.0 = scale;
+    }
     size.set_if_neq(TexelSize(
-        Vec2::new(wide, tall as f32) / window.scale_factor(),
+        Vec2::new(wide, tall as f32) / (window.scale_factor() * scale),
     ));
 }
 

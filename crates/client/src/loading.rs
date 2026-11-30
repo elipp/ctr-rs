@@ -231,7 +231,8 @@ fn letter_x(frame: f32) -> Option<f32> {
     }
 }
 
-/// The window's logical size, and the size of one of retail's pixels in it.
+/// The window's size, and the size of one of retail's pixels in it, in UI units (`UiScale`
+/// logical pixels each: `font::texel_size`).
 #[derive(Clone, Copy)]
 struct Screen {
     size: Vec2,
@@ -269,9 +270,9 @@ impl Screen {
     }
 }
 
-fn screen(window: &Window, texel: &TexelSize) -> Screen {
+fn screen(window: &Window, texel: &TexelSize, ui: &UiScale) -> Screen {
     Screen {
-        size: window.size(),
+        size: window.size() / ui.0,
         pixel: texel.0,
     }
 }
@@ -500,10 +501,11 @@ fn spawn_screen(world: &mut World, hold: Hold) {
         None => (Vec::new(), 0.0),
     };
     let texel = *world.resource::<TexelSize>();
+    let ui = UiScale(world.resource::<UiScale>().0);
     let at = world
         .query_filtered::<&Window, With<PrimaryWindow>>()
         .single(world)
-        .map(|window| screen(window, &texel))
+        .map(|window| screen(window, &texel, &ui))
         .ok();
     let mut flag = LoadingScreen::new(hold, letters, width);
     let uniform = flag
@@ -595,6 +597,7 @@ fn finish(
 fn animate(
     real: Res<Time<Real>>,
     texel: Res<TexelSize>,
+    ui: Res<UiScale>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut screens: Query<(Entity, &mut LoadingScreen)>,
     mut letters: Query<(&Letter, &ChildOf, &mut Node, &mut Visibility)>,
@@ -608,7 +611,7 @@ fn animate(
     let Ok(window) = windows.single() else {
         return;
     };
-    let at = screen(window, &texel);
+    let at = screen(window, &texel, &ui);
     let ms = (real.delta_secs() * 1000.0).min(MAX_FRAME_MS);
     for (entity, mut flag) in &mut screens {
         let covers = flag.position <= COVERED_AT;

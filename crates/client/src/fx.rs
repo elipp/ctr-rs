@@ -141,18 +141,21 @@ impl Effects {
     }
 }
 
-/// What `drive_tick` takes from the pause menu (whether it's open) and the panel (its freeze).
+/// What `drive_tick` takes from the pause menu (whether it's open), the tips box (whether it's
+/// up) and the panel (its freeze).
 #[derive(SystemParam)]
 pub struct Hold<'w> {
     pub menu: Res<'w, crate::pause::PauseMenu>,
+    pub help: Res<'w, crate::help::Help>,
     pub fx: ResMut<'w, Effects>,
 }
 
 impl Hold<'_> {
     /// A menu over the whole game has the controls of our kart (and its camera's buttons): it
-    /// coasts. Offline the pause menu holds the race instead.
+    /// coasts. Offline the pause menu holds the race instead; the tips box holds nothing, so it
+    /// always has them. (Its buttons alone are cleared, `help::keys`: the stick is not a button.)
     pub fn has_controls(&self, shared: bool) -> bool {
-        shared && self.menu.open
+        (shared && self.menu.open) || self.help.is_up()
     }
 }
 

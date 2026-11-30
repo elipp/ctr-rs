@@ -231,6 +231,8 @@ pub(crate) enum View {
     Tracks,
     /// "Quit the game?": Quit is too easy to take by mistake.
     ConfirmQuit,
+    /// The host's "Close the lobby?": it ends it for everyone.
+    ConfirmCloseLobby,
 }
 
 impl View {
@@ -288,6 +290,8 @@ pub(crate) enum Item {
     Cup(CupItem),
     BotsMenu,
     Bots(BotsItem),
+    /// The host's Leave lobby: asks first (`View::ConfirmCloseLobby`).
+    CloseLobby,
     /// Asks first (`View::ConfirmQuit`).
     Quit,
     QuitNow,
@@ -323,6 +327,8 @@ pub(crate) struct Entry {
     section: bool,
     inline: bool,
     font: Font,
+    /// Greyed, and neither stepped nor taken; still picked, so its help can say why.
+    disabled: bool,
     /// What the row means, in the footer while it is picked.
     help: Option<Cow<'static, str>>,
     /// A button the row takes, in the footer under its help while it is picked.
@@ -363,6 +369,7 @@ impl Entry {
             section: false,
             inline: false,
             font: Font::Middle,
+            disabled: false,
             help: None,
             prompt: None,
         }
@@ -375,6 +382,12 @@ impl Entry {
 
     pub(crate) fn prompt(mut self, prompt: Prompt) -> Entry {
         self.prompt = Some(prompt);
+        self
+    }
+
+    /// Greyed and inert when `disabled`: see [`Entry::disabled`].
+    pub(crate) fn disabled_if(mut self, disabled: bool) -> Entry {
+        self.disabled = disabled;
         self
     }
 
@@ -425,19 +438,16 @@ fn items(
                     .help("Rules:\n- Drive the fastest possible 3-lap time\n\nNOTE: you can submit your best times to the online leaderboards!"),
                 entry(Item::Leaderboard(race::solo::Kind::Relic), "Relic leaderboard")
                     .starts_section()
-                    .help("The fastest relic races on this track, from the score server."),
+                    .help("Top relic race times on this track."),
                 entry(Item::Leaderboard(race::solo::Kind::TimeTrial), "Time trial leaderboard")
-                    .help("The fastest time trials on this track, from the score server."),
+                    .help("Top time trial times on this track."),
                 Entry::new(
                     Item::ServerRecords,
                     SERVER_RECORDS,
                     Kind::Cycle(ON_OFF[config.server_records as usize].into()),
                 )
                 .inline()
-                .help(
-                    "On: each solo race downloads the leaderboard's #1 run from the score \
-                     server, and its ghost becomes available.",
-                ),
+                .help("Downloads the world record run so you can race its ghost."),
                 entry(Item::Back, "Back").starts_section(),
             ];
             return ("Play solo".into(), items);
@@ -445,14 +455,13 @@ fn items(
         View::Multiplayer => {
             let mut items = vec![
                 entry(Item::QuickPlay, "Quick play").help(
-                    "Race whoever else is looking for a race: 3 laps on a random track. You \
-                     can drive around while it searches.",
+                    "Join a 3-lap race on a random track with other players. You can keep \
+                     driving while it searches.",
                 ),
                 entry(Item::PublicLobbies, "Public lobbies").help(if config.nickname.is_empty() {
-                    "Lobbies that others have listed for anyone to join. Others see you by \
-                     your nick: use '/config set nick <name>' to set it."
+                    "Browse and join open lobbies. Set your nickname with /config set nick <name>."
                 } else {
-                    "Lobbies that others have listed for anyone to join."
+                    "Browse and join open lobbies."
                 }),
                 Entry::new(
                     Item::NewLobby,
@@ -461,17 +470,17 @@ fn items(
                 )
                 .inline()
                 .help(if menu.private_lobby {
-                    "Private: not listed. Others join by its address (/lobby join)."
+                    "Private: hidden from the list. Share the lobby address so friends can join."
                 } else {
-                    "Public: listed under Public lobbies for anyone to join."
+                    "Public: anyone can find and join it under Public lobbies."
                 }),
             ];
             if lobby.last_match.is_some() {
                 items.insert(
                     1,
                     entry(Item::Rejoin, "Rejoin match").help(
-                        "Back into the last quick play match's lobby, if it is still on; \
-                         else this is Quick play.",
+                        "Return to your last quick play match if it's still running. Otherwise, \
+                         starts a new search.",
                     ),
                 );
             }
@@ -520,6 +529,10 @@ fn items(
             );
         }
         View::Tracks => return ("Track select".into(), track_items()),
+        View::ConfirmCloseLobby => {
+            let items = vec![entry(Item::LeaveLobby, "Close"), entry(Item::Back, "Cancel")];
+            return ("Close the lobby for everyone?".into(), items);
+        }
         View::ConfirmQuit => {
             let items = vec![entry(Item::QuitNow, "Quit"), entry(Item::Back, "Cancel")];
             return ("Quit the game?".into(), items);
@@ -531,8 +544,8 @@ fn items(
         items.insert(
             0,
             entry(Item::QuickReady, "Ready").help(
-                "Everyone in the lobby races the next race: once all are ready it starts \
-                 sooner. Leave lobby takes you out of the match.",
+                "The next race starts early once everyone is ready. Use Leave lobby to quit \
+                 the match.",
             ),
         );
     }
@@ -543,7 +556,7 @@ fn items(
     // (Not a lobby's: the host restarts and ends it for everyone, as `/race restart|stop`.)
     if race_on.is_on() && !race_on.shared() {
         items.push(entry(Item::Restart, "Restart"));
-        items.push(entry(Item::EndRace, "End race").help("Back to the free drive."));
+        items.push(entry(Item::EndRace, "End race").help("Return to free drive."));
     }
     items.push(entry(Item::TrackSelect, "Track select"));
     // (Same lock as the racer menu's own key: the racers are fixed in a race or a cup.)
@@ -563,7 +576,12 @@ fn items(
     if lobby.queue.is_some() {
         items.push(entry(Item::LeaveLobby, "Cancel search"));
     } else if lobby.is_open() {
-        items.push(entry(Item::LeaveLobby, "Leave lobby"));
+        // (The host's leaving takes the lobby away from everyone in it.)
+        if lobby.is_host() {
+            items.push(entry(Item::CloseLobby, "Close lobby"));
+        } else {
+            items.push(entry(Item::LeaveLobby, "Leave lobby"));
+        }
     } else if !race_on.is_on() {
         items.push(entry(Item::Multiplayer, "Multiplayer"));
     }
@@ -1064,7 +1082,7 @@ pub(crate) fn input(
             menu.scroll += wheeled_px;
         }
         if let Some((i, way)) = menu.stepped.take()
-            && let Some(entry) = items.get(i)
+            && let Some(entry) = items.get(i).filter(|e| !e.disabled)
             && step(
                 entry.item,
                 way,
@@ -1094,7 +1112,7 @@ pub(crate) fn input(
         } else {
             menu.clicked.take()
         };
-        let taken_entry = taken.and_then(|i| items.get(i));
+        let taken_entry = taken.and_then(|i| items.get(i)).filter(|e| !e.disabled);
         let taken_item = match taken_entry {
             // The one cycle that taking doesn't step: it's the action, the cycle its option.
             Some(Entry {
@@ -1342,6 +1360,11 @@ pub(crate) fn input(
                 | Item::Video(_),
             )
             | None => {}
+            Some(Item::CloseLobby) => {
+                menu.view = View::ConfirmCloseLobby;
+                // (On Cancel, as Quit's.)
+                menu.selected = 1;
+            }
             Some(Item::Quit) => {
                 menu.view = View::ConfirmQuit;
                 // (On Cancel: taking Quit twice by habit must not quit.)
@@ -1787,8 +1810,13 @@ fn show(
             }
         }
     }
+    let shown_items = shown.single().ok().map(|(_, shown)| &shown.items[..]).unwrap_or(&[]);
+    let look = |i: usize| {
+        let disabled = shown_items.get(i).is_some_and(|e| e.disabled);
+        gradient(i == menu.selected, disabled)
+    };
     for (row, children, ..) in &rows {
-        let gradient = gradient(row.0 == menu.selected);
+        let gradient = look(row.0);
         for &child in children {
             if let Ok(mut text) = texts.get_mut(child)
                 && text.gradient != gradient
@@ -1798,13 +1826,13 @@ fn show(
         }
     }
     for (arrow, mut image) in &mut arrows {
-        let tint = tint(arrow.0 == menu.selected);
+        let tint = tint(look(arrow.0));
         if image.color != tint {
             image.color = tint;
         }
     }
     for (frame, mut border) in &mut picture_frames {
-        let tint = BorderColor::all(tint(frame.0 == menu.selected));
+        let tint = BorderColor::all(tint(look(frame.0)));
         if *border != tint {
             *border = tint;
         }
@@ -1862,19 +1890,30 @@ impl PageLayout {
     }
 }
 
-fn tint(picked: bool) -> Color {
-    let [r, g, b] = gradient(picked).top;
+/// A plain colour of `gradient`, for what has no gradient (arrows, frames).
+fn tint(gradient: Gradient) -> Color {
+    let [r, g, b] = gradient.top;
     Color::srgb_u8(r, g, b)
 }
 
-/// The picked item is white, the others orange.
-fn gradient(picked: bool) -> Gradient {
-    if picked {
-        Gradient::WHITE
-    } else {
-        Gradient::ORANGE
+/// The picked item is white, the others orange; a disabled one grey, lighter when picked.
+fn gradient(picked: bool, disabled: bool) -> Gradient {
+    match (picked, disabled) {
+        (true, false) => Gradient::WHITE,
+        (false, false) => Gradient::ORANGE,
+        (true, true) => DISABLED_PICKED,
+        (false, true) => DISABLED,
     }
 }
+
+const DISABLED: Gradient = Gradient {
+    top: [0x80, 0x80, 0x80],
+    bottom: [0x50, 0x50, 0x50],
+};
+const DISABLED_PICKED: Gradient = Gradient {
+    top: [0xc0, 0xc0, 0xc0],
+    bottom: [0x80, 0x80, 0x80],
+};
 
 /// A box over the game: the menu's panel, or the racer menu's (`drive/chooser.rs`). What the HUD
 /// keeps out of the way of goes by it (`key_hints.rs`).
@@ -2048,11 +2087,11 @@ fn spawn(
         ))
         .id();
     for (i, item) in items.into_iter().enumerate() {
-        let picked = i == selected;
+        let look = gradient(i == selected, item.disabled);
         // Padding, not margin: a margin would be a dead strip for pointer picking.
         let top = size.y(ROW_PADDING + if item.section { SECTION_GAP } else { 0 });
         let font = item.font;
-        let text = |text: String| CtrText::new(text, font, gradient(picked));
+        let text = |text: String| CtrText::new(text, font, look);
         let value_cell = if item.paired() {
             // (The label's padding is the gap, so that pointing between the two still picks.)
             let label = cell(commands, list, i, size, true, |node| {
@@ -2099,7 +2138,7 @@ fn spawn(
                 commands.spawn((ChildOf(value_cell), text(value)));
             }
             Kind::Cycle(value) => {
-                spawn_arrow(commands, value_cell, i, -1, picked, size, &art.arrows);
+                spawn_arrow(commands, value_cell, i, -1, look, size, &art.arrows);
                 commands.spawn((
                     ChildOf(value_cell),
                     text(value),
@@ -2108,7 +2147,7 @@ fn spawn(
                         ..default()
                     },
                 ));
-                spawn_arrow(commands, value_cell, i, 1, picked, size, &art.arrows);
+                spawn_arrow(commands, value_cell, i, 1, look, size, &art.arrows);
             }
             Kind::Field {
                 text: typed,
@@ -2143,7 +2182,7 @@ fn spawn(
                 icon_grid::spawn::<PauseMenu>(commands, value_cell, i, &icons, sheet, size, true);
             }
             Kind::TrackPicture(id) => {
-                spawn_track_picture(commands, value_cell, i, id, picked, size, art);
+                spawn_track_picture(commands, value_cell, i, id, look, size, art);
             }
             Kind::Button => {}
         }
@@ -2164,7 +2203,7 @@ fn spawn_track_picture(
     parent: Entity,
     i: usize,
     id: u32,
-    picked: bool,
+    look: Gradient,
     size: &TexelSize,
     art: &mut Art,
 ) {
@@ -2198,7 +2237,7 @@ fn spawn_track_picture(
             border: UiRect::axes(size.x(1), size.y(1)),
             ..default()
         },
-        BorderColor::all(tint(picked)),
+        BorderColor::all(tint(look)),
         Pickable::IGNORE,
     ));
 }
@@ -2209,7 +2248,7 @@ fn spawn_arrow(
     parent: Entity,
     i: usize,
     way: i32,
-    picked: bool,
+    look: Gradient,
     size: &TexelSize,
     arrows: &Arrows,
 ) {
@@ -2223,7 +2262,7 @@ fn spawn_arrow(
             ChildOf(parent),
             Arrow(i),
             ImageNode::new(image.clone())
-                .with_color(tint(picked))
+                .with_color(tint(look))
                 .with_mode(NodeImageMode::Stretch),
             Node {
                 width: size.x(ARROW),

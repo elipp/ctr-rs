@@ -294,6 +294,7 @@ fn relic(
     between: crate::between::Between,
     hud: HudViews,
     windows: Query<&Window, With<PrimaryWindow>>,
+    ui: Res<UiScale>,
     mut relics: Query<(Entity, &Relic, &HudView, &mut Transform)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
@@ -349,14 +350,15 @@ fn relic(
         let Some(kart) = hud.get(view.0) else {
             continue;
         };
-        // The HUD camera looks at the middle of the window, with y up.
+        // The HUD camera looks at the middle of the window, with y up, in its logical pixels.
         let rect = kart.rect(window);
+        let pixel = hud::PIXEL * ui.0;
         transform.translation = Vec3::new(
             rect.center().x - window.width() / 2.0,
-            window.height() / 2.0 - rect.min.y - RELIC_Y * hud::PIXEL.y,
+            window.height() / 2.0 - rect.min.y - RELIC_Y * pixel.y,
             -DEPTH,
         );
-        transform.scale = Vec3::splat(grown * RELIC_LINES * hud::PIXEL.y / relic.height);
+        transform.scale = Vec3::splat(grown * RELIC_LINES * pixel.y / relic.height);
         transform.rotation = Quat::from_rotation_y(angle);
     }
 }

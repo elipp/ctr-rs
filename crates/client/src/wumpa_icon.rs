@@ -30,7 +30,7 @@ const DEPTH: f32 = 100.0;
 
 /// Where the middle of the fruit is: right of the middle of the screen in pixels of retail's
 /// screen, and down from its top in lines. As in retail screenshots, right of the weapon and
-/// level with it. And how tall the fruit is, in logical pixels.
+/// level with it. And how tall the fruit is, in UI units (`UiScale` logical pixels each).
 pub const FRUIT_X: f32 = 68.0;
 pub const MIDDLE_Y: f32 = 19.0;
 const HEIGHT_PIXELS: f32 = 58.0;
@@ -210,6 +210,7 @@ fn show(
     hud: HudViews,
     between: crate::between::Between,
     windows: Query<&Window, With<PrimaryWindow>>,
+    ui: Res<UiScale>,
     mut icon: Query<(&WumpaIcon, &HudView, &mut Transform, &mut Visibility)>,
 ) {
     let Ok(window) = windows.single() else {
@@ -228,15 +229,16 @@ fn show(
         let Some(kart) = hud.get(view) else {
             continue;
         };
-        // The camera looks at the middle of the window, with y up; the fruit is in the player's
-        // part of it.
+        // The camera looks at the middle of the window, with y up, in its logical pixels; the
+        // fruit is in the player's part of it.
         let rect = kart.rect(window);
+        let pixel = crate::hud::PIXEL * ui.0;
         transform.translation = Vec3::new(
-            rect.center().x - window.width() / 2.0 + FRUIT_X * crate::hud::PIXEL.x,
-            window.height() / 2.0 - rect.min.y - ICON_MIDDLE_Y * crate::hud::PIXEL.y,
+            rect.center().x - window.width() / 2.0 + FRUIT_X * pixel.x,
+            window.height() / 2.0 - rect.min.y - ICON_MIDDLE_Y * pixel.y,
             -DEPTH,
         );
-        transform.scale = Vec3::splat(HEIGHT_PIXELS / icon.diameter);
+        transform.scale = Vec3::splat(HEIGHT_PIXELS * ui.0 / icon.diameter);
         transform.rotation = icon.rest * Quat::from_rotation_y(angle);
     }
 }
@@ -273,6 +275,7 @@ fn fly(
     between: crate::between::Between,
     textures: Res<Textures>,
     windows: Query<&Window, With<PrimaryWindow>>,
+    ui: Res<UiScale>,
     screen: Res<crate::pixel::RenderSize>,
     cameras: Query<(&crate::drive::MainView, &Camera, &GlobalTransform)>,
     karts: Query<(&crate::kart::KartSlot, &Transform)>,
@@ -338,9 +341,10 @@ fn fly(
                 .viewport
                 .as_ref()
                 .map_or(Vec2::ZERO, |v| v.physical_position.as_vec2() / screen.scale_factor);
+            // (In the window's logical pixels, as the rest of the flight.)
             flight.start = screen.to_window(origin + at)
                 - rect.min
-                - Vec2::new(0.0, START_LIFT * crate::hud::PIXEL.y);
+                - Vec2::new(0.0, START_LIFT * crate::hud::PIXEL.y * ui.0);
         }
         flight.queued = queued;
         if queued == 0 {
@@ -349,12 +353,14 @@ fn fly(
         }
         *visibility = Visibility::Inherited;
         let end = Vec2::new(
-            rect.width() / 2.0 + FRUIT_X * crate::hud::PIXEL.x,
-            ICON_MIDDLE_Y * crate::hud::PIXEL.y,
+            rect.width() / 2.0 + FRUIT_X * crate::hud::PIXEL.x * ui.0,
+            ICON_MIDDLE_Y * crate::hud::PIXEL.y * ui.0,
         );
         // The tick's countdown, run on between ticks.
         let left = (driver.pickup_wumpa_cooldown as f32 - between.fraction()).max(0.0);
         let at = end + (flight.start - end) * (left / vehicle::wumpa::FLIGHT_TICKS as f32);
+        // (The node's lengths are UI units.)
+        let at = at / ui.0;
         node.left = Val::Px(at.x - wumpa.size.x / 2.0);
         node.top = Val::Px(at.y - wumpa.size.y / 2.0);
     }

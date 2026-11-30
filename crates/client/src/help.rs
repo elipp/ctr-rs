@@ -1,5 +1,5 @@
 //! The help box in the middle of the screen: the pause menu's panel (`rect_menu`) around a page
-//! of tips, sections of a subtitle and a paragraph. L1/R1 (Pg Down/Pg Up) cycle the pages that apply where the player is ([`Context`]).
+//! of tips, sections of a subtitle and a paragraph. D-pad Left/Right (Pg Down/Pg Up) cycle the pages that apply where the player is ([`Context`]).
 //! A page that [`Page::opens_itself`] does so once, the first time it applies at a calm moment
 //! ([`open`]): the welcome once the first level is up, the host's on first hosting. `/help [page]`
 //! opens any page any time. (Not retail.)
@@ -18,8 +18,8 @@ use crate::rect_menu::TEXT;
 
 const MENU: Prompt = Prompt::new(PadGlyph::Start, KeyCode::Escape, "menu");
 const DISMISS: Prompt = Prompt::new(PadGlyph::Triangle, KeyCode::Space, "dismiss");
-const PREVIOUS: Prompt = Prompt::new(PadGlyph::L, KeyCode::PageDown, "prev tip");
-const NEXT: Prompt = Prompt::new(PadGlyph::R, KeyCode::PageUp, "next tip");
+const PREVIOUS: Prompt = Prompt::new(PadGlyph::DpadLeft, KeyCode::PageDown, "prev tip");
+const NEXT: Prompt = Prompt::new(PadGlyph::DpadRight, KeyCode::PageUp, "next tip");
 
 /// The widest the box gets, of the window's width: the paragraphs wrap to it.
 const WIDTH_VW: f32 = 60.0;
@@ -127,28 +127,28 @@ impl Page {
                 (
                     "CONSOLE AND SLASH COMMANDS",
                     format!(
-                        "{line} opens the command line. Type {{gold}}\"/\"{{/}} to see a list available \
-                        commands, or chat while in a lobby."
+                        "{line} opens the console's command line. Type {{gold}}\"/\"{{/}} to see a list of available \
+                        commands. In a lobby, anything else you type is sent as a chat message."
                     ),
                 ),
             ],
             Page::Host => vec![
                 (
-                    "RACING",
+                    "SINGLE RACES",
                     "Choose a track with {blue}Track select{/} in the menu, then type {gold}/race start{/} to \
                      start a race on it."
                         .into(),
                 ),
                 (
-                    "BOTS",
-                    "Bots fill empty slots in a lobby: up to 7 by default. Configure number, \
-                        difficulty and bot AI type in the {blue}Bots{/} section, or with {gold}/bots.{/}"
+                    "CUPS",
+                    "A cup is several tracks in a row, scored with points. Make one and start \
+                     it in the menu's {blue}Cup wizard{/}, or with {gold}/cup{/}."
                         .into(),
                 ),
                 (
-                    "CUPS",
-                    "A cup is several tracks in a row, scored with points. Make one and start \
-                     it in the menu's {blue}Cup wizard{/}, or with {gold}/cup.{/}"
+                    "BOTS",
+                    "Bots fill empty slots in a lobby: up to 7 by default. Configure number, \
+                        difficulty and bot AI type in the {blue}Bots{/} section, or with {gold}/bots{/}."
                         .into(),
                 ),
             ],
@@ -162,7 +162,7 @@ impl Page {
                 ),
                 (
                     "LOBBIES",
-                    "{blue}Public lobbies{/} shows which public lobbies are publicly available for you to join. \
+                    "{blue}Public lobbies{/} lists lobbies you can join. \
                         {blue}Create lobby{/} with the {blue}public{/} option posts your lobby to the \"realm server\" \
                         for anyone to discover and join, while {blue}private{/} is only available for those you give its address to.\n\n\
                         NOTE: the host is responsible for starting races, cups and configuring race rulesets/bots."
@@ -197,11 +197,9 @@ impl Page {
                 (
                     "GHOSTS",
                     format!(
-                        "Race against your best run and/or the server record on the track \
-                        represented by a ghost kart. To see the server record ghost too, you \
-                        need to enable the {{blue}}Server record ghost{{/}} option. \
-                         {ghost} toggles between ghost visibility modes: your best, the record, \
-                         both, or neither.",
+                        "Race a ghost kart replaying your best run on this track. Turn on \
+                         {{blue}}Server record ghost{{/}} to also race the world record. {ghost} \
+                         switches between your best, the record, both, or neither.",
                         ghost = crate::ghost::select_prompt(config, "ghosts").button(pad),
                     ),
                 ),
@@ -228,13 +226,19 @@ fn pages(context: Context) -> Vec<Page> {
 }
 
 #[derive(Resource, Default)]
-struct Help {
+pub(crate) struct Help {
     up: Option<Page>,
     /// Those that were up already, by themselves or asked for: none opens by itself again.
     seen: Vec<Page>,
 }
 
 impl Help {
+    /// The box is up: it has our controls (`fx::Hold::has_controls`), and takes the input
+    /// ([`keys`]).
+    pub(crate) fn is_up(&self) -> bool {
+        self.up.is_some()
+    }
+
     fn show(&mut self, page: Page) {
         self.up = Some(page);
         if !self.seen.contains(&page) {
@@ -303,12 +307,12 @@ fn open(
     }
 }
 
-/// Every binding in the box's footer and legend takes it down, but L1/R1 turn the page. Only the
-/// box's own (dismiss, pages) are used up: the others are left to do what the legend says they
-/// do, there and then. (L1/R1 still hop: the drive reads them held, not pressed.)
+/// While the box is up it takes all the input, as the pause menu does: the kart doesn't drive.
+/// But the legend's own (Escape/Start for the menu, Enter for the command line) take the box down
+/// and are left to do what it says they do, there and then.
 fn keys(
     mut keys: ResMut<ButtonInput<KeyCode>>,
-    mut pads: Query<&mut Gamepad>,
+    mut pads: crate::drive::Pads,
     menu: Res<crate::pause::PauseMenu>,
     line: Res<crate::command::CommandLine>,
     lobby: Res<crate::lobby::Lobby>,
@@ -319,10 +323,8 @@ fn keys(
     const DISMISS_KEYS: [KeyCode; 1] = [KeyCode::Space];
     const DISMISS_BUTTONS: [GamepadButton; 1] = [GamepadButton::North];
     const PAGE_KEYS: [(KeyCode, i32); 2] = [(KeyCode::PageDown, -1), (KeyCode::PageUp, 1)];
-    const PAGE_BUTTONS: [(GamepadButton, i32); 2] = [
-        (GamepadButton::LeftTrigger, -1),
-        (GamepadButton::RightTrigger, 1),
-    ];
+    const PAGE_BUTTONS: [(GamepadButton, i32); 2] =
+        [(GamepadButton::DPadLeft, -1), (GamepadButton::DPadRight, 1)];
     if help.up.is_none() || menu.open {
         return;
     }
@@ -349,25 +351,16 @@ fn keys(
         || (pads.iter()).any(|p| DISMISS_BUTTONS.iter().any(|b| p.just_pressed(*b)));
     let sound = if dismissed {
         help.up = None;
-        crate::sound::MENU_BACK_SFX
+        Some(crate::sound::MENU_BACK_SFX)
     } else if way != 0 && pages(Context::of(&lobby, &race_on)).len() > 1 {
         help.turn(way, Context::of(&lobby, &race_on));
-        crate::sound::MENU_MOVE_SFX
+        Some(crate::sound::MENU_MOVE_SFX)
     } else {
-        return;
+        None
     };
-    for k in DISMISS_KEYS.into_iter().chain(PAGE_KEYS.map(|(k, _)| k)) {
-        keys.clear_just_pressed(k);
-    }
-    for mut p in &mut pads {
-        for b in DISMISS_BUTTONS
-            .into_iter()
-            .chain(PAGE_BUTTONS.map(|(b, _)| b))
-        {
-            p.digital_mut().clear_just_pressed(b);
-        }
-    }
-    if let Some(sounds) = sounds {
+    keys.reset_all();
+    pads.consume();
+    if let (Some(sounds), Some(sound)) = (sounds, sound) {
         sounds.menu(sound);
     }
 }
@@ -437,13 +430,13 @@ fn drop_hint() -> &'static str {
         "Drag and drop a .ctrmap file on the page. It is kept, and listed in {blue}Track select{/} after the \
          game's own tracks."
     } else {
-        "Download custom tracks from e.g. {blue}ctrcustomtracks.com{/}, and drag and drop a .xdelta patch or \
+        "Download custom tracks (from e.g. {blue}ctrcustomtracks.com{/}), and drag and drop a .xdelta patch or \
         a .ctrmap file onto the window. If successful, it is listed in {blue}Track select{/} after the game's \
         builtin tracks, and playable even in multiplayer lobbies."
     }
 }
 
-/// A tap turns the page, and the last one takes the box down: a touch has no L1/R1.
+/// A tap turns the page, and the last one takes the box down: a touch has no D-pad.
 fn footer(pad: bool, count: usize) -> (Option<String>, String) {
     if touch() {
         return (

@@ -350,14 +350,16 @@ fn report_exit(mut exits: MessageReader<AppExit>) {
 #[cfg(target_arch = "wasm32")]
 fn sync_with_page(
     mut windows: Query<(&mut Node, &ComputedNode, &UiGlobalTransform), With<ConsoleWindow>>,
+    ui: Res<UiScale>,
     mut told: Local<Option<Rect>>,
 ) {
-    let bottom = Val::Px(BOTTOM.max(crate::web::keyboard_inset()));
+    let bottom = Val::Px(BOTTOM.max(crate::web::keyboard_inset() / ui.0));
     for (mut node, computed, transform) in &mut windows {
         if node.bottom != bottom {
             node.bottom = bottom;
         }
-        let scale = computed.inverse_scale_factor;
+        // (The page's pixels are the window's logical ones, `UiScale` of the node's units.)
+        let scale = computed.inverse_scale_factor * ui.0;
         let area = Rect::from_center_size(transform.translation * scale, computed.size * scale);
         if *told != Some(area) {
             crate::web::console_area(area.min.x, area.min.y, area.max.x, area.max.y);

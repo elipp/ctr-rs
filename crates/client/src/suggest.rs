@@ -315,7 +315,7 @@ pub(crate) const COMMANDS: &[Spec] = &[
             "Change a setting",
             &[
                 takes("nick", "Set your nickname", "<name>"),
-                // (A browser has none of these four: see `config.rs`.)
+                // (A browser has none of the cfg-gated ones: see `config.rs`.)
                 #[cfg(not(target_arch = "wasm32"))]
                 node(
                     "vsync",
@@ -330,6 +330,12 @@ pub(crate) const COMMANDS: &[Spec] = &[
                     "fullscreen",
                     "Full screen mode",
                     &[leaf("on", "Fullscreen"), leaf("off", "Windowed")],
+                ),
+                #[cfg(not(target_arch = "wasm32"))]
+                takes(
+                    "resolution",
+                    "The window's size in pixels",
+                    "<width>x<height>|auto",
                 ),
                 takes("fps-max", "Frame limit, 0 for none", "<frames a second>"),
                 #[cfg(not(target_arch = "wasm32"))]

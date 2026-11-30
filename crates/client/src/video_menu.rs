@@ -4,7 +4,8 @@
 //! changes in Update, after the menu's PreUpdate: input gives at most one step a frame, so none
 //! builds on a stale value.
 //!
-//! A browser has no vsync, msaa, full screen (the page's F11) or pixel scale, but a render scale:
+//! A browser has no vsync, msaa, full screen (the page's F11), resolution or pixel scale, but a
+//! render scale:
 //! the rows are those `Setting::parse` accepts there.
 
 use crate::command::Action;
@@ -14,6 +15,7 @@ use crate::pause::{Entry, Item, Kind, entry};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum VideoItem {
     Fullscreen,
+    Resolution,
     Vsync,
     FpsMax,
     Msaa,
@@ -25,6 +27,15 @@ pub(crate) enum VideoItem {
 /// The frame limits offered, ascending; "No limit" (`fps_max` 0) is past the last. A limit set
 /// by `/config set fps-max` that is not here steps to its neighbours.
 const FPS_LIMITS: [u32; 8] = [30, 60, 90, 100, 120, 144, 165, 240];
+/// The resolutions offered, by their pixel count; "Auto" (none) is before the first. One set by
+/// `/config set resolution` that is not here steps to its neighbours by its pixel count.
+const RESOLUTIONS: [[u32; 2]; 5] = [
+    [1280, 720],
+    [1600, 900],
+    [1920, 1080],
+    [2560, 1440],
+    [3840, 2160],
+];
 const MSAA_SAMPLES: [u32; 3] = [1, 2, 4];
 const RENDER_SCALES: [f32; 4] = [0.25, 0.5, 0.75, 1.0];
 
@@ -36,48 +47,64 @@ pub(crate) fn items(config: &Config) -> Vec<Entry> {
     let mut items = Vec::new();
     if cfg!(not(target_arch = "wasm32")) {
         items.push(
-            row(VideoItem::Fullscreen, "Full screen", on_off(config.fullscreen))
-                .help("F11 toggles it too."),
+            row(
+                VideoItem::Fullscreen,
+                "Full screen",
+                on_off(config.fullscreen),
+            )
+            .help("F11 toggles it too."),
+        );
+        let resolution = match config.resolution {
+            None => "Auto".to_string(),
+            Some([w, h]) => format!("{w}x{h}"),
+        };
+        items.push(
+            row(VideoItem::Resolution, "Resolution", resolution).disabled_if(config.fullscreen),
         );
         items.push(
             row(VideoItem::Vsync, "Vsync", on_off(config.vsync))
-                .help("On: frames wait for the display, so they do not tear."),
+                .help("On: frames wait for the display, so no tearing occurs."),
         );
     }
     let fps = match config.fps_max {
         0 => "No limit".to_string(),
         max => max.to_string(),
     };
-    items.push(row(VideoItem::FpsMax, "Frame limit", fps).help(
-        "The most frames drawn a second. The race keeps its own clock whatever this is.",
-    ));
+    items.push(row(VideoItem::FpsMax, "Frame limit", fps));
+
     if cfg!(not(target_arch = "wasm32")) {
         let msaa = match config.msaa {
             1 => "Off".to_string(),
             n => format!("{n}x"),
         };
         items.push(row(VideoItem::Msaa, "Anti-aliasing", msaa).help(
-            "Multisampling smooths the polygons' edges. Each camera pays for it: split screen \
-             most of all.",
+            "Smooths jagged edges. Costs performance, especially in split screen.",
         ));
         let pixels = match config.pixel_scale {
             1 => "Off".to_string(),
             n => format!("{n}x"),
         };
         items.push(row(VideoItem::PixelScale, "Pixel scale", pixels).help(
-            "How many of the window's pixels make one of the game's, for a retro look. The HUD \
-             stays sharp.",
+            "Renders the game at a lower resolution for a pixelated look. The HUD isn't affected.",
         ));
     } else {
         let percent = (config.render_scale * 100.0).round();
         items.push(
-            row(VideoItem::RenderScale, "Render scale", format!("{percent}%"))
-                .help("The part of the screen's resolution to draw at, across and down."),
+            row(
+                VideoItem::RenderScale,
+                "Render scale",
+                format!("{percent}%"),
+            )
+            .help("Renders at a percentage of the screen resolution. Lower is faster."),
         );
     }
     items.push(
-        row(VideoItem::ShaderEffects, "Shader effects", on_off(config.shader_effects))
-            .help("The heat shimmer and the clock's trail, drawn over the whole picture."),
+        row(
+            VideoItem::ShaderEffects,
+            "Shader effects",
+            on_off(config.shader_effects),
+        )
+        .help("Full-screen effects like heat shimmer. Turn off for better performance."),
     );
     items.push(entry(Item::Back, "Back").starts_section());
     items
@@ -88,6 +115,16 @@ pub(crate) fn step(item: VideoItem, way: i32, config: &Config) -> Option<Action>
     let setting = match item {
         VideoItem::Fullscreen => Setting::Fullscreen(Some(!config.fullscreen)),
         VideoItem::Vsync => Setting::Vsync(!config.vsync),
+        VideoItem::Resolution => {
+            let at = config.resolution.map_or(0, pixels);
+            let to = match neighbour(&RESOLUTIONS.map(pixels), at, way) {
+                Some(to) => RESOLUTIONS.into_iter().find(|&r| pixels(r) == to),
+                // (Below the smallest is Auto.)
+                None if way < 0 && at > 0 => None,
+                None => return None,
+            };
+            Setting::Resolution(to)
+        }
         VideoItem::ShaderEffects => Setting::ShaderEffects(!config.shader_effects),
         VideoItem::FpsMax => {
             // (No limit ranks above every limit.)
@@ -105,9 +142,7 @@ pub(crate) fn step(item: VideoItem, way: i32, config: &Config) -> Option<Action>
             }
             Setting::FpsMax(to)
         }
-        VideoItem::Msaa => {
-            Setting::Msaa(neighbour(&MSAA_SAMPLES, config.msaa as u32, way)? as u8)
-        }
+        VideoItem::Msaa => Setting::Msaa(neighbour(&MSAA_SAMPLES, config.msaa as u32, way)? as u8),
         VideoItem::PixelScale => {
             let to = (config.pixel_scale as i32 + way).clamp(1, crate::pixel::MAX_SCALE as i32);
             if to as u32 == config.pixel_scale {
@@ -120,6 +155,10 @@ pub(crate) fn step(item: VideoItem, way: i32, config: &Config) -> Option<Action>
         }
     };
     Some(Action::SetConfig(setting))
+}
+
+fn pixels([w, h]: [u32; 2]) -> u64 {
+    w as u64 * h as u64
 }
 
 /// The next of ascending `list` past `at` the `way` given, which `at` need not be one of; `None`
