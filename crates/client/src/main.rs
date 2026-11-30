@@ -122,11 +122,13 @@ mod subtract;
 mod suggest;
 mod text_field;
 mod timebox;
+mod tint;
 mod toast;
 mod track_picture;
 mod tracker;
 mod unlit;
 mod version;
+mod video_menu;
 mod weapon;
 mod weather;
 #[cfg(target_arch = "wasm32")]

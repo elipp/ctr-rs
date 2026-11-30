@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use render::font::Font;
 
 use crate::command::Action;
+use crate::config::Config;
 use crate::font::{CtrText, TexelSize};
 use crate::pad_glyph::PadGlyph;
 use crate::portrait_row::DIM;
@@ -25,8 +26,10 @@ const WIDTH_VW: f32 = 60.0;
 /// In texels: between a subtitle and its paragraph, between sections, and above the footer.
 const SUBTITLE_GAP: usize = 2;
 const SECTION_GAP: usize = 7;
-const FOOTER_GAP: usize = 8;
+const FOOTER_GAP: usize = 12;
 const COLUMN_GAP: usize = 8;
+/// Bevy's default line height, in the font's sizes: an empty line of a paragraph is as tall.
+const LINE_HEIGHT: f32 = 1.2;
 
 /// What the pages care about of where the player is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -62,8 +65,13 @@ pub(crate) enum Page {
 impl Page {
     /// In the order they cycle, and the order they open by themselves when several come to apply
     /// at once.
-    pub(crate) const ALL: [Page; 5] =
-        [Page::Welcome, Page::Host, Page::Multiplayer, Page::Solo, Page::Tracks];
+    pub(crate) const ALL: [Page; 5] = [
+        Page::Welcome,
+        Page::Host,
+        Page::Multiplayer,
+        Page::Solo,
+        Page::Tracks,
+    ];
 
     /// As `/help` takes it.
     pub(crate) fn name(self) -> &'static str {
@@ -102,89 +110,108 @@ impl Page {
         }
     }
 
-    /// Its sections: a subtitle, and a paragraph.
-    fn sections(self, pad: bool) -> Vec<(&'static str, String)> {
+    /// Its sections: a subtitle, and a paragraph. Read from the config: with a nickname set, how
+    /// to set one is left out, and the ghost's key is the one bound.
+    fn sections(self, pad: bool, config: &Config) -> Vec<(&'static str, String)> {
         let menu = menu(pad);
         let line = line();
         match self {
             Page::Welcome => vec![
                 (
-                    "THE MENU",
+                    "MAIN MENU",
                     format!(
-                        "{menu} opens the menu: pick a track or a character, play solo, race \
-                         others online, and change the options."
+                        "{menu} opens the menu: pick a track or a character, choose between different \
+                         game modes, options/configuration etc."
                     ),
                 ),
                 (
-                    "COMMANDS",
+                    "CONSOLE AND SLASH COMMANDS",
                     format!(
-                        "{line} opens the command line. Type \"/\" to list the commands: \
-                         everything the menu does has one, and some more."
+                        "{line} opens the command line. Type {{gold}}\"/\"{{/}} to see a list available \
+                        commands, or chat while in a lobby."
                     ),
                 ),
             ],
             Page::Host => vec![
                 (
                     "RACING",
-                    "Pick the track with Track select in the menu, then type /race start to \
-                     race everyone in the lobby on it."
+                    "Choose a track with {blue}Track select{/} in the menu, then type {gold}/race start{/} to \
+                     start a race on it."
                         .into(),
                 ),
                 (
                     "BOTS",
-                    "Bots fill the places nobody drives: up to 7 by default. Set how many, how \
-                     hard and which kind on the menu's Bots page, or with /bots."
+                    "Bots fill empty slots in a lobby: up to 7 by default. Configure number, \
+                        difficulty and bot AI type in the {blue}Bots{/} section, or with {gold}/bots.{/}"
                         .into(),
                 ),
                 (
                     "CUPS",
                     "A cup is several tracks in a row, scored with points. Make one and start \
-                     it in the menu's Cup wizard, or with /cup."
+                     it in the menu's {blue}Cup wizard{/}, or with {gold}/cup.{/}"
                         .into(),
                 ),
             ],
-            Page::Multiplayer => vec![
+            Page::Multiplayer => {
+                let mut sections = vec![
                 (
                     "QUICK PLAY",
-                    "In the menu's Multiplayer page. It races you with whoever else is \
-                     looking: 3 laps on a random track. You can drive around while it searches."
+                    "You can find {blue}Quick play{/} in {blue}Menu → Multiplayer{/}. This option puts you into the \
+                        matchmaking queue. Casual only - competitive mode with MMR is not implemented yet."
                         .into(),
                 ),
                 (
                     "LOBBIES",
-                    "Public lobbies lists the ones anyone can join. Create lobby hosts your \
-                     own: public, or private for those you give its address to."
+                    "{blue}Public lobbies{/} shows which public lobbies are publicly available for you to join. \
+                        {blue}Create lobby{/} with the {blue}public{/} option posts your lobby to the \"realm server\" \
+                        for anyone to discover and join, while {blue}private{/} is only available for those you give its address to.\n\n\
+                        NOTE: the host is responsible for starting races, cups and configuring race rulesets/bots."
                         .into(),
                 ),
-                (
-                    "YOUR NAME",
-                    "Others see you by your nick. Set it with /config set nick <name>.".into(),
-                ),
-            ],
+                ];
+                if config.nickname.is_empty() {
+                    sections.push((
+                        "YOUR NAME",
+                        "Others see you by your nick. Set it with {gold}/config set nick <name>{/}.".into(),
+                    ));
+                }
+                sections
+            }
             Page::Solo => vec![
                 (
                     "RELIC RACE",
-                    "Race this track alone against the clock. Time crates stop the clock, and \
-                     breaking them all takes 10 seconds off. In the menu's Play solo page."
+                    "Race the currently selected track alone against the clock. Time crates stop the clock, and \
+                        breaking all of them takes 10 seconds off your final time (aka \"perfect\")."
                         .into(),
                 ),
                 (
                     "TIME TRIAL",
-                    "The fastest 3 laps you can drive, against the ghost of your best.".into(),
+                    "Drive a set of 3 laps as quickly as you can.".into(),
                 ),
                 (
                     "LEADERBOARDS",
-                    "Your best times can go to the online leaderboards, which the Play solo \
-                     page shows for the track you are on."
+                    "You can submit your best scores to the online leaderboards, or see the current top times \
+                        for the track you are currently on."
                         .into(),
+                ),
+                (
+                    "GHOSTS",
+                    format!(
+                        "Race against your best run and/or the server record on the track \
+                        represented by a ghost kart. To see the server record ghost too, you \
+                        need to enable the {{blue}}Server record ghost{{/}} option. \
+                         {ghost} toggles between ghost visibility modes: your best, the record, \
+                         both, or neither.",
+                        ghost = crate::ghost::select_prompt(config, "ghosts").button(pad),
+                    ),
                 ),
             ],
             Page::Tracks => vec![
-                ("ADDING ONE", drop_hint().into()),
+                ("ADDING CUSTOM TRACKS", drop_hint().into()),
                 (
-                    "IN A LOBBY",
-                    "When you host a race on a custom track, whoever lacks it is sent it as \
-                     the race starts."
+                    "IN MULTIPLAYER LOBBIES",
+                    "Custom tracks also work in multiplayer! When you host a race on a custom track, \
+                        the track file is automatically shared with players who don't have it already."
                         .into(),
                 ),
             ],
@@ -194,7 +221,10 @@ impl Page {
 
 /// The pages that apply in `context`, in [`Page::ALL`]'s order.
 fn pages(context: Context) -> Vec<Page> {
-    Page::ALL.into_iter().filter(|p| p.applies(context)).collect()
+    Page::ALL
+        .into_iter()
+        .filter(|p| p.applies(context))
+        .collect()
 }
 
 #[derive(Resource, Default)]
@@ -289,20 +319,28 @@ fn keys(
     const DISMISS_KEYS: [KeyCode; 1] = [KeyCode::Space];
     const DISMISS_BUTTONS: [GamepadButton; 1] = [GamepadButton::North];
     const PAGE_KEYS: [(KeyCode, i32); 2] = [(KeyCode::PageDown, -1), (KeyCode::PageUp, 1)];
-    const PAGE_BUTTONS: [(GamepadButton, i32); 2] =
-        [(GamepadButton::LeftTrigger, -1), (GamepadButton::RightTrigger, 1)];
+    const PAGE_BUTTONS: [(GamepadButton, i32); 2] = [
+        (GamepadButton::LeftTrigger, -1),
+        (GamepadButton::RightTrigger, 1),
+    ];
     if help.up.is_none() || menu.open {
         return;
     }
     // (The line opens on a click or a tap on the console too.)
     let passed = line.is_open()
-        || [KeyCode::Enter, KeyCode::Escape].iter().any(|k| keys.just_pressed(*k))
+        || [KeyCode::Enter, KeyCode::Escape]
+            .iter()
+            .any(|k| keys.just_pressed(*k))
         || pads.iter().any(|p| p.just_pressed(GamepadButton::Start));
     if passed {
         help.up = None;
         return;
     }
-    let way: i32 = PAGE_KEYS.iter().filter(|(k, _)| keys.just_pressed(*k)).map(|(_, w)| w).sum::<i32>()
+    let way: i32 = PAGE_KEYS
+        .iter()
+        .filter(|(k, _)| keys.just_pressed(*k))
+        .map(|(_, w)| w)
+        .sum::<i32>()
         + (pads.iter())
             .flat_map(|p| PAGE_BUTTONS.iter().filter(move |(b, _)| p.just_pressed(*b)))
             .map(|(_, w)| w)
@@ -322,7 +360,10 @@ fn keys(
         keys.clear_just_pressed(k);
     }
     for mut p in &mut pads {
-        for b in DISMISS_BUTTONS.into_iter().chain(PAGE_BUTTONS.map(|(b, _)| b)) {
+        for b in DISMISS_BUTTONS
+            .into_iter()
+            .chain(PAGE_BUTTONS.map(|(b, _)| b))
+        {
             p.digital_mut().clear_just_pressed(b);
         }
     }
@@ -340,13 +381,17 @@ fn show(
     race_on: Res<crate::race_on::RaceOn>,
     last: Res<crate::last_input::LastInput>,
     size: Res<TexelSize>,
+    config: Res<crate::config::Config>,
     boxes: Query<Entity, With<HelpBox>>,
-    mut shown: Local<Option<(Page, bool, TexelSize, usize)>>,
+    mut shown: Local<Option<(Page, bool, TexelSize, usize, Vec<(&'static str, String)>)>>,
 ) {
     // The panel is in pixels of the texel size it was built for, the buttons follow the last
-    // input, and the footer the count of pages that apply.
+    // input, the footer the count of pages that apply, and the text the config.
     let count = pages(Context::of(&lobby, &race_on)).len();
-    let wanted = help.up.filter(|_| !menu.open).map(|page| (page, last.pad(), *size, count));
+    let wanted = help.up.filter(|_| !menu.open).map(|page| {
+        let pad = last.pad();
+        (page, pad, *size, count, page.sections(pad, &config))
+    });
     if wanted == *shown {
         return;
     }
@@ -354,8 +399,8 @@ fn show(
     for entity in &boxes {
         commands.entity(entity).despawn();
     }
-    if let Some((page, pad, size, count)) = wanted {
-        spawn(&mut commands, &size, page, pad, count);
+    if let Some((page, pad, size, count, sections)) = &*shown {
+        spawn(&mut commands, size, *page, *pad, *count, sections);
     }
 }
 
@@ -370,29 +415,45 @@ fn touch() -> bool {
 /// button is top right. The line only opens from the keyboard (`command::open`), so it's Enter
 /// on a pad too.
 fn line() -> &'static str {
-    if touch() { "A tap on the console" } else { "{key:Enter}" }
+    if touch() {
+        "A tap on the console"
+    } else {
+        "{key:Enter}"
+    }
 }
 
 fn menu(pad: bool) -> String {
-    if touch() { "The Menu button, top right,".into() } else { MENU.button(pad) }
+    if touch() {
+        "The Menu button, top right,".into()
+    } else {
+        MENU.button(pad)
+    }
 }
 
 /// A browser lets go of the disc image once the game has started, and a patch is of the whole of
 /// it (`drop_map.rs`).
 fn drop_hint() -> &'static str {
     if cfg!(target_arch = "wasm32") {
-        "Drop a .ctrmap file on the page. It is kept, and listed in Track select after the \
+        "Drag and drop a .ctrmap file on the page. It is kept, and listed in {blue}Track select{/} after the \
          game's own tracks."
     } else {
-        "Drop a .ctrmap file, or a track's .xdelta patch, on the window. It is kept, and listed \
-         in Track select after the game's own tracks."
+        "Download custom tracks from e.g. {blue}ctrcustomtracks.com{/}, and drag and drop a .xdelta patch or \
+        a .ctrmap file onto the window. If successful, it is listed in {blue}Track select{/} after the game's \
+        builtin tracks, and playable even in multiplayer lobbies."
     }
 }
 
 /// A tap turns the page, and the last one takes the box down: a touch has no L1/R1.
 fn footer(pad: bool, count: usize) -> (Option<String>, String) {
     if touch() {
-        return (None, if count > 1 { "TAP FOR NEXT TIP".into() } else { "TAP TO DISMISS".into() });
+        return (
+            None,
+            if count > 1 {
+                "TAP FOR NEXT TIP".into()
+            } else {
+                "TAP TO DISMISS".into()
+            },
+        );
     }
     let pages = (count > 1).then(|| format!("{} {}", NEXT.text(pad), PREVIOUS.text(pad)));
     (pages, DISMISS.text(pad))
@@ -400,24 +461,57 @@ fn footer(pad: bool, count: usize) -> (Option<String>, String) {
 
 /// A word at a time, so a keycap or a pad glyph (`{key:Esc}`, `{start}`) can sit in the line:
 /// Bevy's text has no room for one, and only the game's ([`CtrText`]) draws them. A word with
-/// markup is all the game's font, a comma after it too.
-fn spawn_paragraph(commands: &mut Commands, parent: Entity, paragraph: &str, font: &TextFont) {
-    for word in crate::font::words(paragraph).filter(|w| !w.is_empty()) {
-        if word.contains('{') {
-            commands.spawn((CtrText::new(word, Font::Middle, TEXT), ChildOf(parent)));
-        } else {
-            commands.spawn((
-                Text::new(word),
-                font.clone(),
-                TextColor(crate::pause::FOOTER_TEXT),
-                TextLayout::no_wrap(),
+/// markup is all the game's font, a comma after it too, and all in the tint it starts in
+/// (`tint.rs`): a `CtrText` has one gradient.
+/// `font_px`: `font`'s size, in logical pixels.
+fn spawn_paragraph(
+    commands: &mut Commands,
+    parent: Entity,
+    paragraph: &str,
+    font: &TextFont,
+    font_px: f32,
+) {
+    let mut tinter = crate::tint::Tinter::default();
+    // A row per line, which wraps; an empty one is a blank line of the text's height.
+    for line in paragraph.split('\n') {
+        let row = commands
+            .spawn((
+                Node {
+                    flex_wrap: FlexWrap::Wrap,
+                    align_items: AlignItems::Center,
+                    // (A space of Inconsolata, whose every character is half an em.)
+                    column_gap: Val::Px(font_px / 2.0),
+                    min_height: Val::Px(font_px * LINE_HEIGHT),
+                    ..default()
+                },
                 ChildOf(parent),
-            ));
+            ))
+            .id();
+        for word in crate::font::words(line) {
+            let runs = tinter.runs(word);
+            let Some(first) = runs.first() else {
+                continue;
+            };
+            if runs.iter().any(|r| r.text.contains('{')) {
+                let text: String = runs.iter().map(|r| r.text).collect();
+                let gradient = first.tint.map_or(TEXT, crate::tint::Tint::gradient);
+                commands.spawn((CtrText::new(text, Font::Middle, gradient), ChildOf(row)));
+            } else {
+                let word = commands.spawn((TextLayout::no_wrap(), ChildOf(row))).id();
+                crate::tint::insert_text(commands, word, &runs, font, crate::pause::FOOTER_TEXT);
+            }
         }
     }
 }
 
-fn spawn(commands: &mut Commands, size: &TexelSize, page: Page, pad: bool, count: usize) {
+fn spawn(
+    commands: &mut Commands,
+    size: &TexelSize,
+    page: Page,
+    pad: bool,
+    count: usize,
+    sections: &[(&'static str, String)],
+) {
     let version = (page == Page::Welcome).then(|| {
         CtrText::new(
             crate::version::VERSION.to_uppercase(),
@@ -447,7 +541,10 @@ fn spawn(commands: &mut Commands, size: &TexelSize, page: Page, pad: bool, count
                 release.propagate(false);
                 let context = Context::of(&lobby, &race_on);
                 let pages = pages(context);
-                if help.up.is_some_and(|up| pages.last() != Some(&up) && pages.contains(&up)) {
+                if help
+                    .up
+                    .is_some_and(|up| pages.last() != Some(&up) && pages.contains(&up))
+                {
                     help.turn(1, context);
                 } else {
                     help.up = None;
@@ -457,30 +554,27 @@ fn spawn(commands: &mut Commands, size: &TexelSize, page: Page, pad: bool, count
     // (Bevy's text: the game's font has capitals only, which read badly at length.)
     let font_px = size.0.y * crate::pause::FOOTER_TEXELS;
     let font = crate::font::bold(TextFont::from_font_size(font_px));
-    for (n, (subtitle, paragraph)) in page.sections(pad).into_iter().enumerate() {
+    for (n, (subtitle, paragraph)) in sections.iter().enumerate() {
         let gap = if n == 0 { 0 } else { SECTION_GAP };
         commands.spawn((
-            CtrText::new(subtitle, Font::Middle, TEXT),
+            CtrText::new(*subtitle, Font::Middle, TEXT),
             Node {
                 margin: UiRect::top(size.y(gap)),
                 ..default()
             },
             ChildOf(rows),
         ));
-        let words = commands
+        let lines = commands
             .spawn((
                 Node {
                     margin: UiRect::top(size.y(SUBTITLE_GAP)),
-                    flex_wrap: FlexWrap::Wrap,
-                    align_items: AlignItems::Center,
-                    // (A space of Inconsolata, whose every character is half an em.)
-                    column_gap: Val::Px(font_px / 2.0),
+                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
                 ChildOf(rows),
             ))
             .id();
-        spawn_paragraph(commands, words, &paragraph, &font);
+        spawn_paragraph(commands, lines, paragraph, &font, font_px);
     }
     let (pages, dismiss) = footer(pad, count);
     let footer = commands
@@ -496,7 +590,11 @@ fn spawn(commands: &mut Commands, size: &TexelSize, page: Page, pad: bool, count
         .id();
     // (An empty one when there are no pages to turn keeps the dismiss hint at the right.)
     commands.spawn((
-        CtrText::new(pages.unwrap_or_default(), Font::Middle, crate::toast::gradient(DIM)),
+        CtrText::new(
+            pages.unwrap_or_default(),
+            Font::Middle,
+            crate::toast::gradient(DIM),
+        ),
         ChildOf(footer),
     ));
     commands.spawn((

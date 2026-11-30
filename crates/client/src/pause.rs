@@ -15,7 +15,8 @@
 //! Left and Right (A and D, the D-pad, the left stick) held move the knob of the volume picked, as fast as
 //! retail's 4 of 255 a frame, and the mouse puts it where it presses or drags. While a volume is
 //! picked its sound plays to hear it by (`OptionsMenu_TestSound`); online, where the race's song
-//! goes on, the music's is that song. The volumes are kept once the view is left.
+//! goes on, the music's is that song. The volumes are kept once the view is left. Its "Video"
+//! has the display settings (`video_menu.rs`).
 //!
 //! Its "Controls" lists the keyboard's driving keys (`controls.rs`). Taking one waits for a key,
 //! which becomes that control's; Escape (Triangle, Start) leaves it as it was. A key the client
@@ -74,6 +75,7 @@ use crate::text_field::{TextField, Typed};
 use crate::toast::Toast;
 use crate::track_picture::TrackPictures;
 use crate::version::VERSION;
+use crate::video_menu::{self, VideoItem};
 
 /// Whether the menu is open, and what it was asked to do.
 #[derive(Resource, Default)]
@@ -218,6 +220,8 @@ pub(crate) enum View {
     Options,
     /// The keyboard's driving keys.
     Controls,
+    /// The display settings (`video_menu.rs`).
+    Video,
     /// The version and the licenses.
     About,
     CupWizard,
@@ -233,7 +237,7 @@ impl View {
     /// The view Back goes to.
     fn parent(self) -> View {
         match self {
-            View::Controls => View::Options,
+            View::Controls | View::Video => View::Options,
             View::Weapons => View::CupWizard,
             View::BotPool => View::Bots,
             View::Browser | View::NameLobby => View::Multiplayer,
@@ -295,6 +299,9 @@ pub(crate) enum Item {
     Volume(Slider),
     /// Shows the driving keys.
     Controls,
+    /// Shows the display settings.
+    VideoMenu,
+    Video(VideoItem),
     /// A driving key, which taking waits for a key to bind.
     Control(Control),
     /// The driving keys back to the defaults.
@@ -441,11 +448,12 @@ fn items(
                     "Race whoever else is looking for a race: 3 laps on a random track. You \
                      can drive around while it searches.",
                 ),
-                entry(Item::PublicLobbies, "Public lobbies")
-                    .help(
-                        "Lobbies that others have listed for anyone to join. Others see you by \
-                         your nick: use '/config set nick <name>' to set it.",
-                    ),
+                entry(Item::PublicLobbies, "Public lobbies").help(if config.nickname.is_empty() {
+                    "Lobbies that others have listed for anyone to join. Others see you by \
+                     your nick: use '/config set nick <name>' to set it."
+                } else {
+                    "Lobbies that others have listed for anyone to join."
+                }),
                 Entry::new(
                     Item::NewLobby,
                     NEW_LOBBY,
@@ -497,6 +505,7 @@ fn items(
         }
         View::Options => return ("Options".into(), options_items()),
         View::Controls => return ("Controls".into(), controls_items(config, menu.capturing)),
+        View::Video => return ("Video".into(), video_menu::items(config)),
         View::About => return ("About".into(), vec![entry(Item::Back, "Back")]),
         View::CupWizard => {
             let items = cup_wizard::items(&menu.cup, lobby, race_on, config);
@@ -594,13 +603,14 @@ fn track_items() -> Vec<Entry> {
     items
 }
 
-/// The volumes, as retail has them (`Options_StringIDs_Audio`).
+/// The volumes, as retail has them (`Options_StringIDs_Audio`), and the pages past them.
 fn options_items() -> Vec<Entry> {
     let volume = |slider, label| Entry::new(Item::Volume(slider), label, Kind::Slider(slider));
     vec![
         volume(Slider::Fx, "FX"),
         volume(Slider::Music, "Music"),
         volume(Slider::Voice, "Voice"),
+        entry(Item::VideoMenu, "Video").starts_section(),
         entry(Item::Controls, "Controls"),
         entry(Item::Back, "Back"),
     ]
@@ -692,8 +702,13 @@ const ABOUT_TEXELS: f32 = 5.0;
 /// Between the panel and its footer, in texels.
 const FOOTER_GAP: usize = 3;
 pub(crate) const FOOTER_TEXELS: f32 = 6.0;
-/// In texels: a narrow page's help would wrap every few words.
+/// The least width of a page with a footer, out to the panel's border, in texels: a narrow
+/// page's help would wrap every few words. The panel widens to it, not the footer past the
+/// panel.
 const FOOTER_MIN_WIDTH: usize = 280;
+/// [`spawn_panel`]'s, across, in texels.
+const PANEL_PADDING_X: usize = 12;
+const PANEL_BORDER: usize = 1;
 /// [`PANEL`] nearly opaque: the race behind washed the text out.
 const FOOTER_BACKGROUND: Color = Color::srgba(0.04, 0.04, 0.06, 0.92);
 /// White against the items' orange: the help box's paragraphs (`help.rs`) are too.
@@ -732,6 +747,10 @@ enum Footer {
     Help,
     Prompt,
 }
+
+/// The help text's source, with its tint markup: what its `Text` and spans were built from.
+#[derive(Component)]
+struct Markup(String);
 
 /// A cell of an item, and the item's place in the menu.
 #[derive(Component)]
@@ -1250,6 +1269,10 @@ pub(crate) fn input(
                 menu.view = View::Controls;
                 menu.selected = 0;
             }
+            Some(Item::VideoMenu) => {
+                menu.view = View::Video;
+                menu.selected = 0;
+            }
             Some(Item::Control(control)) => menu.capturing = Some(control),
             Some(Item::ResetControls) => {
                 config.controls = controls::Controls::default();
@@ -1311,7 +1334,13 @@ pub(crate) fn input(
                 menu.open = false;
                 actions.write(Action::Track(id));
             }
-            Some(Item::Info | Item::Volume(_) | Item::LobbyName | Item::SplitScreen)
+            Some(
+                Item::Info
+                | Item::Volume(_)
+                | Item::LobbyName
+                | Item::SplitScreen
+                | Item::Video(_),
+            )
             | None => {}
             Some(Item::Quit) => {
                 menu.view = View::ConfirmQuit;
@@ -1385,6 +1414,7 @@ fn step(
         }
         Item::Cup(item) => cup_wizard::step(item, way, &mut menu.cup, config, &mut menu.unsaved),
         Item::Bots(item) => write(actions, bots_menu::step(item, way, lobby.bots)),
+        Item::Video(item) => write(actions, video_menu::step(item, way, config)),
         Item::NewLobby => {
             menu.private_lobby ^= true;
             true
@@ -1623,7 +1653,13 @@ fn show(
     (mut knobs, mut footer): (
         Query<(&Knob, &mut Node), Without<Footer>>,
         Query<
-            (&Footer, &mut Node, Option<&mut Text>, Option<&mut CtrText>),
+            (
+                Entity,
+                &Footer,
+                &mut Node,
+                Option<(&mut Markup, &TextFont)>,
+                Option<&mut CtrText>,
+            ),
             (Without<accordion::AccordionLine<PauseMenu>>, Without<icon_grid::GridCaption<PauseMenu>>),
         >,
     ),
@@ -1725,7 +1761,7 @@ fn show(
         let picked = shown.items.get(menu.selected);
         let help = picked.and_then(|item| item.help.as_deref());
         let prompt = picked.and_then(|item| item.prompt).map(|p| p.text(last.pad()));
-        for (part, mut node, text, ctr) in &mut footer {
+        for (entity, part, mut node, markup, ctr) in &mut footer {
             let shows = match part {
                 Footer::Box => help.is_some() || prompt.is_some(),
                 Footer::Help => help.is_some(),
@@ -1735,10 +1771,13 @@ fn show(
             if node.display != display {
                 node.display = display;
             }
-            if let Some(mut text) = text
-                && text.0 != help.unwrap_or_default()
+            if let Some((mut markup, font)) = markup
+                && markup.0 != help.unwrap_or_default()
             {
-                text.0 = help.unwrap_or_default().into();
+                markup.0 = help.unwrap_or_default().into();
+                let runs = crate::tint::Tinter::default().runs(&markup.0);
+                commands.entity(entity).despawn_related::<Children>();
+                crate::tint::insert_text(&mut commands, entity, &runs, font, FOOTER_TEXT);
             }
             if let Some(mut ctr) = ctr
                 && let Some(prompt) = &prompt
@@ -1807,13 +1846,6 @@ impl PageLayout {
                 list: LIST_TEXELS,
                 row: ROW_TEXELS,
             },
-            // Room for the footer's rule texts, which would otherwise wrap to a narrow column.
-            View::PlaySolo => PageLayout {
-                min_width: 200,
-                indent: 8,
-                list: LIST_TEXELS,
-                row: ROW_TEXELS,
-            },
             View::Tracks => PageLayout {
                 min_width: 0,
                 indent: 8,
@@ -1863,8 +1895,8 @@ pub(crate) fn spawn_panel(
             Node {
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
-                padding: UiRect::axes(size.x(12), size.y(6)),
-                border: UiRect::axes(size.x(1), size.y(1)),
+                padding: UiRect::axes(size.x(PANEL_PADDING_X), size.y(6)),
+                border: UiRect::axes(size.x(PANEL_BORDER), size.y(PANEL_BORDER)),
                 ..default()
             },
             Panel,
@@ -1923,9 +1955,10 @@ fn spawn(
     }
     // Absolute, so the panel is no wider for it (the text wraps to the panel's width instead)
     // and does not change height as the pick moves between rows with and without help. The
-    // holder is out to the panel's border, and centres the box, which is as wide as it but no
-    // narrower than [`FOOTER_MIN_WIDTH`] (an overflowing item overflows both sides).
-    if items.iter().any(|item| item.help.is_some() || item.prompt.is_some()) {
+    // holder is out to the panel's border, and the box as wide as it: the list's `min_width`
+    // keeps that at least [`FOOTER_MIN_WIDTH`].
+    let footed = items.iter().any(|item| item.help.is_some() || item.prompt.is_some());
+    if footed {
         let help = items.get(selected).and_then(|item| item.help.as_deref());
         let prompt = items.get(selected).and_then(|item| item.prompt).map(|p| p.text(last.pad()));
         let display = |shows: bool| if shows { Display::Flex } else { Display::None };
@@ -1950,7 +1983,6 @@ fn spawn(
                 Node {
                     display: display(help.is_some() || prompt.is_some()),
                     width: Val::Percent(100.0),
-                    min_width: size.x(FOOTER_MIN_WIDTH),
                     flex_shrink: 0.0,
                     margin: UiRect::top(size.y(FOOTER_GAP)),
                     padding: UiRect::axes(size.x(6), size.y(3)),
@@ -1964,18 +1996,22 @@ fn spawn(
                 Pickable::IGNORE,
             ))
             .id();
-        commands.spawn((
-            ChildOf(footer),
-            Footer::Help,
-            Text::new(help.unwrap_or_default()),
-            crate::font::bold(TextFont::from_font_size(size.0.y * FOOTER_TEXELS)),
-            TextColor(FOOTER_TEXT),
-            Node {
-                display: display(help.is_some()),
-                ..default()
-            },
-            Pickable::IGNORE,
-        ));
+        let help = help.unwrap_or_default();
+        let help_text = commands
+            .spawn((
+                ChildOf(footer),
+                Footer::Help,
+                Markup(help.into()),
+                Node {
+                    display: display(!help.is_empty()),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ))
+            .id();
+        let runs = crate::tint::Tinter::default().runs(help);
+        let font = crate::font::bold(TextFont::from_font_size(size.0.y * FOOTER_TEXELS));
+        crate::tint::insert_text(commands, help_text, &runs, &font, FOOTER_TEXT);
         commands.spawn((
             ChildOf(footer),
             Footer::Prompt,
@@ -1987,6 +2023,12 @@ fn spawn(
             Pickable::IGNORE,
         ));
     }
+    let min_width = if footed {
+        let inside = FOOTER_MIN_WIDTH - 2 * (PANEL_PADDING_X + PANEL_BORDER);
+        layout.min_width.max(inside)
+    } else {
+        layout.min_width
+    };
     // Second column left-aligned (user's choice; centre and right were tried). Centred, typed
     // text shifted left with every char.
     let list = commands
@@ -1998,7 +2040,7 @@ fn spawn(
                 grid_template_columns: RepeatedGridTrack::auto(2),
                 align_self: AlignSelf::Stretch,
                 max_height: size.y(layout.list),
-                min_width: size.x(layout.min_width),
+                min_width: size.x(min_width),
                 overflow: Overflow::scroll_y(),
                 ..default()
             },
