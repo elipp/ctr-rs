@@ -106,7 +106,12 @@ fn secret_key(path: &Path) -> io::Result<SecretKey> {
 }
 
 async fn bind(key: SecretKey, port: u16) -> Result<Endpoint, Error> {
-    let alpns: Vec<Vec<u8>> = [realm_proto::ALPN, score::ALPN, score::matching::MATCH_ALPN]
+    let alpns: Vec<Vec<u8>> = [
+        realm_proto::ALPN,
+        score::ALPN,
+        score::matching::MATCH_ALPN,
+        score::matching::MATCH_ALPN_2,
+    ]
         .into_iter()
         .chain(realm_proto::LEGACY_ALPNS.iter().copied())
         .map(<[u8]>::to_vec)
@@ -222,7 +227,10 @@ async fn run() -> Result<(), Error> {
                 match connection.alpn() {
                     alpn if alpn == score::ALPN => scores::serve(app, connection).await,
                     alpn if alpn == score::matching::MATCH_ALPN => {
-                        matching::serve(app, connection).await
+                        matching::serve(app, connection, true).await
+                    }
+                    alpn if alpn == score::matching::MATCH_ALPN_2 => {
+                        matching::serve(app, connection, false).await
                     }
                     alpn if realm_proto::LEGACY_ALPNS.contains(&alpn) => {
                         realm::tell_to_update(&connection, me).await

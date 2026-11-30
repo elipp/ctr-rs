@@ -134,8 +134,18 @@ fn specs(found: &net::Found) -> Vec<String> {
     let rules = &found.rules;
     let mut specs = vec![
         crate::maps::name(found.track).to_uppercase(),
-        format!("{} LAPS, {} PLAYERS", rules.laps, found.nicks.len()),
+        match found.nicks.len() {
+            1 => format!(
+                "{} LAPS, YOU AND {} BOTS",
+                rules.laps,
+                usize::from(found.fill).saturating_sub(1)
+            ),
+            n => format!("{} LAPS, {n} PLAYERS", rules.laps),
+        },
     ];
+    if found.nicks.len() == 1 {
+        specs.push("OTHERS CAN JOIN".into());
+    }
     match rules.masked_weapons.count_ones() {
         0 => {}
         1 => specs.push("1 WEAPON LEFT OUT".into()),

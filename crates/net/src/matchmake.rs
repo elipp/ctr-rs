@@ -23,7 +23,7 @@ use crate::{CHARACTERS, Command, Error, Event, Io, MAX_PLAYERS, RetailBots, Rule
 const REPORT_WAIT: Duration = Duration::from_secs(3);
 
 /// How long after the match goes its coordinator waits for everyone to come in, before the
-/// ready check counts whoever did (two at least; alone, the match is off).
+/// ready check counts whoever did (alone too).
 const JOIN_DEADLINE: Duration = Duration::from_secs(30);
 
 /// How long after a match's lobby is up, or after its race, its next race starts: everyone
@@ -46,6 +46,8 @@ pub struct Found {
     pub rules: Rules,
     /// The lobby it is of, to rejoin it by ([`quick_play`]'s `rejoin`).
     pub lobby: u64,
+    /// The karts its races are filled up to with bots (0 for none).
+    pub fill: u8,
 }
 
 impl Found {
@@ -55,6 +57,7 @@ impl Found {
             track: found.track,
             rules: rules_of(found),
             lobby: found.lobby,
+            fill: found.bots,
         }
     }
 }

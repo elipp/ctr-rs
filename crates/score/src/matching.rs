@@ -9,7 +9,11 @@
 
 use bitcode::{Decode, Encode};
 
-pub const MATCH_ALPN: &[u8] = b"ctr-rust/match/2";
+pub const MATCH_ALPN: &[u8] = b"ctr-rust/match/3";
+
+/// The protocol before [`MATCH_ALPN`], with the same frames. Its clients end a match they are left
+/// alone in, so the server never matches them alone. Retire it when no client of it is left.
+pub const MATCH_ALPN_2: &[u8] = b"ctr-rust/match/2";
 
 /// The most bytes of a frame either way: a [`Match`] of 8 is well under 2 KB.
 pub const MAX_FRAME: usize = 16 << 10;

@@ -47,7 +47,8 @@ fn clean_url(url: &str) -> Option<String> {
     (url.len() <= MAX_URL && url.chars().all(|c| c.is_ascii_graphic())).then(|| url.to_string())
 }
 
-pub async fn serve(app: Arc<App>, connection: Connection) {
+/// `alone`: the client races a match it is alone in (`MATCH_ALPN`, not `MATCH_ALPN_2`).
+pub async fn serve(app: Arc<App>, connection: Connection, alone: bool) {
     let peer = connection.remote_id();
     let Ok(Ok((mut send, mut recv))) = tokio::time::timeout(READ_TIMEOUT, connection.accept_bi()).await else {
         return;
@@ -105,6 +106,7 @@ pub async fn serve(app: Arc<App>, connection: Connection) {
         net,
         nick: score::clean_nick(&entry.nick),
         rejoin: entry.rejoin,
+        alone,
         joined: 0,
         to,
     };
