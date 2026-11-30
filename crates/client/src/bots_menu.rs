@@ -172,7 +172,7 @@ mod tests {
     #[test]
     fn the_count_clamps_and_the_difficulty_wraps() {
         let bots = BotSettings::default();
-        assert!(step(BotsItem::Count, -1, bots).is_none());
+        assert!(step(BotsItem::Count, 1, bots).is_none());
         let hard = BotSettings {
             difficulty: HARD as u16,
             ..bots
