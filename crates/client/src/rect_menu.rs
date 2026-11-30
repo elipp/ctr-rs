@@ -75,6 +75,38 @@ pub fn spawn(
     (root, rows)
 }
 
+/// [`spawn`] in the middle of the screen, in a layer over all of it. Not `left: 50%` and a
+/// translation back by half: an absolute node gets only the room right of its inset to lay out
+/// in, and what doesn't wrap (the game's font) then sticks out of it on the right, off centre.
+/// `place` sets the box's own sizes. Returns the layer, the box, and the node its rows go in.
+pub fn spawn_centered(
+    commands: &mut Commands,
+    size: &TexelSize,
+    title: &str,
+    subtitle: Option<CtrText>,
+    place: impl FnOnce(&mut Node),
+) -> (Entity, Entity, Entity) {
+    let layer = commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .id();
+    let (root, rows) = spawn(commands, size, title, subtitle, |node| {
+        node.position_type = PositionType::Relative;
+        place(node);
+    });
+    commands.entity(root).insert(ChildOf(layer));
+    (layer, root, rows)
+}
+
 /// The owner of a menu's items ([`spawn_items`]), which the pointer goes back to. The
 /// `Component` bound is `HasIconGrid`'s: `ResMut<R>` in observers needs it.
 pub trait HasMenuItems: Resource + Component<Mutability = Mutable> {

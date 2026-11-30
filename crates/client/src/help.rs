@@ -30,6 +30,14 @@ const FOOTER_GAP: usize = 12;
 const COLUMN_GAP: usize = 8;
 /// Bevy's default line height, in the font's sizes: an empty line of a paragraph is as tall.
 const LINE_HEIGHT: f32 = 1.2;
+/// The close X's height, and how far in from the box's top right corner it is, in texels.
+const CLOSE_TEXELS: usize = 14;
+const CLOSE_INSET: usize = 4;
+/// The page arrows' height, and between one and its button, in texels.
+const ARROW_TEXELS: usize = 10;
+const ARROW_GAP: usize = 3;
+/// The game font's red (`Gradient::RED`) at its bottom: the icon is one colour.
+const CLOSE_COLOR: Color = Color::srgb_u8(0xc8, 0x18, 0x10);
 
 /// What the pages care about of where the player is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -171,8 +179,8 @@ impl Page {
                 ];
                 if config.nickname.is_empty() {
                     sections.push((
-                        "YOUR NAME",
-                        "Others see you by your nick. Set it with {gold}/config set nick <name>{/}.".into(),
+                        "NICKNAME",
+                        "Set a nickname with {gold}/config set nick <name>{/}.".into(),
                     ));
                 }
                 sections
@@ -436,20 +444,58 @@ fn drop_hint() -> &'static str {
     }
 }
 
-/// A tap turns the page, and the last one takes the box down: a touch has no D-pad.
-fn footer(pad: bool, count: usize) -> (Option<String>, String) {
+/// The dismiss hint: none on a touch, which has the X (`spawn`).
+fn dismiss_hint(pad: bool) -> String {
     if touch() {
-        return (
-            None,
-            if count > 1 {
-                "TAP FOR NEXT TIP".into()
-            } else {
-                "TAP TO DISMISS".into()
-            },
-        );
+        String::new()
+    } else {
+        DISMISS.text(pad)
     }
-    let pages = (count > 1).then(|| format!("{} {}", NEXT.text(pad), PREVIOUS.text(pad)));
-    (pages, DISMISS.text(pad))
+}
+
+/// An arrow that turns the page `way`, with the button that does (none on a touch: a tap on the
+/// arrow, or on the box, does).
+fn spawn_arrow(commands: &mut Commands, parent: Entity, size: &TexelSize, pad: bool, way: i32) {
+    let (icon, prompt) = if way < 0 {
+        (crate::icons::ARROW_FAT_LEFT, PREVIOUS)
+    } else {
+        (crate::icons::ARROW_FAT_RIGHT, NEXT)
+    };
+    let arrow = commands
+        .spawn((
+            Node {
+                align_items: AlignItems::Center,
+                column_gap: size.x(ARROW_GAP),
+                // The button on the inside, next to the dismiss hint.
+                flex_direction: if way < 0 { FlexDirection::Row } else { FlexDirection::RowReverse },
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .observe(
+            move |mut release: On<PointerRelease>,
+                  lobby: Res<crate::lobby::Lobby>,
+                  race_on: Res<crate::race_on::RaceOn>,
+                  sounds: Option<Res<crate::sound::Sounds>>,
+                  mut help: ResMut<Help>| {
+                release.propagate(false);
+                help.turn(way, Context::of(&lobby, &race_on));
+                if let Some(sounds) = sounds {
+                    sounds.menu(crate::sound::MENU_MOVE_SFX);
+                }
+            },
+        )
+        .id();
+    commands.spawn((
+        crate::icons::icon(crate::icons::Weight::Fill, icon, size.0.y * ARROW_TEXELS as f32, DIM),
+        ChildOf(arrow),
+    ));
+    if !touch() {
+        commands.spawn((
+            CtrText::new(prompt.button(pad), Font::Middle, crate::toast::gradient(DIM)),
+            ChildOf(arrow),
+        ));
+    }
 }
 
 /// A word at a time, so a keycap or a pad glyph (`{key:Esc}`, `{start}`) can sit in the line:
@@ -512,16 +558,14 @@ fn spawn(
             crate::toast::gradient(DIM),
         )
     });
-    let (root, rows) = crate::rect_menu::spawn(commands, size, page.title(), version, |node| {
-        node.left = Val::Percent(50.0);
-        node.top = Val::Percent(50.0);
-        node.max_width = Val::Vw(WIDTH_VW);
-    });
+    let (root, panel, rows) =
+        crate::rect_menu::spawn_centered(commands, size, page.title(), version, |node| {
+            node.max_width = Val::Vw(WIDTH_VW);
+        });
     commands
         .entity(root)
         .insert((
             HelpBox,
-            UiTransform::from_translation(Val2::percent(-50.0, -50.0)),
             // Over the HUD, under the console (as the scoreboard).
             GlobalZIndex(i32::MAX - 4),
         ))
@@ -569,11 +613,11 @@ fn spawn(
             .id();
         spawn_paragraph(commands, lines, paragraph, &font, font_px);
     }
-    let (pages, dismiss) = footer(pad, count);
     let footer = commands
         .spawn((
             Node {
                 justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
                 column_gap: size.x(COLUMN_GAP),
                 margin: UiRect::top(size.y(FOOTER_GAP)),
                 ..default()
@@ -581,17 +625,43 @@ fn spawn(
             ChildOf(rows),
         ))
         .id();
-    // (An empty one when there are no pages to turn keeps the dismiss hint at the right.)
+    // (Empty ends when there are no pages to turn keep the dismiss hint in the middle.)
+    let end = |commands: &mut Commands| commands.spawn((Node::default(), ChildOf(footer))).id();
+    if count > 1 {
+        spawn_arrow(commands, footer, size, pad, -1);
+    } else {
+        end(commands);
+    }
     commands.spawn((
-        CtrText::new(
-            pages.unwrap_or_default(),
-            Font::Middle,
-            crate::toast::gradient(DIM),
-        ),
+        CtrText::new(dismiss_hint(pad), Font::Middle, crate::toast::gradient(DIM)),
         ChildOf(footer),
     ));
-    commands.spawn((
-        CtrText::new(dismiss, Font::Middle, crate::toast::gradient(DIM)),
-        ChildOf(footer),
-    ));
+    if count > 1 {
+        spawn_arrow(commands, footer, size, pad, 1);
+    } else {
+        end(commands);
+    }
+    // In the panel's padding, as tall as the title's font.
+    commands
+        .spawn((
+            crate::icons::icon(crate::icons::Weight::Regular, crate::icons::X, size.0.y * CLOSE_TEXELS as f32, CLOSE_COLOR),
+            Node {
+                position_type: PositionType::Absolute,
+                top: size.y(CLOSE_INSET),
+                right: size.x(CLOSE_INSET),
+                ..default()
+            },
+            ChildOf(panel),
+        ))
+        .observe(
+            |mut release: On<PointerRelease>,
+             sounds: Option<Res<crate::sound::Sounds>>,
+             mut help: ResMut<Help>| {
+                release.propagate(false);
+                help.up = None;
+                if let Some(sounds) = sounds {
+                    sounds.menu(crate::sound::MENU_BACK_SFX);
+                }
+            },
+        );
 }

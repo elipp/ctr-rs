@@ -136,17 +136,13 @@ impl Chosen {
     }
 }
 
-/// `/character` alone, or the page's Character button: our first player's racer menu opens, as
+/// `/character` alone: our first player's racer menu opens, as
 /// its key would open it.
 #[derive(Resource, Default)]
 pub(crate) struct RacerMenuAsked(bool);
 
 pub(super) fn ask(mut actions: MessageReader<Action>, mut asked: ResMut<RacerMenuAsked>) {
     asked.0 |= actions.read().any(|a| matches!(a, Action::RacerMenu));
-    #[cfg(target_arch = "wasm32")]
-    {
-        asked.0 |= crate::web::take_racer_menu();
-    }
 }
 
 /// Opens and closes the menus, moves the picks, and takes them.

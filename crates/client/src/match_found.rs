@@ -164,15 +164,11 @@ fn spawn(commands: &mut Commands, shown: &Shown) {
         Font::Middle,
         crate::toast::gradient(DIM),
     );
-    let (root, rows) = crate::rect_menu::spawn(commands, size, TITLE, Some(left), |node| {
-        node.left = Val::Percent(50.0);
-        node.top = Val::Percent(50.0);
-    });
+    let (root, _, rows) = crate::rect_menu::spawn_centered(commands, size, TITLE, Some(left), |_| {});
     commands
         .entity(root)
         .insert((
             MatchBox,
-            UiTransform::from_translation(Val2::percent(-50.0, -50.0)),
             // Over the HUD, under the console (as the help box).
             GlobalZIndex(i32::MAX - 4),
         ))
