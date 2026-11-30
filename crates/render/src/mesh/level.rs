@@ -150,7 +150,7 @@ pub fn level_mesh(
         };
         // Draw order: the block's own in `draw_order_low`, refined per face in `draw_order_high`
         // (each face byte is 0 or the block's). All-zero face bytes mean "not refined", not "0":
-        // the arenas ship that way, and their coplanar trim (Tiny Arena 1042 under 1046) only
+        // Tiny Arena, N. Gin Labs and Cortex Castle mostly ship that way, and their coplanar trim (Tiny Arena 1042 under 1046) only
         // layers through the block byte.
         let [low_order, ..] = quad.draw_order_low.to_le_bytes().map(|b| b as i8);
         let face_order = match quad.draw_order_high.to_le_bytes().map(|b| b as i8) {
