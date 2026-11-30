@@ -195,8 +195,11 @@ fn texel_size(
     ));
 }
 
-/// A pad glyph's (`{cross}`) height, in its text's letters' heights. A keycap's (`{key:H}`) too.
+/// A pad glyph's (`{cross}`) height, in its text's letters' heights.
 const PAD_GLYPH_SCALE: f32 = 1.3;
+/// A keycap's (`{key:H}`) height, in a pad glyph's: a keycap is mostly face, a pad glyph has
+/// room around its button.
+const KEYCAP_SCALE: f32 = 0.85;
 
 /// A keycap's letters' size (Inconsolata Bold's em), in its heights.
 const KEY_LETTER_SCALE: f32 = 0.55;
@@ -230,9 +233,26 @@ fn glyph_px(atlas: &FontAtlas, size: TexelSize) -> f32 {
     (letter_bottom - letter_top) as f32 * PAD_GLYPH_SCALE * size.0.y
 }
 
-fn keycap_px(glyph_px: f32, label: &str) -> f32 {
-    let name = label.chars().count() as f32 * INCONSOLATA_ADVANCE * KEY_LETTER_SCALE;
-    glyph_px * (1.0 + (name - KEYCAP_ROOM).max(0.0))
+impl Inline<'_> {
+    /// How tall it is drawn, of a pad glyph `glyph_px` tall.
+    fn height(&self, glyph_px: f32) -> f32 {
+        match self {
+            Inline::Pad(_) => glyph_px,
+            Inline::Key(_) => glyph_px * KEYCAP_SCALE,
+        }
+    }
+
+    /// How wide.
+    fn width(&self, glyph_px: f32) -> f32 {
+        let height = self.height(glyph_px);
+        match self {
+            Inline::Pad(_) => height,
+            Inline::Key(label) => {
+                let name = label.chars().count() as f32 * INCONSOLATA_ADVANCE * KEY_LETTER_SCALE;
+                height * (1.0 + (name - KEYCAP_ROOM).max(0.0))
+            }
+        }
+    }
 }
 
 /// Where `text`'s glyphs and boxes go at `size`, and the markup of each box (by its id).
@@ -241,10 +261,7 @@ fn line_of<'t>(atlas: &FontAtlas, text: &'t str, size: TexelSize) -> (Line, Vec<
     let mut inlines = Vec::new();
     let line = atlas.layout_with(text, |name| {
         let inline = Inline::parse(name)?;
-        let px = match inline {
-            Inline::Pad(_) => glyph_px,
-            Inline::Key(label) => keycap_px(glyph_px, label),
-        };
+        let px = inline.width(glyph_px);
         inlines.push(inline);
         Some((inlines.len() - 1, (px / size.0.x).ceil() as usize))
     });
@@ -373,22 +390,17 @@ fn lay_out(
         for placed in &line.boxes {
             let x = (placed.x + thick * placed.after_glyphs) as f32 * size.0.x;
             let inline = &inlines[placed.id];
-            let (image, width) = match inline {
-                Inline::Pad(glyph) => (
-                    ImageNode {
-                        rect: Some(glyph.rect()),
-                        ..ImageNode::new(pad_glyph::ATLAS)
-                    },
-                    glyph_px,
-                ),
-                Inline::Key(label) => (
-                    ImageNode {
-                        rect: Some(pad_glyph::keycap_rect()),
-                        image_mode: NodeImageMode::Sliced(pad_glyph::keycap_slicer()),
-                        ..ImageNode::new(pad_glyph::ATLAS)
-                    },
-                    keycap_px(glyph_px, label),
-                ),
+            let (width, height) = (inline.width(glyph_px), inline.height(glyph_px));
+            let image = match inline {
+                Inline::Pad(glyph) => ImageNode {
+                    rect: Some(glyph.rect()),
+                    ..ImageNode::new(pad_glyph::ATLAS)
+                },
+                Inline::Key(_) => ImageNode {
+                    rect: Some(pad_glyph::keycap_rect()),
+                    image_mode: NodeImageMode::Sliced(pad_glyph::keycap_slicer()),
+                    ..ImageNode::new(pad_glyph::ATLAS)
+                },
             };
             let mut boxed = commands.spawn((
                 ChildOf(entity),
@@ -397,9 +409,9 @@ fn lay_out(
                 Node {
                     position_type: PositionType::Absolute,
                     left: Val::Px(x + (placed.width as f32 * size.0.x - width) / 2.0),
-                    top: Val::Px(glyph_middle - glyph_px / 2.0),
+                    top: Val::Px(glyph_middle - height / 2.0),
                     width: Val::Px(width),
-                    height: Val::Px(glyph_px),
+                    height: Val::Px(height),
                     ..default()
                 },
             ));
@@ -410,15 +422,15 @@ fn lay_out(
                         position_type: PositionType::Absolute,
                         left: Val::ZERO,
                         right: Val::ZERO,
-                        top: Val::Px(face.min.y * glyph_px),
-                        height: Val::Px(face.height() * glyph_px),
+                        top: Val::Px(face.min.y * height),
+                        height: Val::Px(face.height() * height),
                         justify_content: JustifyContent::Center,
                         align_items: AlignItems::Center,
                         ..default()
                     },
                     children![(
                         Text::new(*label),
-                        bold(TextFont::from_font_size(KEY_LETTER_SCALE * glyph_px)),
+                        bold(TextFont::from_font_size(KEY_LETTER_SCALE * height)),
                         TextColor(Color::BLACK),
                         TextLayout::no_wrap(),
                     )],

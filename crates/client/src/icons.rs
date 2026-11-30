@@ -23,6 +23,10 @@ impl Weight {
     }
 }
 
+/// What of its em an icon leaves around it, every side: Phosphor draws in the middle 640 of
+/// 1024 units, and its ascent and descent are the em (960 and 64).
+pub const PADDING: f32 = 192.0 / 1024.0;
+
 // Fill.
 pub const VIDEO_CAMERA: char = '\u{E4DA}';
 pub const CROWN_SIMPLE: char = '\u{E616}';

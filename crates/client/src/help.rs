@@ -18,8 +18,8 @@ use crate::rect_menu::TEXT;
 
 const MENU: Prompt = Prompt::new(PadGlyph::Start, KeyCode::Escape, "menu");
 const DISMISS: Prompt = Prompt::new(PadGlyph::Triangle, KeyCode::Space, "dismiss");
-const PREVIOUS: Prompt = Prompt::new(PadGlyph::DpadLeft, KeyCode::PageDown, "prev tip");
-const NEXT: Prompt = Prompt::new(PadGlyph::DpadRight, KeyCode::PageUp, "next tip");
+const PREVIOUS: Prompt = Prompt::new(PadGlyph::DpadLeft, KeyCode::PageDown, "previous");
+const NEXT: Prompt = Prompt::new(PadGlyph::DpadRight, KeyCode::PageUp, "next");
 
 /// The widest the box gets, of the window's width: the paragraphs wrap to it.
 const WIDTH_VW: f32 = 60.0;
@@ -30,12 +30,11 @@ const FOOTER_GAP: usize = 12;
 const COLUMN_GAP: usize = 8;
 /// Bevy's default line height, in the font's sizes: an empty line of a paragraph is as tall.
 const LINE_HEIGHT: f32 = 1.2;
-/// The close X's height, and how far in from the box's top right corner it is, in texels.
-const CLOSE_TEXELS: usize = 14;
-const CLOSE_INSET: usize = 4;
-/// The page arrows' height, and between one and its button, in texels.
+/// The close X's em, and how far its drawn edges are from the box's top right corner, in texels.
+const CLOSE_TEXELS: usize = 12;
+const CLOSE_INSET: usize = 5;
+/// The page arrows' height, in texels.
 const ARROW_TEXELS: usize = 10;
-const ARROW_GAP: usize = 3;
 /// The game font's red (`Gradient::RED`) at its bottom: the icon is one colour.
 const CLOSE_COLOR: Color = Color::srgb_u8(0xc8, 0x18, 0x10);
 
@@ -133,10 +132,13 @@ impl Page {
                     ),
                 ),
                 (
-                    "CONSOLE AND SLASH COMMANDS",
+                    "CHAT AND COMMANDS",
                     format!(
-                        "{line} opens the console's command line. Type {{gold}}\"/\"{{/}} to see a list of available \
-                        commands. In a lobby, anything else you type is sent as a chat message."
+                        "{line} opens the chat box. Chat with other players in a lobby, or type \
+                        {{gold}}\"/\"{{/}} to see available slash commands. Use {arrows} to go \
+                        through the suggestions, and {tab} to pick one.",
+                        arrows = suggestion_arrows(),
+                        tab = suggestion_pick(),
                     ),
                 ),
             ],
@@ -417,10 +419,23 @@ fn touch() -> bool {
 /// on a pad too.
 fn line() -> &'static str {
     if touch() {
-        "A tap on the console/chat window area (lower left corner, roughly)"
+        "A tap on the chat window (lower left corner, roughly)"
     } else {
         "{key:Enter}"
     }
+}
+
+/// The suggestions' keys (`command.rs`): on a touch, the page's buttons by those names.
+fn suggestion_arrows() -> &'static str {
+    if touch() {
+        "the ↑/↓ buttons"
+    } else {
+        "{key:↑} / {key:↓}"
+    }
+}
+
+fn suggestion_pick() -> &'static str {
+    if touch() { "Tab" } else { "{key:Tab}" }
 }
 
 fn menu(pad: bool) -> String {
@@ -453,49 +468,44 @@ fn dismiss_hint(pad: bool) -> String {
     }
 }
 
-/// An arrow that turns the page `way`, with the button that does (none on a touch: a tap on the
-/// arrow, or on the box, does).
+/// What turns the page `way`, clickable: on a touch an arrow (a tap on it, or on the box, does),
+/// else the button that does, and what it does.
 fn spawn_arrow(commands: &mut Commands, parent: Entity, size: &TexelSize, pad: bool, way: i32) {
     let (icon, prompt) = if way < 0 {
         (crate::icons::ARROW_FAT_LEFT, PREVIOUS)
     } else {
         (crate::icons::ARROW_FAT_RIGHT, NEXT)
     };
-    let arrow = commands
-        .spawn((
-            Node {
-                align_items: AlignItems::Center,
-                column_gap: size.x(ARROW_GAP),
-                // The button on the inside, next to the dismiss hint.
-                flex_direction: if way < 0 { FlexDirection::Row } else { FlexDirection::RowReverse },
-                ..default()
-            },
-            ChildOf(parent),
-        ))
-        .observe(
-            move |mut release: On<PointerRelease>,
-                  lobby: Res<crate::lobby::Lobby>,
-                  race_on: Res<crate::race_on::RaceOn>,
-                  sounds: Option<Res<crate::sound::Sounds>>,
-                  mut help: ResMut<Help>| {
-                release.propagate(false);
-                help.turn(way, Context::of(&lobby, &race_on));
-                if let Some(sounds) = sounds {
-                    sounds.menu(crate::sound::MENU_MOVE_SFX);
-                }
-            },
-        )
-        .id();
-    commands.spawn((
-        crate::icons::icon(crate::icons::Weight::Fill, icon, size.0.y * ARROW_TEXELS as f32, DIM),
-        ChildOf(arrow),
-    ));
-    if !touch() {
-        commands.spawn((
-            CtrText::new(prompt.button(pad), Font::Middle, crate::toast::gradient(DIM)),
-            ChildOf(arrow),
+    let mut arrow = commands.spawn(ChildOf(parent));
+    if touch() {
+        let px = size.0.y * ARROW_TEXELS as f32;
+        arrow.insert(crate::icons::icon(
+            crate::icons::Weight::Fill,
+            icon,
+            px,
+            DIM,
+        ));
+    } else {
+        let text = prompt.text(pad);
+        arrow.insert(CtrText::new(
+            text,
+            Font::Middle,
+            crate::toast::gradient(DIM),
         ));
     }
+    arrow.observe(
+        move |mut release: On<PointerRelease>,
+              lobby: Res<crate::lobby::Lobby>,
+              race_on: Res<crate::race_on::RaceOn>,
+              sounds: Option<Res<crate::sound::Sounds>>,
+              mut help: ResMut<Help>| {
+            release.propagate(false);
+            help.turn(way, Context::of(&lobby, &race_on));
+            if let Some(sounds) = sounds {
+                sounds.menu(crate::sound::MENU_MOVE_SFX);
+            }
+        },
+    );
 }
 
 /// A word at a time, so a keycap or a pad glyph (`{key:Esc}`, `{start}`) can sit in the line:
@@ -641,14 +651,24 @@ fn spawn(
     } else {
         end(commands);
     }
-    // In the panel's padding, as tall as the title's font.
+    // In the panel's padding, as far in from the top as from the right: in texels down both
+    // ways, a texel across being wider. Its line is its em, so the glyph's edges are the
+    // padding in from the node's.
+    let em = size.0.y * CLOSE_TEXELS as f32;
+    let inset = Val::Px(size.0.y * CLOSE_INSET as f32 - em * crate::icons::PADDING);
     commands
         .spawn((
-            crate::icons::icon(crate::icons::Weight::Regular, crate::icons::X, size.0.y * CLOSE_TEXELS as f32, CLOSE_COLOR),
+            crate::icons::icon(
+                crate::icons::Weight::Regular,
+                crate::icons::X,
+                em,
+                CLOSE_COLOR,
+            ),
+            bevy::text::LineHeight::RelativeToFont(1.0),
             Node {
                 position_type: PositionType::Absolute,
-                top: size.y(CLOSE_INSET),
-                right: size.x(CLOSE_INSET),
+                top: inset,
+                right: inset,
                 ..default()
             },
             ChildOf(panel),
