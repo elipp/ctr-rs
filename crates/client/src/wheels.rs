@@ -135,24 +135,37 @@ pub fn spawn(
     image.sampler = ImageSampler::nearest();
 
     let image = crate::shared_image(images, image);
-    let material = materials.add(WheelMaterial {
+    let base = StandardMaterial {
+        base_color: Color::WHITE.with_alpha(fade.map_or(1.0, |f| f.alpha)),
+        base_color_texture: Some(image),
+        unlit: true,
+        cull_mode: None,
+        double_sided: true,
+        alpha_mode: AlphaMode::Blend,
+        ..default()
+    };
+    let material = |alpha_mode| WheelMaterial {
         base: StandardMaterial {
-            base_color: Color::WHITE.with_alpha(fade.map_or(1.0, |f| f.alpha)),
-            base_color_texture: Some(image),
-            unlit: true,
-            cull_mode: None,
-            double_sided: true,
-            alpha_mode: AlphaMode::Blend,
-            ..default()
+            alpha_mode,
+            ..base.clone()
         },
         extension: Wheel {
             sprites: WheelSprites::new(uvs.len()),
         },
-    });
+    };
+    // Blended, an underwater wheel is sorted against the water by the centres' distances, and
+    // the water's is the middle of the whole level: from some views the wheel draws after the
+    // surface, untinted. Masked, it is drawn in the opaque pass, always before the water, as the
+    // body's underwater half is. (A ghost has to blend, so its wheels keep the sort problem.)
+    let blended = materials.add(material(AlphaMode::Blend));
+    let masked = match fade {
+        Some(_) => blended.clone(),
+        None => materials.add(material(AlphaMode::Mask(0.5))),
+    };
     // A kart in the water draws the wheels that are under it in the world's layer, where the
     // surface tints them; the others stay in the kart's.
     for wheel in 0..WHEELS {
-        for (under, layer) in [(false, layer), (true, 0)] {
+        for (under, layer, material) in [(false, layer, &blended), (true, 0, &masked)] {
             let mut mesh = Mesh::new(
                 PrimitiveTopology::TriangleList,
                 RenderAssetUsages::default(),
