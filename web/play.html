@@ -96,7 +96,6 @@
 <input id="typing" type="text" autocomplete="off" autocapitalize="off" autocorrect="off"
   spellcheck="false" enterkeyhint="send" tabindex="-1" aria-label="Chat or command" disabled>
 <div id="touch-game" class="touch" hidden>
-  <button id="touch-racer" type="button">Character</button>
   <button type="button" data-key="Escape">Menu</button>
   <button id="touch-full" type="button" aria-label="Full screen" hidden>
     <svg class="enter" viewBox="0 0 20 20" shape-rendering="crispEdges" aria-hidden="true"><path d="M2 7V2H7M13 2H18V7M18 13V18H13M7 18H2V13"/></svg>
@@ -249,8 +248,6 @@ let lineOpen = false;
 let menuOpen = false;
 let typed = null;
 let consoleArea = null;
-// (The line takes all key presses while it is open, so these are not keys.)
-let racerMenu = false;
 
 const KEY_CODES = { Enter: 13, Escape: 27, Tab: 9, ArrowUp: 38, ArrowDown: 40, PageUp: 33, PageDown: 34 };
 function pressKey(code) {
@@ -301,11 +298,6 @@ window.ctrTakeTyped = () => {
   typed = null;
   return text;
 };
-window.ctrTakeRacerMenu = () => {
-  const asked = racerMenu;
-  racerMenu = false;
-  return asked;
-};
 // How far up from the page's bottom the game has to keep clear of the keyboard and the buttons.
 window.ctrKeyboardInset = () =>
   lineOpen && hasTouch ? innerHeight - touchLine.getBoundingClientRect().top + 4 : 0;
@@ -317,7 +309,6 @@ for (const button of document.querySelectorAll(".touch button")) {
   button.addEventListener("mousedown", (e) => e.preventDefault());
   if (button.dataset.key) button.addEventListener("click", () => pressKey(button.dataset.key));
 }
-document.getElementById("touch-racer").addEventListener("click", () => (racerMenu = true));
 document.getElementById("touch-paste").addEventListener("click", () => window.ctrPaste());
 
 typing.addEventListener("input", () => (typed = typing.value));

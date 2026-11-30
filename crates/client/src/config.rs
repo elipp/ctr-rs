@@ -7,6 +7,9 @@
 //! * `/config set vsync on|off`: whether the window waits for the display (on at first)
 //! * `/config set fullscreen [on|off]`: whether the window fills the screen (off at first); with
 //!   no value, or F11, it toggles. In a browser, F11 makes the page fill it (`web/play.html`)
+//! * `/config set resolution <width>x<height>|auto`: the window's size in pixels, the screen's
+//!   own and not the OS's scaled ones, while it is windowed (auto at first: whatever it is
+//!   dragged to). Full screen is the screen's
 //! * `/config set fps-max <number>`: the most frames a second to draw, 0 for no limit (the
 //!   default); the sim has its own clock, see `frame.rs`
 //! * `/config set msaa off|2|4`: how many samples of anti-aliasing the cameras draw with (off at
@@ -112,6 +115,9 @@ pub struct Config {
     pub pixel_scale: u32,
     /// Whether the window fills the screen (`/config set fullscreen`, F11).
     pub fullscreen: bool,
+    /// The windowed window's size in physical pixels, `None` to leave it be (`/config set
+    /// resolution`).
+    pub resolution: Option<[u32; 2]>,
     /// Which of a solo run's ghosts to race against (`ghost.rs`).
     pub ghosts: crate::ghost::GhostPick,
     /// The ghost's key has been pressed once: the race start stops saying what it does.
@@ -148,6 +154,7 @@ impl Default for Config {
             even_weapon_odds: false,
             pixel_scale: 1,
             fullscreen: false,
+            resolution: None,
             ghosts: crate::ghost::GhostPick::default(),
             ghost_hint_done: false,
             server_records: false,
@@ -318,6 +325,8 @@ pub enum Setting {
     Vsync(bool),
     /// `None` toggles.
     Fullscreen(Option<bool>),
+    /// In physical pixels, `None` for auto.
+    Resolution(Option<[u32; 2]>),
     /// 0 for no limit.
     FpsMax(u32),
     /// 1 (off), 2 or 4 samples.
@@ -340,6 +349,23 @@ pub enum Setting {
     PixelScale(u32),
 }
 
+const RESOLUTION_USAGE: &str = "Usage: /config set resolution <width>x<height>|auto";
+
+/// The smallest and the largest a resolution can be, across and down.
+const MIN_RESOLUTION: [u32; 2] = [320, 240];
+const MAX_RESOLUTION: u32 = 16384;
+
+/// The resolution `value` says ("1920x1080", or "auto" for none), if it is one.
+fn resolution(value: &str) -> Option<Option<[u32; 2]>> {
+    if value == "auto" {
+        return Some(None);
+    }
+    let (w, h) = value.split_once(['x', 'X'])?;
+    let size = [w.trim().parse().ok()?, h.trim().parse().ok()?];
+    let fits = (0..2).all(|i| (MIN_RESOLUTION[i]..=MAX_RESOLUTION).contains(&size[i]));
+    fits.then_some(Some(size))
+}
+
 const PIXEL_SCALE_USAGE: &str = "Usage: /config set pixel-scale <1 to 8>";
 
 const RENDER_SCALE_USAGE: &str = "Usage: /config set render-scale <0.25 to 1>";
@@ -356,6 +382,7 @@ fn render_scale(value: &str) -> Option<f32> {
 const USAGE: &str = "Usage: /config set nick [name, up to 12 characters]\n\
     /config set vsync on|off\n\
     /config set fullscreen [on|off]\n\
+    /config set resolution <width>x<height>|auto\n\
     /config set fps-max <frames a second, 0 for no limit>\n\
     /config set msaa off|2|4\n\
     /config set shader-effects on|off\n\
@@ -386,6 +413,9 @@ impl Setting {
                 }
                 "fullscreen" => {
                     return Err("In a browser, F11 makes the page fill the screen".into());
+                }
+                "resolution" => {
+                    return Err("In a browser, the page's size is the resolution".into());
                 }
                 _ => {}
             }
@@ -426,6 +456,9 @@ impl Setting {
                 "off" => Ok(Setting::Fullscreen(Some(false))),
                 _ => Err("Usage: /config set fullscreen [on|off]".into()),
             },
+            "resolution" => resolution(value)
+                .map(Setting::Resolution)
+                .ok_or_else(|| RESOLUTION_USAGE.to_string()),
             "fps-max" => value.parse().map(Setting::FpsMax).map_err(|_| {
                 "Usage: /config set fps-max <frames a second, 0 for no limit>".to_string()
             }),
@@ -482,7 +515,7 @@ impl Plugin for ConfigPlugin {
             )
             .add_observer(new_camera_defaults);
         #[cfg(not(target_arch = "wasm32"))]
-        app.add_systems(Update, fullscreen_key);
+        app.add_systems(Update, (fullscreen_key, window_size.after(window_mode)));
     }
 }
 
@@ -546,6 +579,32 @@ fn window_mode(config: Res<Config>, mut windows: Query<&mut Window>) {
         if window.mode != config.window_mode() {
             window.mode = config.window_mode();
         }
+    }
+}
+
+/// The windowed window is as many pixels as the config says: set when the setting, the mode or
+/// the window's scale factor changes, and a size dragged by hand stays until one does. (The OS
+/// keeps a window's logical size across a scale change, as when it starts on a Retina screen or
+/// moves to another, so not its pixels. Bevy creates it at its logical size: this is the only
+/// place that sets it.)
+#[cfg(not(target_arch = "wasm32"))]
+fn window_size(
+    config: Res<Config>,
+    mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>,
+    mut applied: Local<Option<(bool, Option<[u32; 2]>, u32)>>,
+) {
+    let Ok(mut window) = windows.single_mut() else {
+        return;
+    };
+    let key = (config.fullscreen, config.resolution, window.scale_factor().to_bits());
+    if *applied == Some(key) {
+        return;
+    }
+    *applied = Some(key);
+    if let (false, Some([w, h])) = (config.fullscreen, config.resolution)
+        && window.physical_size() != UVec2::new(w, h)
+    {
+        window.resolution.set_physical_resolution(w, h);
     }
 }
 
@@ -618,6 +677,20 @@ fn apply(
                 }
                 let state = if config.fullscreen { "on" } else { "off" };
                 toasts.write(Toast::new(format!("Full screen {state}"), 2000));
+            }
+            Setting::Resolution(size) => {
+                config.resolution = *size;
+                if let Err(why) = config.save() {
+                    toasts.write(refuse(why));
+                }
+                let text = match size {
+                    None => "Resolution: auto".to_string(),
+                    Some([w, h]) if config.fullscreen => {
+                        format!("Resolution set to {w}x{h} (applies when you exit fullscreen)")
+                    }
+                    Some([w, h]) => format!("Resolution set to {w}x{h}"),
+                };
+                toasts.write(Toast::new(text, 2000));
             }
             Setting::FpsMax(max) => {
                 config.fps_max = *max;
@@ -703,9 +776,9 @@ fn apply(
                     toasts.write(refuse(why));
                 }
                 let text = match (on, lobby.is_open()) {
-                    (true, false) => "Relay only: the others will not see your address",
-                    (false, false) => "Relay only off: connections go straight when they can",
-                    (_, true) => "Relay only changes\nIt takes hold in the next lobby",
+                    (true, false) => "Relay only on: other players won't see your IP address",
+                    (false, false) => "Relay only off: direct connections are used when possible",
+                    (_, true) => "Relay only changed\nTakes effect in your next lobby",
                 };
                 toasts.write(Toast::new(text, 3500));
             }
@@ -729,9 +802,9 @@ fn apply(
                     toasts.write(refuse(why));
                 }
                 let text = if *on {
-                    "Voice lines: heard from anywhere"
+                    "Other karts' voice lines: always full volume"
                 } else {
-                    "Voice lines: heard from where the kart is"
+                    "Other karts' voice lines: louder when nearby"
                 };
                 toasts.write(Toast::new(text, 2000));
             }
@@ -741,9 +814,9 @@ fn apply(
                     toasts.write(refuse(why));
                 }
                 let text = if *on {
-                    "Server record ghost: on, from the next solo race"
+                    "Server record ghost on (from your next solo race)"
                 } else {
-                    "Server record ghost: off, from the next solo race"
+                    "Server record ghost off (from your next solo race)"
                 };
                 toasts.write(Toast::new(text, 2000));
             }
@@ -762,6 +835,16 @@ mod tests {
         assert_eq!(render_scale("0.25"), Some(0.25));
         for wrong in ["0.2", "1.5", "0", "NaN", "half", ""] {
             assert_eq!(render_scale(wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_resolution_is_two_sizes_or_auto() {
+        assert_eq!(resolution("1920x1080"), Some(Some([1920, 1080])));
+        assert_eq!(resolution("1280X720"), Some(Some([1280, 720])));
+        assert_eq!(resolution("auto"), Some(None));
+        for wrong in ["1920", "x1080", "100x100", "1920x1080x2", "99999x1080", "", "-1x5"] {
+            assert_eq!(resolution(wrong), None, "{wrong}");
         }
     }
 

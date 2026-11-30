@@ -16,8 +16,12 @@ services:
     environment:
       - TG_BOT_TOKEN
       - TG_CHAT_ID
+    # SCORE_MAPS: the folder of .ctrmap the boards are for (built-in tracks exported from the
+    # operator's disc), a path on the host, in the environment or the .env file. They can't ship
+    # in the image. Restart to pick up new maps.
     volumes:
       - realm-data:/data
+      - ${SCORE_MAPS:?set SCORE_MAPS}:/maps:ro
 
 volumes:
   realm-data:

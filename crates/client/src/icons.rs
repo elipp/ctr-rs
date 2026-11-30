@@ -1,12 +1,33 @@
-//! Phosphor's filled icons (MIT): an icon is a `Text` of its code point in [`FONT`]. The code
-//! points are Phosphor's own, in its private use area.
+//! Phosphor's icons (MIT): an icon is a `Text` of its code point in one of its weights'
+//! fonts ([`Weight`]). The code points are Phosphor's own, in its private use area, and the same
+//! icon has the same one in every weight.
 
 use bevy::prelude::*;
 
-/// Phosphor, cut down to the icons below (`just icons`, which a new one has to be added to), which
-/// [`register`] puts in.
-pub const FONT: Handle<Font> = bevy::asset::uuid_handle!("1aaf8033-bdaa-4c68-8850-e66a1ba7af3f");
+/// A Phosphor weight, cut down to the icons drawn in it (`just icons`, which a new one has to be
+/// added to), which [`register`] puts in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Weight {
+    Fill,
+    Regular,
+    Bold,
+}
 
+impl Weight {
+    pub fn font(self) -> Handle<Font> {
+        match self {
+            Weight::Fill => bevy::asset::uuid_handle!("1aaf8033-bdaa-4c68-8850-e66a1ba7af3f"),
+            Weight::Regular => bevy::asset::uuid_handle!("5f0c2c6e-3a8b-4d61-9b7e-2e4f7a1c9d30"),
+            Weight::Bold => bevy::asset::uuid_handle!("b3d9e1a4-6c2f-4e8a-a5d7-8f1b0c3e6a92"),
+        }
+    }
+}
+
+/// What of its em an icon leaves around it, every side: Phosphor draws in the middle 640 of
+/// 1024 units, and its ascent and descent are the em (960 and 64).
+pub const PADDING: f32 = 192.0 / 1024.0;
+
+// Fill.
 pub const VIDEO_CAMERA: char = '\u{E4DA}';
 pub const CROWN_SIMPLE: char = '\u{E616}';
 #[expect(dead_code)]
@@ -16,15 +37,23 @@ pub const CHECK_FAT: char = '\u{EBA6}';
 pub const CHECK: char = '\u{E182}';
 #[expect(dead_code)]
 pub const CHECK_SQUARE: char = '\u{E186}';
+pub const ARROW_FAT_LEFT: char = '\u{E51A}';
+pub const ARROW_FAT_RIGHT: char = '\u{E52C}';
+// Regular and Bold.
+pub const X: char = '\u{E4F6}';
 
-/// Puts [`FONT`] in the font assets.
+/// Puts the weights' fonts in the font assets.
 pub fn register(fonts: &mut Assets<Font>) {
-    fonts
-        .insert(
-            FONT.id(),
-            Font::from_bytes(include_bytes!("../fonts/Phosphor-Fill-subset.ttf").to_vec()),
-        )
-        .expect("the icon font's handle is free");
+    let weights: [(Weight, &[u8]); 3] = [
+        (Weight::Fill, include_bytes!("../fonts/Phosphor-Fill-subset.ttf")),
+        (Weight::Regular, include_bytes!("../fonts/Phosphor-Regular-subset.ttf")),
+        (Weight::Bold, include_bytes!("../fonts/Phosphor-Bold-subset.ttf")),
+    ];
+    for (weight, bytes) in weights {
+        fonts
+            .insert(weight.font().id(), Font::from_bytes(bytes.to_vec()))
+            .expect("the icon fonts' handles are free");
+    }
 }
 
 /// An [`outlined`] icon's outline, in pixels: thicker than the nameplates' (`names.rs`), which
@@ -44,7 +73,7 @@ pub fn outlined(icon: char, size: f32, color: Color, node: Node) -> impl Bundle 
     use crate::names::{OUTLINE_COLOR, OUTLINE_DIRECTIONS};
     let outline = OUTLINE_DIRECTIONS.map(move |direction| {
         (
-            self::icon(icon, size, OUTLINE_COLOR),
+            self::icon(Weight::Fill, icon, size, OUTLINE_COLOR),
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(direction.x * OUTLINE_WIDTH),
@@ -58,17 +87,17 @@ pub fn outlined(icon: char, size: f32, color: Color, node: Node) -> impl Bundle 
         node,
         Children::spawn((
             SpawnIter(outline.into_iter()),
-            Spawn((Face, self::icon(icon, size, color), Pickable::IGNORE)),
+            Spawn((Face, self::icon(Weight::Fill, icon, size, color), Pickable::IGNORE)),
         )),
     )
 }
 
-/// `icon`, `size` pixels tall, in `color`.
-pub fn icon(icon: char, size: f32, color: Color) -> (Text, TextFont, TextColor) {
+/// `icon` in `weight`, `size` pixels tall, in `color`.
+pub fn icon(weight: Weight, icon: char, size: f32, color: Color) -> (Text, TextFont, TextColor) {
     (
         Text::new(icon),
         TextFont {
-            font: FONT.into(),
+            font: weight.font().into(),
             ..TextFont::from_font_size(size)
         },
         TextColor(color),

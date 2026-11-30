@@ -192,6 +192,7 @@ fn show(
     fonts: Res<crate::font::Fonts>,
     between: crate::between::Between,
     windows: Query<&Window, With<PrimaryWindow>>,
+    ui: Res<UiScale>,
     mut icons: Query<
         (&TimeboxIcon, &HudView, &mut Transform, &mut Visibility),
         Without<TimeboxCounter>,
@@ -236,15 +237,16 @@ fn show(
                 node.margin = margin;
             }
         }
-        // The HUD camera looks at the middle of the window, with y up.
+        // The HUD camera looks at the middle of the window, with y up, in its logical pixels.
         let rect = kart.rect(window);
+        let pixel = hud::PIXEL * ui.0;
         for (icon, _, mut transform, _) in icons.iter_mut().filter(|(_, v, ..)| v.0 == kart.view) {
             transform.translation = Vec3::new(
-                rect.center().x - window.width() / 2.0 + x * hud::PIXEL.x,
-                window.height() / 2.0 - rect.min.y - CRATE_MIDDLE_Y * hud::PIXEL.y,
+                rect.center().x - window.width() / 2.0 + x * pixel.x,
+                window.height() / 2.0 - rect.min.y - CRATE_MIDDLE_Y * pixel.y,
                 -DEPTH,
             );
-            transform.scale = Vec3::splat(CRATE_LINES * hud::PIXEL.y / icon.height);
+            transform.scale = Vec3::splat(CRATE_LINES * pixel.y / icon.height);
             // Spun on its own axis, then tipped towards us at the bottom.
             transform.rotation = Quat::from_rotation_x(-TILT) * Quat::from_rotation_y(angle);
         }

@@ -76,7 +76,7 @@ fn show(
     let touch = crate::web::has_touch();
     #[cfg(not(target_arch = "wasm32"))]
     let touch = false;
-    // (A lobby's free drive has its own things to say. A box up, the menu's, the welcome's,
+    // (A lobby's free drive has its own things to say. A box up, the menu's, the help's,
     // a racer menu, has the keys.)
     let boxed = panels.iter().any(|v| v.get());
     let shown = view

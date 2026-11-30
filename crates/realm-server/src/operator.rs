@@ -1,5 +1,5 @@
 //! The operator's commands, run beside the server on the same database (WAL lets both write):
-//! `docker compose exec score score-server <command>` (the image's working dir has `scores.db`).
+//! `docker compose exec realm realm-server <command>` (the image's working dir has `scores.db`).
 //! A key is given as its hex, or a prefix of it (a fingerprint) that only one player or ban has.
 
 use data_encoding::{HEXLOWER, HEXLOWER_PERMISSIVE};

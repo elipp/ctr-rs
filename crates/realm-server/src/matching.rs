@@ -7,13 +7,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iroh::endpoint::{Connection, RecvStream, SendStream};
-use score::Action;
+use score::{Action, MAX_VERSION};
 use score::matching::{QueueEntry, Refused, ToClient, ToServer, frame, frame_length};
 use tokio::sync::mpsc::unbounded_channel;
 use tracing::{debug, error, info, warn};
 
 use crate::matchmaker::Waiting;
-use crate::{App, MAX_VERSION, READ_TIMEOUT, unix_now};
+use crate::{App, READ_TIMEOUT, unix_now};
 
 /// How long the client has to see a last frame and close, before the server does.
 const LINGER: Duration = Duration::from_secs(10);

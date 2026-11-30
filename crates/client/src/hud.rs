@@ -63,7 +63,7 @@ impl PluginGroup for HudPlugins {
             .add(crate::wrong_way::WrongWayPlugin)
             .add(crate::key_hints::KeyHintsPlugin)
             .add(crate::version::VersionPlugin)
-            .add(crate::welcome::WelcomePlugin)
+            .add(crate::help::HelpPlugin)
             .add(crate::match_found::MatchFoundPlugin)
             .add(crate::player::PlayerPlugin)
             .add(crate::scores::ScoresPlugin)

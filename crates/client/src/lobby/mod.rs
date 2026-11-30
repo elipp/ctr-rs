@@ -195,9 +195,9 @@ const _: () = assert!(crate::CHARACTERS.len() == u16::BITS as usize);
 pub enum BotKind {
     /// The learned policy (`learned.rs`): the host makes their pads, and they drive the kart as a
     /// player does.
-    #[default]
     Brain,
     /// Retail's (`vehicle::bot`): they slide along the bot paths, and every client drives them.
+    #[default]
     Retail,
 }
 
@@ -205,7 +205,7 @@ pub enum BotKind {
 impl Default for BotSettings {
     fn default() -> BotSettings {
         BotSettings {
-            count: 0,
+            count: race::MAX_KARTS as u8 - 1,
             difficulty: vehicle::bot::difficulty_level::MEDIUM as u16,
             kind: BotKind::default(),
             pool: ALL_CHARACTERS,

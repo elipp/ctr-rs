@@ -1,6 +1,6 @@
-//! Talking to `score-server` (TIME-TRIAL-RELIC-LEADERBOARDS.md). Every job binds an endpoint of
-//! its own with a random key, so the relay sees a throwaway key, never the player key, which only
-//! shows inside a signed request.
+//! Talking to the leaderboards of `realm-server` (TIME-TRIAL-RELIC-LEADERBOARDS.md). Every job
+//! binds an endpoint of its own with a random key, so the relay sees a throwaway key, never the
+//! player key, which only shows inside a signed request.
 
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
@@ -11,21 +11,6 @@ use score::{ALPN, Action, Auth, BoardId, Entry, MAX_RESPONSE, Request, Response,
 
 use crate::Error;
 use crate::pending::{Pending, Reply};
-
-/// The score server's id, built in, unless `CTR_SCORE` names another.
-pub const DEFAULT_SCORE: Option<&str> =
-    Some("5df2ac8b08aa429a23e4403832b21d28c6972255ff800c6ed2d2480e1638a4b2");
-
-/// The score server: the id in `CTR_SCORE` if there is one (to try a server of one's own), else
-/// [`DEFAULT_SCORE`].
-pub fn default_score() -> Option<EndpointId> {
-    std::env::var("CTR_SCORE")
-        .ok()
-        .and_then(|id| id.trim().parse().ok())
-        .or_else(|| {
-            DEFAULT_SCORE.map(|id| id.parse().expect("the default score server is an endpoint id"))
-        })
-}
 
 /// A request on its way, or its answer.
 pub type Answer = Pending<Result<Response, String>>;

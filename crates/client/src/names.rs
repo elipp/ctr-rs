@@ -109,6 +109,7 @@ pub(crate) fn overhead(
     config: Res<crate::config::Config>,
     drive: Option<Res<crate::drive::Drive>>,
     screen: Res<crate::pixel::RenderSize>,
+    ui: Res<UiScale>,
     cameras: Query<(&Camera, &Transform), With<ChaseCamera>>,
     karts: Query<(&KartSlot, &Transform), Without<ChaseCamera>>,
     ghosts: Query<
@@ -311,11 +312,12 @@ pub(crate) fn overhead(
                     }
                 }
                 // The box is scaled about its middle: the bottom edge is kept on the point by
-                // moving it down by the half of its height it lost.
-                transform.scale = Vec2::splat(scale);
-                transform.translation = Val2::percent(-50.0, -100.0 + (1.0 - scale) * 50.0);
-                node.left = Val::Px(at.x);
-                node.top = Val::Px(at.y - GAP);
+                // moving it down by the half of its height it lost. Sized and put in the window's
+                // pixels, which the node's lengths are `UiScale` of (`font::texel_size`).
+                transform.scale = Vec2::splat(scale / ui.0);
+                transform.translation = Val2::percent(-50.0, -100.0 + (1.0 - scale / ui.0) * 50.0);
+                node.left = Val::Px(at.x / ui.0);
+                node.top = Val::Px((at.y - GAP) / ui.0);
                 *visibility = Visibility::Inherited;
             }
             None => *visibility = Visibility::Hidden,

@@ -1,4 +1,4 @@
-//! What the leaderboard client and `score-server` must agree on (TIME-TRIAL-RELIC-LEADERBOARDS.md):
+//! What the leaderboard client and `realm-server` must agree on (TIME-TRIAL-RELIC-LEADERBOARDS.md):
 //! the protocol, how a write is signed by the player key, and how that key is shown and moved.
 //! One copy for both, so they can't drift; the test pins the signed bytes against an independent
 //! implementation (`score_sign.py`).

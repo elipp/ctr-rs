@@ -527,6 +527,7 @@ fn free_relic(
     textures: Res<crate::Textures>,
     hud: HudViews,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    ui: Res<UiScale>,
     slots: Query<(&HudView, &ComputedNode, &UiGlobalTransform), With<FreeRelicSlot>>,
     mut icons: Query<(Entity, &FreeRelicIcon, &HudView, &mut Transform)>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -589,14 +590,15 @@ fn free_relic(
             continue;
         };
         // Laid out in the view's part of the window, in its physical pixels; the HUD camera looks
-        // at the middle of the whole window, with y up.
-        let centre = kart.rect(window).min + at.translation * slot.inverse_scale_factor;
+        // at the middle of the whole window, with y up, in its logical pixels (`UiScale` UI units
+        // each: `font::texel_size`).
+        let centre = kart.rect(window).min + at.translation * slot.inverse_scale_factor * ui.0;
         transform.translation = Vec3::new(
             centre.x - window.width() / 2.0,
             window.height() / 2.0 - centre.y,
             -ICON_DEPTH,
         );
-        transform.scale = Vec3::splat(ICON_LINES * hud::PIXEL.y / icon.height);
+        transform.scale = Vec3::splat(ICON_LINES * hud::PIXEL.y * ui.0 / icon.height);
         transform.rotation = Quat::from_rotation_y(angle);
     }
 }

@@ -9,7 +9,7 @@ use tracing::{debug, info, warn};
 use crate::tg::Alerts;
 
 use realm_proto::{
-    Entry, Listing, MAX_LOBBIES, Reject, Request, Response, State, TRANSFER_SECONDS,
+    Entry, Listing, MAX_LOBBIES, MAX_REQUEST, Reject, Request, Response, State, TRANSFER_SECONDS,
 };
 
 /// A connection tells a lobby from another by this.
@@ -252,6 +252,60 @@ impl Bucket {
         self.tokens -= 1.0;
         true
     }
+}
+
+/// How long a request may take to arrive, once its stream is open.
+const READ_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Answers a client of an older protocol, which would otherwise find the realm unreachable, with
+/// a lobby that says to update (see [`realm_proto::outdated`]).
+pub async fn tell_to_update(connection: &iroh::endpoint::Connection, realm: [u8; 32]) {
+    info!(host = %short(connection.remote_id().as_bytes()), "an outdated client");
+    while let Ok((mut send, mut recv)) = connection.accept_bi().await {
+        let request = tokio::time::timeout(READ_TIMEOUT, recv.read_to_end(MAX_REQUEST)).await;
+        let Ok(Ok(bytes)) = request else { break };
+        let Some(response) = realm_proto::outdated(&bytes, realm) else {
+            break;
+        };
+        if send.write_all(&response).await.is_err() || send.finish().is_err() {
+            break;
+        }
+    }
+}
+
+/// Answers the requests of a connection, until it ends. Its lobby ends with it.
+pub async fn serve(realm: &Realm, connection: iroh::endpoint::Connection) {
+    let id = *connection.remote_id().as_bytes();
+    let me = connection.stable_id();
+    debug!(host = %short(&id), "connected");
+    let mut bucket = Bucket::new(Instant::now());
+    while let Ok((mut send, mut recv)) = connection.accept_bi().await {
+        let request = tokio::time::timeout(READ_TIMEOUT, recv.read_to_end(MAX_REQUEST)).await;
+        let response = match request {
+            Ok(Ok(bytes)) => match Request::from_bytes(&bytes) {
+                Ok(_) if !bucket.take(Instant::now()) => {
+                    warn!(host = %short(&id), "asking too often");
+                    Response::Rejected(Reject::TooFast)
+                }
+                Ok(request) => realm.handle(id, me, request),
+                Err(_) => {
+                    warn!(host = %short(&id), "sent a request that does not parse");
+                    connection.close(1u32.into(), b"bad request");
+                    break;
+                }
+            },
+            _ => {
+                warn!(host = %short(&id), "opened a stream and sent no request");
+                connection.close(1u32.into(), b"no request");
+                break;
+            }
+        };
+        if send.write_all(&response.to_bytes()).await.is_err() || send.finish().is_err() {
+            break;
+        }
+    }
+    debug!(host = %short(&id), "disconnected");
+    realm.closed(id, me);
 }
 
 #[cfg(test)]

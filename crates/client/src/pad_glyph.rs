@@ -98,8 +98,8 @@ pub fn keycap_rect() -> Rect {
     cell(PadGlyph::ALL.len() as u32)
 }
 
-/// The keycap is drawn as tall as a PS glyph, and only ever wider: columns 33..94 of its cell
-/// are all alike, which stretch. Its corners then scale with its height (`max_corner_scale`
+/// The keycap is drawn a little shorter than a PS glyph (`font::KEYCAP_SCALE`), and only ever
+/// wider than tall: columns 33..94 of its cell are all alike, which stretch. Its corners then scale with its height (`max_corner_scale`
 /// caps them at its height's scale), so the rounding keeps its shape.
 ///
 /// Not 0 down: Bevy's slice shader divides by the target's dividers (`p / il`), and at 0 the

@@ -1517,7 +1517,7 @@ fn banner_textures(id: LevelId) -> Result<(), String> {
     Ok(())
 }
 
-/// What `score-server` will do with a submitted run, minus the board.
+/// What `realm-server` will do with a submitted run, minus the board.
 fn verify(run: &std::path::Path, maps: &std::path::Path) -> Result<(), String> {
     use race::solo::{Run, board_seed};
     let bytes = std::fs::read(run).map_err(|e| format!("{}: {e}", run.display()))?;

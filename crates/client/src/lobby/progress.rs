@@ -127,8 +127,7 @@ pub(super) fn finish(
                 Some(Verdict::Worse { best }) => (false, None, Some(best.final_ms)),
                 None => (false, None, None),
             };
-            let submit = (new_best && net::score::default_score().is_some())
-                .then_some(crate::race_on::Submit::Offered);
+            let submit = new_best.then_some(crate::race_on::Submit::Offered);
             // `/score submit` only sends bests over the default laps.
             if submit.is_some() && race.rules.laps == race::DEFAULT_LAPS {
                 let kind = match kind {
