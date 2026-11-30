@@ -49,7 +49,7 @@ impl Realm {
         }
     }
 
-    fn alert(&self, text: String) {
+    pub fn alert(&self, text: String) {
         if let Some(alerts) = &self.alerts {
             alerts.send(text);
         }

@@ -178,6 +178,11 @@ impl Matchmaker {
         Ok(self.next_id)
     }
 
+    /// How many wait in the queue (not in a ready check or being admitted).
+    pub fn queued(&self) -> usize {
+        self.queued.len()
+    }
+
     /// The connection of queueing `id` ended. Leaving a ready check is declining it.
     pub fn leave(&mut self, id: u64, now: u64) {
         self.queued.retain(|w| w.id != id);
