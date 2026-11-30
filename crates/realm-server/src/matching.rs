@@ -109,12 +109,16 @@ pub async fn serve(app: Arc<App>, connection: Connection) {
         to,
     };
     let who = waiting.who();
-    let joined = app.matchmaker.lock().unwrap().join(waiting, now);
-    let id = match joined {
-        Ok(id) => id,
+    let joined = {
+        let mut matchmaker = app.matchmaker.lock().unwrap();
+        matchmaker.join(waiting, now).map(|id| (id, matchmaker.queued()))
+    };
+    let (id, queued) = match joined {
+        Ok(joined) => joined,
         Err(refused) => return last(&connection, &mut send, &ToClient::Refused(refused)).await,
     };
     info!("{who} queued ({id})");
+    app.realm.alert(format!("Quick play: {who} queued, {queued} waiting"));
 
     // (A read of its own: `read_exact` loses what it read if a `select!` drops it.)
     let (answers_tx, mut answers) = unbounded_channel();
