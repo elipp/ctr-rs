@@ -385,7 +385,17 @@ pub(crate) const COMMANDS: &[Spec] = &[
         )],
     ),
     leaf("version", "Show the version of this build"),
-    leaf("welcome", "Show the welcome box again"),
+    node(
+        "help",
+        "Open the help box",
+        &[
+            leaf("welcome", "The bindings worth knowing"),
+            leaf("host", "Bots and cups, for the host"),
+            leaf("multiplayer", "Quick play and lobbies"),
+            leaf("solo", "Relic races and time trials"),
+            leaf("tracks", "Adding custom tracks"),
+        ],
+    ),
     leaf("clear", "Empty the console"),
     node(
         "net",
@@ -685,7 +695,7 @@ mod tests {
                 "character",
                 "config",
                 "version",
-                "welcome",
+                "help",
                 "clear",
                 "net",
                 "cache",

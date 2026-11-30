@@ -1,5 +1,5 @@
 //! Quick play's ready check: the match found (`Lobby::unanswered`) in a box in the middle of the
-//! screen, as the welcome box, until it is answered or it runs out. (Not retail.)
+//! screen, as the help box, until it is answered or it runs out. (Not retail.)
 
 use bevy::picking::events::PointerRelease;
 use bevy::prelude::*;
@@ -173,7 +173,7 @@ fn spawn(commands: &mut Commands, shown: &Shown) {
         .insert((
             MatchBox,
             UiTransform::from_translation(Val2::percent(-50.0, -50.0)),
-            // Over the HUD, under the console (as the welcome box).
+            // Over the HUD, under the console (as the help box).
             GlobalZIndex(i32::MAX - 4),
         ))
         // A click beside the hints answers nothing, but goes no further either.

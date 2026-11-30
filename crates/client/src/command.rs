@@ -184,8 +184,8 @@ pub enum Action {
     SetConfig(crate::config::Setting),
     /// Toast the version of this build (`version.rs`).
     Version,
-    /// Show the welcome box again (`welcome.rs`).
-    Welcome,
+    /// Open the help box (`help.rs`), at that page or the welcome.
+    Help(Option<crate::help::Page>),
     /// Print the player key (`player.rs`).
     ScoreKeyExport,
     /// Replace the player key with one exported before.
@@ -279,6 +279,7 @@ const TRACK_USAGE: &str = "Usage: /track <name> | list";
 const CACHE_USAGE: &str = "Usage: /cache purge";
 const SCORE_USAGE: &str = "Usage: /score submit | top relic | time-trial [track] | forget | key export | key import <key>";
 const RACE_USAGE: &str = "Usage: /race start | relic | time-trial | restart | stop";
+const HELP_USAGE: &str = "Usage: /help [welcome | host | multiplayer | solo | tracks]";
 const BOTS_USAGE: &str = "Usage: /bots [0 to 7] [easy | medium | hard] [brain | retail] [ordered | random], or /bots off, or /bots pool all | <mask> | <character,character,...>, or /bots policy [<file> | default]";
 const AUTOPILOT_USAGE: &str = "Usage: /autopilot [on | off]";
 const PLAYERS_USAGE: &str = "Usage: /players [1 to 4]";
@@ -369,8 +370,12 @@ impl Action {
             "config" => Action::config(rest),
             "version" if rest.is_empty() => Ok(Action::Version),
             "version" => Err("Usage: /version".into()),
-            "welcome" if rest.is_empty() => Ok(Action::Welcome),
-            "welcome" => Err("Usage: /welcome".into()),
+            "help" if rest.is_empty() => Ok(Action::Help(None)),
+            "help" => crate::help::Page::ALL
+                .into_iter()
+                .find(|p| p.name() == rest)
+                .map(|p| Action::Help(Some(p)))
+                .ok_or_else(|| HELP_USAGE.into()),
             "clear" if rest.is_empty() => Ok(Action::Clear),
             "clear" => Err("Usage: /clear".into()),
             "net" => Action::net(rest),

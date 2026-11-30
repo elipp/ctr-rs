@@ -273,7 +273,7 @@ pub(crate) fn wrap(
 }
 
 /// `text`'s words: split at the spaces outside `{...}`.
-fn words(text: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn words(text: &str) -> impl Iterator<Item = &str> {
     let mut depth = 0usize;
     text.split(move |c: char| {
         match c {

@@ -684,7 +684,7 @@ pub(super) fn run(
             | Action::RacerMenu
             | Action::Track(_)
             | Action::Version
-            | Action::Welcome
+            | Action::Help(_)
             | Action::ScoreKeyExport
             | Action::ScoreKeyImport(_)
             | Action::ScoreSubmit { .. }

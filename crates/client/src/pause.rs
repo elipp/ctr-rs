@@ -276,6 +276,8 @@ pub(crate) enum Item {
     CreateLobby,
     /// Shows the volumes.
     Options,
+    /// Closes the menu for the help box (`help.rs`), as `/help`.
+    Help,
     /// Shows the version and the licenses.
     About,
     CupWizard,
@@ -557,6 +559,7 @@ fn items(
         items.push(entry(Item::Multiplayer, "Multiplayer"));
     }
     items.push(entry(Item::Options, "Options"));
+    items.push(entry(Item::Help, "Help"));
     items.push(entry(Item::About, "About"));
     // A page cannot close its tab: in a browser quitting would only stop the game, on its last
     // frame.
@@ -688,12 +691,13 @@ const ABOUT_LINES: usize = 22;
 const ABOUT_TEXELS: f32 = 5.0;
 /// Between the panel and its footer, in texels.
 const FOOTER_GAP: usize = 3;
-const FOOTER_TEXELS: f32 = 5.0;
+pub(crate) const FOOTER_TEXELS: f32 = 6.0;
+/// In texels: a narrow page's help would wrap every few words.
+const FOOTER_MIN_WIDTH: usize = 280;
 /// [`PANEL`] nearly opaque: the race behind washed the text out.
 const FOOTER_BACKGROUND: Color = Color::srgba(0.04, 0.04, 0.06, 0.92);
-/// The items' orange (a `Text` takes no gradient): a quarter of the way from its top to its
-/// bottom, a little darker than `tint`'s.
-const FOOTER_TEXT: Color = Color::srgb_u8(0xf8, 0xa2, 0x28);
+/// White against the items' orange: the help box's paragraphs (`help.rs`) are too.
+pub(crate) const FOOTER_TEXT: Color = Color::WHITE;
 
 /// The most the items take down, in texels of the 2D art (of its 240): taller, they scroll.
 const LIST_TEXELS: usize = 180;
@@ -1225,6 +1229,10 @@ pub(crate) fn input(
             Some(Item::Options) => {
                 menu.view = View::Options;
                 menu.selected = 0;
+            }
+            Some(Item::Help) => {
+                menu.open = false;
+                actions.write(Action::Help(None));
             }
             Some(Item::About) => {
                 menu.view = View::About;
@@ -1914,22 +1922,36 @@ fn spawn(
         spawn_about(commands, panel, list, size);
     }
     // Absolute, so the panel is no wider for it (the text wraps to the panel's width instead)
-    // and does not change height as the pick moves between rows with and without help.
+    // and does not change height as the pick moves between rows with and without help. The
+    // holder is out to the panel's border, and centres the box, which is as wide as it but no
+    // narrower than [`FOOTER_MIN_WIDTH`] (an overflowing item overflows both sides).
     if items.iter().any(|item| item.help.is_some() || item.prompt.is_some()) {
         let help = items.get(selected).and_then(|item| item.help.as_deref());
         let prompt = items.get(selected).and_then(|item| item.prompt).map(|p| p.text(last.pad()));
         let display = |shows: bool| if shows { Display::Flex } else { Display::None };
-        let footer = commands
+        let holder = commands
             .spawn((
                 ChildOf(panel),
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: Val::Percent(100.0),
+                    left: Val::Px(-size.0.x),
+                    right: Val::Px(-size.0.x),
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ))
+            .id();
+        let footer = commands
+            .spawn((
+                ChildOf(holder),
                 Footer::Box,
                 Node {
                     display: display(help.is_some() || prompt.is_some()),
-                    position_type: PositionType::Absolute,
-                    top: Val::Percent(100.0),
-                    // (Out to the panel's border.)
-                    left: Val::Px(-size.0.x),
-                    right: Val::Px(-size.0.x),
+                    width: Val::Percent(100.0),
+                    min_width: size.x(FOOTER_MIN_WIDTH),
+                    flex_shrink: 0.0,
                     margin: UiRect::top(size.y(FOOTER_GAP)),
                     padding: UiRect::axes(size.x(6), size.y(3)),
                     border: UiRect::axes(size.x(1), size.y(1)),

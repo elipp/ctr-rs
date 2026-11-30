@@ -57,6 +57,7 @@ mod fx;
 mod ghost;
 mod clock;
 mod heat;
+mod help;
 mod hud;
 mod hud_view;
 mod icon_grid;
@@ -128,7 +129,6 @@ mod unlit;
 mod version;
 mod weapon;
 mod weather;
-mod welcome;
 #[cfg(target_arch = "wasm32")]
 mod web;
 mod wheels;
