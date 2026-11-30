@@ -1576,12 +1576,7 @@ pub(crate) async fn run(
             let mut count_to: Option<Instant> = None;
             match m.countdown {
                 None => {
-                    if present.len() < 2 && m.started {
-                        return Err("Everyone else left the match".into());
-                    }
-                    if present.len() < 2 && now >= m.deadline {
-                        return Err("nobody else of the match came".into());
-                    }
+                    // (Alone, a match goes on: bots fill its races, and the queue its places.)
                     let waits = m.wait_next(now);
                     let hurried = m.hurry(&present, now);
                     if hurried {

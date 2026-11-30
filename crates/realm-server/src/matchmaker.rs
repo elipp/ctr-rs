@@ -25,6 +25,9 @@ const GATHER_S: u64 = 15;
 // TODO(matchmaking): back to 60 once there are players to gather: a pair races at once only to
 // test with two clients (2026-11-26). Then `a_pair_races` wants its tick before the wait again.
 const SMALL_AFTER_S: u64 = 1;
+/// A player still alone in the queue after this long gets a match of its own: bots fill it, and
+/// whoever queues next is let into its lobby.
+const ALONE_AFTER_S: u64 = 90;
 
 /// A decline (or a ready check let run out) keeps the key out of the queue this long, doubling
 /// with each further one within [`STRIKES_FORGOTTEN_S`], up to [`COOLDOWN_MAX_S`].
@@ -81,6 +84,9 @@ pub struct Waiting {
     pub nick: String,
     /// The lobby it wants back (`QueueEntry::rejoin`).
     pub rejoin: Option<u64>,
+    /// Its client races a match alone (with bots, its lobby open to the queue). An older one ends
+    /// the match, so it is never matched alone.
+    pub alone: bool,
     pub joined: u64,
     pub to: UnboundedSender<ToClient>,
 }
@@ -501,7 +507,8 @@ fn form(queued: &[Waiting], now: u64, held: impl Fn(&Waiting) -> bool) -> Option
         let waited = now.saturating_sub(oldest.joined);
         let due = group.len() >= score::matching::MAX_MATCH
             || (group.len() >= TARGET_MIN && waited >= GATHER_S)
-            || (group.len() >= 2 && waited >= SMALL_AFTER_S);
+            || (group.len() >= 2 && waited >= SMALL_AFTER_S)
+            || (group.len() == 1 && oldest.alone && waited >= ALONE_AFTER_S);
         if due {
             return Some(group);
         }
@@ -556,6 +563,7 @@ mod tests {
             net,
             nick: format!("p{n}"),
             rejoin: None,
+            alone: true,
             joined: 0,
             to,
         };
@@ -593,6 +601,26 @@ mod tests {
         assert_eq!(drain(&mut ra), [ToClient::Go { id: m.id }]);
         assert_eq!(drain(&mut rb), [ToClient::Go { id: m.id }]);
         assert!(mm.queued.is_empty() && mm.checks.is_empty());
+    }
+
+    #[test]
+    fn one_alone_races_bots_unless_its_client_cannot() {
+        let mut mm = Matchmaker::default();
+        let (a, mut ra) = waiting(1, Net::default());
+        let (mut old, mut rold) = waiting(2, Net::default());
+        old.version = "older".into();
+        old.alone = false;
+        mm.join(a, 0).unwrap();
+        mm.join(old, 0).unwrap();
+        mm.tick(ALONE_AFTER_S - 1);
+        assert!(found(&drain(&mut ra)).is_none());
+        mm.tick(ALONE_AFTER_S);
+        let messages = drain(&mut ra);
+        let m = found(&messages).unwrap();
+        assert_eq!(m.players.len(), 1);
+        assert_eq!(m.bots, FILL_TO);
+        mm.tick(10 * ALONE_AFTER_S);
+        assert!(found(&drain(&mut rold)).is_none());
     }
 
     #[test]
