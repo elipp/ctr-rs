@@ -412,12 +412,12 @@ fn touch() -> bool {
     false
 }
 
-/// The page's touch controls (`web/play.html`): a tap on the console opens the line, and the Menu
-/// button is top right. The line only opens from the keyboard (`command::open`), so it's Enter
+/// The page's touch controls (`web/play.html`): a tap on the console opens the line, wherever
+/// it is (it fades out). The line only opens from the keyboard (`command::open`), so it's Enter
 /// on a pad too.
 fn line() -> &'static str {
     if touch() {
-        "A tap on the console"
+        "A tap on the console/chat window area (lower left corner, roughly)"
     } else {
         "{key:Enter}"
     }
