@@ -27,7 +27,7 @@ const GATHER_S: u64 = 15;
 const SMALL_AFTER_S: u64 = 1;
 /// A player still alone in the queue after this long gets a match of its own: bots fill it, and
 /// whoever queues next is let into its lobby.
-const ALONE_AFTER_S: u64 = 90;
+const ALONE_AFTER_S: u64 = 60;
 
 /// A decline (or a ready check let run out) keeps the key out of the queue this long, doubling
 /// with each further one within [`STRIKES_FORGOTTEN_S`], up to [`COOLDOWN_MAX_S`].
