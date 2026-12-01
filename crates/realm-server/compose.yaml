@@ -13,9 +13,12 @@ services:
     restart: unless-stopped
     # Telegram alerts: set both in the environment or in the .env file (not committed). Left
     # unset, the realm runs without them.
+    # REALM_RELAYS: relay URLs to recommend to the clients (comma or space separated), there so
+    # that their domains stay out of the repository. Left unset, none.
     environment:
       - TG_BOT_TOKEN
       - TG_CHAT_ID
+      - REALM_RELAYS
     # SCORE_MAPS: the folder of .ctrmap the boards are for (built-in tracks exported from the
     # operator's disc), a path on the host, in the environment or the .env file. They can't ship
     # in the image. Restart to pick up new maps.
