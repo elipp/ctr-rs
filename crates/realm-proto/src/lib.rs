@@ -117,6 +117,9 @@ pub enum Request {
     /// under the id, as it was.
     Claim,
     List,
+    /// The relays the realm recommends besides iroh's public ones, as [`Response::Relays`]. (A
+    /// realm older than this closes the connection on it: it does not parse.)
+    Relays,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
@@ -125,6 +128,8 @@ pub enum Response {
     Ok,
     Rejected(Reject),
     Lobbies(Vec<Entry>),
+    /// Relay URLs, as the realm's operator configured them (unchecked: the client parses them).
+    Relays(Vec<String>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]

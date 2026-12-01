@@ -508,7 +508,7 @@ pub struct ConfigPlugin;
 
 impl Plugin for ConfigPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, no_gpu_clustering)
+        app.add_systems(Startup, (no_gpu_clustering, recommended_relays))
             .add_systems(
                 Update,
                 (apply, present_mode, window_mode, net_transport, msaa),
@@ -548,6 +548,11 @@ fn msaa(config: Res<Config>, mut cameras: Query<&mut Msaa>) {
             *msaa = config.msaa();
         }
     }
+}
+
+/// The realm's recommended relays join the config's for the sessions after they come.
+fn recommended_relays() {
+    net::fetch_recommended_relays(net::default_realm());
 }
 
 /// The network uses the relay only, or not, as the config says, from the next session on.

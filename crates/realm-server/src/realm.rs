@@ -39,6 +39,9 @@ pub struct Realm {
     lobbies: Mutex<Lobbies>,
     /// Told of the lobbies that open, race and close, if there is anywhere to tell.
     alerts: Option<Alerts>,
+    /// What [`Request::Relays`] answers: `REALM_RELAYS`, comma or space separated. From the
+    /// environment so that the relay's domain stays out of the repository.
+    relays: Vec<String>,
 }
 
 impl Realm {
@@ -46,6 +49,7 @@ impl Realm {
         Realm {
             lobbies: Mutex::default(),
             alerts,
+            relays: relays_from_env(),
         }
     }
 
@@ -175,6 +179,7 @@ impl Realm {
                 );
                 Response::Ok
             }
+            Request::Relays => Response::Relays(self.relays.clone()),
             Request::List => {
                 debug!(lobbies = lobbies.len(), "list requested");
                 Response::Lobbies(
@@ -202,6 +207,15 @@ impl Realm {
     pub fn len(&self) -> usize {
         self.lobbies.lock().unwrap().listed.len()
     }
+}
+
+fn relays_from_env() -> Vec<String> {
+    let text = std::env::var("REALM_RELAYS").unwrap_or_default();
+    let relays: Vec<String> = text.split([',', ' ']).filter(|url| !url.is_empty()).map(str::to_string).collect();
+    if !relays.is_empty() {
+        info!(?relays, "recommending relays");
+    }
+    relays
 }
 
 /// Removes the lobby of `id`, if `connection` is still the one that holds it.

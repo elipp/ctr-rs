@@ -69,12 +69,15 @@ pub(super) fn report(
                 let waited = waited.as_secs() as u32;
                 lobby.queue = Some(Queue::Searching { players, waited });
             }
+            // Quick play is casual: no ready check to answer, so the box (`match_found.rs`)
+            // never comes up. The server's check stays, for older clients and ranked.
             Event::Found(found) => {
+                lobby.answer_match(true);
                 lobby.queue = Some(Queue::Found {
                     found,
                     at: time.elapsed_secs(),
                     left: score::matching::ACCEPT_SECONDS,
-                    accepted: false,
+                    accepted: true,
                 });
             }
             Event::Next { track, left, votes, ready } => {

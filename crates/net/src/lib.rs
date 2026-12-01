@@ -34,7 +34,7 @@ pub use pending::{Pending, Stopped};
 pub use names::{CHAT_MAX, NICK_COOLDOWN, NICK_MAX, clean_chat, clean_nick, display_names, nick_char};
 pub use realm::{
     Browse, BrowseError, DEFAULT_LOBBY_NAME, DEFAULT_REALM, LOBBY_CAPACITY, MAX_LOBBY_NAME, Public, PublicLobby,
-    browse, default_realm, lobby_name,
+    browse, default_realm, fetch_recommended_relays, lobby_name,
 };
 pub use realm_proto::is_name_char as is_lobby_name_char;
 pub use ticket::Ticket;
@@ -98,6 +98,9 @@ pub fn set_relays(urls: &[String]) {
     *RELAYS.lock().unwrap() = relays;
 }
 
+/// The relays the realm recommends ([`realm::fetch_recommended_relays`]).
+static RECOMMENDED: Mutex<Vec<RelayUrl>> = Mutex::new(Vec::new());
+
 fn public_relays() -> RelayMap {
     iroh::defaults::prod::default_relay_map()
         .relays::<Vec<_>>()
@@ -111,7 +114,7 @@ fn public_relays() -> RelayMap {
 }
 
 /// The relays besides iroh's public ones, each once: those set with [`set_relays`], then the URLs
-/// in `CTR_RELAYS` (separated by commas or spaces).
+/// in `CTR_RELAYS` (separated by commas or spaces), then the realm's recommended ones.
 pub fn extra_relays() -> Vec<RelayUrl> {
     let from_env = std::env::var("CTR_RELAYS").unwrap_or_default();
     let from_env = from_env.split([',', ' ']).filter(|url| !url.is_empty()).filter_map(|url| {
@@ -120,7 +123,8 @@ pub fn extra_relays() -> Vec<RelayUrl> {
             .ok()
     });
     let mut all: Vec<RelayUrl> = Vec::new();
-    for url in RELAYS.lock().unwrap().iter().cloned().chain(from_env) {
+    let recommended = RECOMMENDED.lock().unwrap().clone();
+    for url in RELAYS.lock().unwrap().iter().cloned().chain(from_env).chain(recommended) {
         if !all.contains(&url) {
             all.push(url);
         }

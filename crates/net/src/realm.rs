@@ -278,7 +278,7 @@ async fn list(
                 return Err("asking the realm too often".into());
             }
             Response::Rejected(Reject::Full) => return Err("the realm is full".into()),
-            Response::Rejected(_) | Response::Lobbies(_) => {
+            Response::Rejected(_) | Response::Lobbies(_) | Response::Relays(_) => {
                 return Err("the realm answered nonsense".into());
             }
         }
@@ -313,7 +313,7 @@ async fn list(
                 Response::Rejected(Reject::NotListed | Reject::NothingToClaim) => {
                     return Err("the realm answered nonsense".into());
                 }
-                Response::Lobbies(_) => return Err("the realm answered nonsense".into()),
+                Response::Lobbies(_) | Response::Relays(_) => return Err("the realm answered nonsense".into()),
             },
         }
         tokio::select! {
@@ -325,7 +325,7 @@ async fn list(
                 let result = match ask(&connection, &Request::Transfer(*to.as_bytes())).await {
                     Ok(Response::Ok) => Ok(()),
                     Ok(Response::Rejected(why)) => Err(format!("the realm turned the handover down: {why:?}")),
-                    Ok(Response::Lobbies(_)) => Err("the realm answered nonsense".to_string()),
+                    Ok(Response::Lobbies(_) | Response::Relays(_)) => Err("the realm answered nonsense".to_string()),
                     Err(e) => Err(e.to_string()),
                 };
                 let handed = result.is_ok();
@@ -470,6 +470,32 @@ async fn fetch(realm: EndpointId, build: u32) -> Result<Vec<PublicLobby>, Browse
             })
         })
         .collect())
+}
+
+/// Asks `realm` for the relays it recommends, in the background, and adds them to
+/// [`crate::extra_relays`] for the endpoints built after the answer. A realm that is down, or too
+/// old to know the request, leaves them as they are.
+pub fn fetch_recommended_relays(realm: EndpointId) {
+    // (Dropped: the job runs on, detached, and keeps what it gets.)
+    let _ = Pending::spawn("realm relays", move || async move {
+        let fetch = async {
+            let endpoint = crate::dialer_builder().bind().await?;
+            let response = async {
+                let connection = endpoint.connect(EndpointAddr::new(realm), ALPN).await?;
+                let response = ask(&connection, &Request::Relays).await;
+                connection.close(0u32.into(), b"bye");
+                response
+            }
+            .await;
+            endpoint.close().await;
+            response
+        };
+        // (`/net info` shows what came: there is no log here to tell.)
+        if let Ok(Ok(Response::Relays(urls))) = n0_future::time::timeout(BROWSE_TIMEOUT, fetch).await {
+            let urls = urls.iter().filter_map(|url| crate::relay_url(url).ok()).collect();
+            *crate::RECOMMENDED.lock().unwrap() = urls;
+        }
+    });
 }
 
 #[cfg(test)]
