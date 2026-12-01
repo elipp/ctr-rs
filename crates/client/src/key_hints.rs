@@ -1,6 +1,6 @@
-//! A free drive's legend of the keys worth knowing, at the bottom right under the speedometer and
-//! the minimap: the racer menu and the menu. Only for our first player, whose keys those are.
-//! (Not retail.)
+//! The legend of the keys worth knowing while no race is on (a free drive, or a lobby between
+//! races), at the bottom right under the speedometer and the minimap: the racer menu and the menu.
+//! Only for our first player, whose keys those are. (Not retail.)
 
 use bevy::prelude::*;
 use render::font::Font;
@@ -34,10 +34,14 @@ impl Plugin for KeyHintsPlugin {
 }
 
 /// What to press, and what it does.
-fn legend(controls: &Controls, pad: bool) -> String {
+/// `character`: the racer menu opens (not while a lobby's cup locks the characters).
+fn legend(controls: &Controls, pad: bool, character: bool) -> String {
+    let menu = Prompt::new(PadGlyph::Start, KeyCode::Escape, "menu").text(pad);
+    if !character {
+        return menu;
+    }
     let racer_menu = Prompt::bound(PadGlyph::Select, controls.keys(Control::RacerMenu), "character");
-    let menu = Prompt::new(PadGlyph::Start, KeyCode::Escape, "menu");
-    format!("{}{ENTRY_GAP}{}", racer_menu.text(pad), menu.text(pad))
+    format!("{}{ENTRY_GAP}{menu}", racer_menu.text(pad))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -76,11 +80,9 @@ fn show(
     let touch = crate::web::has_touch();
     #[cfg(not(target_arch = "wasm32"))]
     let touch = false;
-    // (A lobby's free drive has its own things to say. A box up, the menu's, the help's,
-    // a racer menu, has the keys.)
+    // (A box up, the menu's, the help's, a racer menu, has the keys.)
     let boxed = panels.iter().any(|v| v.get());
-    let shown = view
-        .filter(|_| !touch && !boxed && !race_on.is_on() && !lobby.is_some_and(|l| l.is_open()));
+    let shown = view.filter(|_| !touch && !boxed && !race_on.is_on());
     for (_, mut visibility) in &mut blocks {
         visibility.set_if_neq(if shown.is_some() {
             Visibility::Inherited
@@ -95,7 +97,8 @@ fn show(
         Device::Keys(controls) => controls,
         _ => &config.controls,
     };
-    let wanted = legend(controls, last.pad_of(&view.device));
+    let character = !lobby.is_some_and(|l| l.characters_locked());
+    let wanted = legend(controls, last.pad_of(&view.device), character);
     for mut text in &mut texts {
         if text.text != wanted {
             text.text = wanted.clone();
