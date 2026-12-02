@@ -549,6 +549,7 @@ pub(crate) fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut subtract_materials: ResMut<Assets<SubtractMaterial>>,
     mut billboard_materials: ResMut<Assets<crate::billboard::BillboardMaterial>>,
+    mut cloth_materials: ResMut<Assets<crate::banner::ClothMaterial>>,
     driving: Option<Res<drive::Drive>>,
     kart_parts: Res<crate::KartParts>,
     start: Option<Res<ViewerStart>>,
@@ -671,6 +672,7 @@ pub(crate) fn setup(
         &mut meshes,
         &mut materials,
         &mut subtract_materials,
+        &mut cloth_materials,
         crate_bias.0,
         track.1,
         // (Its instance numbers are the 1P LEVs'.)

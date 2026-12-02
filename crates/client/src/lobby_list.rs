@@ -81,12 +81,13 @@ fn build(
     } else {
         0
     };
-    // The free places stand for the bots too: a bot drives any no player takes.
-    let bots = if players.is_empty() || lobby.matched_waiting(&race_on) {
+    let bots = if players.is_empty() {
         (0, String::new())
     } else {
         (lobby.next_bots(), lobby.next_bots_kind())
     };
+    // Quick play: the free places stand for the bots, as anyone the queue sends takes one.
+    let open_bot = format!("{OPEN} (bot)");
     for (entity, list) in &lists {
         if list.0 == players
             && list.1 == watchers
@@ -139,13 +140,14 @@ fn build(
         let color = if row.you { HIGHLIGHT } else { Color::WHITE };
         spawn_beside(&mut commands, portrait, &row.name, color, row.host, row.ready, hint);
     }
-    for n in players.len()..players.len() + free {
-        let y = FIRST_Y + n as f32 * SLOT;
+    for n in 0..free {
+        let y = FIRST_Y + (players.len() + n) as f32 * SLOT;
         let place = spawn_empty_portrait(&mut commands, column, Vec2::new(X, y), SCALE);
-        spawn_beside(&mut commands, place, OPEN, DIM, false, false, None);
+        let text = if n < bots.0 { &open_bot } else { OPEN };
+        spawn_beside(&mut commands, place, text, DIM, false, false, None);
     }
     let mut below = FIRST_Y + (players.len() + free) as f32 * SLOT + WATCHER_GAP;
-    if bots.0 > 0 {
+    if bots.0 > 0 && free == 0 {
         let count = match bots.0 {
             1 => "+1 bot".to_string(),
             n => format!("+{n} bots"),

@@ -556,6 +556,7 @@ pub fn spawn(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     subtract_materials: &mut Assets<SubtractMaterial>,
+    cloth_materials: &mut Assets<crate::banner::ClothMaterial>,
     crate_bias: f32,
     level_id: LevelId,
     fix_crates: bool,
@@ -603,19 +604,28 @@ pub fn spawn(
             None => [inst.scale.x, inst.scale.y, inst.scale.z],
         };
         // The banner waves from flat.
-        let banner = inst.model_name == "startbanner";
-        let flat;
-        let frame = if banner {
-            flat = crate::banner::flat(frame);
-            &flat
-        } else {
-            frame
-        };
+        if inst.model_name == "startbanner" {
+            let transform = Transform::from_translation(Vec3::from(to_world(inst.pos)))
+                .with_rotation(rotation_of(inst.rot));
+            crate::banner::spawn(
+                header,
+                &crate::banner::flat(frame),
+                vram,
+                inst_scale,
+                transform,
+                Vec3::from(to_world(level.driver_spawns[0].pos)),
+                level_id,
+                commands,
+                images,
+                meshes,
+                cloth_materials,
+            );
+            continue;
+        }
         // The mesh of a model at a scale is the same for every instance of it (the crates of a
-        // level are dozens), so it is built once. The flame jet is lit per instance and the
-        // banner is laid flat: those are built each time. (Their atlases are shared all the same,
-        // by their texels.)
-        let cacheable = !banner && inst.model_name != "flamejet";
+        // level are dozens), so it is built once. The flame jet is lit per instance: it is built
+        // each time. (Its atlases are shared all the same, by their texels.)
+        let cacheable = inst.model_name != "flamejet";
         let key = (inst.model, inst_scale);
         let (mut parts, atlas) = match cacheable.then(|| built.get(&key)).flatten() {
             Some(cached) => cached.clone(),
@@ -807,7 +817,6 @@ pub fn spawn(
                 0,
             );
         }
-        let cloth = banner.then(|| parts.clone());
         let parts = spawn_parts(
             parts,
             base,
@@ -819,12 +828,6 @@ pub fn spawn(
             subtract_materials,
             0,
         );
-        if let Some(cloth) = cloth {
-            commands.spawn(crate::banner::Cloth::new(
-                header, frame, inst_scale, &cloth, &parts,
-            ));
-            continue;
-        }
         if header
             .animations
             .first()

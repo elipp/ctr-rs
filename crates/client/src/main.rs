@@ -352,6 +352,7 @@ fn main() {
                 props::place_hazards,
                 fire::update,
                 banner::wave_cloths,
+                banner::advertise,
             )
                 .chain(),
         );
@@ -407,6 +408,7 @@ fn main() {
     ));
     app.add_plugins((
         wheels::WheelsPlugin,
+        banner::BannerPlugin,
         podium::PodiumPlugin,
         ordered::OrderedPlugin,
     ));

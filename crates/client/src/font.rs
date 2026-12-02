@@ -24,13 +24,13 @@ use crate::pad_glyph::{self, PadGlyph};
 /// Inconsolata Bold, which [`register_bold`] puts in.
 pub const BOLD: Handle<bevy::text::Font> = bevy::asset::uuid_handle!("3b6f1c52-8e0d-4a8f-9a4e-6c1d2f7b9e10");
 
+/// Inconsolata Bold's file, which [`BOLD`] is made from and pictures are drawn with (`banner.rs`).
+pub const BOLD_TTF: &[u8] = include_bytes!("../fonts/Inconsolata-Bold.ttf");
+
 /// Puts [`BOLD`] in the font assets.
 pub fn register_bold(fonts: &mut Assets<bevy::text::Font>) {
     fonts
-        .insert(
-            BOLD.id(),
-            bevy::text::Font::from_bytes(include_bytes!("../fonts/Inconsolata-Bold.ttf").to_vec()),
-        )
+        .insert(BOLD.id(), bevy::text::Font::from_bytes(BOLD_TTF.to_vec()))
         .expect("the bold font's handle is free");
 }
 

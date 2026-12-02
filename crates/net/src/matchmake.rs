@@ -17,7 +17,7 @@ use score::{Action, Auth};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::peers::Role;
-use crate::{CHARACTERS, Command, Error, Event, Io, MAX_PLAYERS, RetailBots, Rules, Ticket};
+use crate::{CHARACTERS, Command, Error, Event, Io, LobbyBots, MAX_PLAYERS, RetailBots, Rules, Ticket};
 
 /// How long the first net report may take: past it the queue goes without (the worst NAT).
 const REPORT_WAIT: Duration = Duration::from_secs(3);
@@ -25,6 +25,9 @@ const REPORT_WAIT: Duration = Duration::from_secs(3);
 /// How long after the match goes its coordinator waits for everyone to come in, before the
 /// ready check counts whoever did (alone too).
 const JOIN_DEADLINE: Duration = Duration::from_secs(30);
+
+/// A match's bots: retail's, at this `vehicle::bot::difficulty_level`.
+const BOT_DIFFICULTY: u16 = vehicle::bot::difficulty_level::MEDIUM as u16;
 
 /// How long after a match's lobby is up, or after its race, its next race starts: everyone
 /// still in the lobby races it.
@@ -149,9 +152,15 @@ impl Matchmade {
         free.truncate(count);
         RetailBots {
             characters: free,
-            difficulty: vehicle::bot::difficulty_level::MEDIUM as u16,
+            difficulty: BOT_DIFFICULTY,
             cup: false,
         }
+    }
+
+    /// What the lobby tells of [`Matchmade::retail_bots`], for its open places.
+    // (Exact while `fill` is `MAX_PLAYERS`: `count` is capped by the room left, not filled up to.)
+    pub(crate) fn shown_bots(&self) -> LobbyBots {
+        LobbyBots { count: self.fill, retail: true, difficulty: BOT_DIFFICULTY }
     }
 
     /// When the host has to look at the start again: the countdown's end, the first race's

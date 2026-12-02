@@ -1910,10 +1910,7 @@ const DISABLED: Gradient = Gradient {
     top: [0x80, 0x80, 0x80],
     bottom: [0x50, 0x50, 0x50],
 };
-const DISABLED_PICKED: Gradient = Gradient {
-    top: [0xc0, 0xc0, 0xc0],
-    bottom: [0x80, 0x80, 0x80],
-};
+const DISABLED_PICKED: Gradient = Gradient::GREY;
 
 /// A box over the game: the menu's panel, or the racer menu's (`drive/chooser.rs`). What the HUD
 /// keeps out of the way of goes by it (`key_hints.rs`).

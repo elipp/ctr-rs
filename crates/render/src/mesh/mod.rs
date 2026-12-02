@@ -3,6 +3,7 @@
 
 mod atlas;
 mod classify;
+mod cloth;
 mod level;
 mod model;
 #[cfg(test)]
@@ -11,6 +12,7 @@ mod tests;
 use loader::lev::SVec3;
 
 pub use atlas::Atlas;
+pub use cloth::{ClothMesh, cloth_mesh};
 pub use classify::{TURBO_PAD_EXTRA_BIAS, is_collision_wall, is_turbo_pad, turbo_pad_visuals};
 pub use level::{AnimatedFace, Animation, LevelMesh, SceneryCorner, WaterCorner, level_mesh};
 pub use model::{ModelMesh, model_mesh, model_positions, model_vertices};
