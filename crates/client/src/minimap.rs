@@ -248,7 +248,7 @@ fn show(
             // are the other players too.) A player's ghost flickers between Crash's blue and
             // Cortex's red every frame (`UI_Map_DrawGhosts`); the world record's is out of step
             // with ours, so that the two read apart.
-            let (image, color) = match dot {
+            let (image, ps1_color) = match dot {
                 Dot::Ghost(source) => {
                     let phase = (source == crate::ghost::Source::World) as u32;
                     let tick = sim.race.objects.ticks().wrapping_add(phase) & 1;
@@ -258,9 +258,9 @@ fn show(
                 Dot::Kart(_) if flash => (&images.player, DOT_COLORS[character]),
                 Dot::Kart(_) => (&images.player, Color::WHITE),
             };
-            let world = |v: i32| v as f32 / 256.0;
+            let color = hud::ps1_tint(ps1_color);
             let (fx, fy) =
-                dot_position(&map.layout, map.size, world(d.pos_curr.x), world(d.pos_curr.z));
+                dot_position(&map.layout, map.size, d.pos_curr.x, d.pos_curr.z);
             let node = Node {
                 position_type: PositionType::Absolute,
                 left: Val::Percent(fx * 100.0),

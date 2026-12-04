@@ -152,7 +152,8 @@ fn build(
     let whole = Rect::new(0.0, 0.0, 1.0, 1.0);
     let star_rim = star_size.as_vec2().recip();
     let mut star = |earned| materials.add(BadgeMaterial::new(&star, whole, star_rim, earned));
-    let stars = [star(Some(N_TROPY_STAR)), star(Some(N_OXIDE_STAR))];
+    let ps1 = |corners: Corners| Some(corners.map(crate::hud::ps1_tint));
+    let stars = [star(ps1(N_TROPY_STAR)), star(ps1(N_OXIDE_STAR))];
     let star_socket = star(None);
     let tiers = TIERS.len() as f32;
     let relic_rim = Vec2::new(1.0 / tiers, 1.0) / RELIC_TEXELS as f32;
@@ -255,8 +256,8 @@ fn capture(
     commands.insert_resource(RelicCapture { stage, frames: 0 });
 }
 
-/// Track `id`'s badges in `parent`, in a box as wide whatever is earned, so the rows' pictures
-/// stay in a column.
+/// Track `id`'s badges in `parent`, a relic and two stars side by side, the same size whatever
+/// is earned.
 pub(crate) fn spawn(
     commands: &mut Commands,
     parent: Entity,
@@ -264,14 +265,12 @@ pub(crate) fn spawn(
     size: &TexelSize,
     badges: Option<&TrackBadges>,
 ) {
-    let star_size = badges.map_or(UVec2::ZERO, |b| b.star_size);
     let holder = commands
         .spawn((
             ChildOf(parent),
             Node {
                 align_items: AlignItems::Center,
                 column_gap: size.x(STAR_GAP),
-                margin: UiRect::left(size.x(4)),
                 ..default()
             },
             Pickable::IGNORE,
@@ -289,19 +288,9 @@ pub(crate) fn spawn(
             Pickable::IGNORE,
         ))
         .id();
-    let stars = commands
-        .spawn((
-            ChildOf(holder),
-            Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: size.y(STAR_GAP),
-                width: size.x(star_size.x as usize),
-                ..default()
-            },
-            Pickable::IGNORE,
-        ))
-        .id();
     let Some(badges) = badges else {
+        // (The stars' column too, so the rows' badges line up once they are drawn.)
+        spawn_stars(commands, holder, id, None, size, None);
         return;
     };
     let laps = race::DEFAULT_LAPS;
@@ -322,7 +311,37 @@ pub(crate) fn spawn(
             Pickable::IGNORE,
         ));
     }
-    let trial = best(Kind::TimeTrial);
+    spawn_stars(commands, holder, id, best(Kind::TimeTrial), size, Some(badges));
+}
+
+/// Track `id`'s time-trial stars in `parent`, one over the other: retail's ghosts' that our
+/// time-trial best `trial` beats, and a socket for each it doesn't. Empty but as wide without
+/// `badges`.
+pub(crate) fn spawn_stars(
+    commands: &mut Commands,
+    parent: Entity,
+    id: u32,
+    trial: Option<i32>,
+    size: &TexelSize,
+    badges: Option<&TrackBadges>,
+) {
+    let star_size = badges.map_or(UVec2::ZERO, |b| b.star_size);
+    let stars = commands
+        .spawn((
+            ChildOf(parent),
+            Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: size.y(STAR_GAP),
+                width: size.x(star_size.x as usize),
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .id();
+    let Some(badges) = badges else {
+        return;
+    };
+    let laps = race::DEFAULT_LAPS;
     for ghost in [Ghost::NTropy, Ghost::NOxide] {
         if race::trial::time(id, laps, ghost).is_none() {
             continue;

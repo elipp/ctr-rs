@@ -13,7 +13,7 @@ pub const STAR_ICON: usize = 0x37;
 
 /// The star from a racer pack's `groups`. `None` if the pack lacks it.
 pub fn star_image(groups: &[IconGroup], vram: &Vram) -> Option<Atlas> {
-    hud_icons::tintable_icon(groups, vram, ICON_GROUP, STAR_ICON)
+    hud_icons::group_icon_at(groups, vram, ICON_GROUP, STAR_ICON)
 }
 
 #[cfg(test)]

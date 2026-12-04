@@ -30,12 +30,22 @@ pub const PLAYER_DOT: usize = 0x32;
 /// `UI_MAP_ICON_Y_OFFSET`
 const ICON_Y_OFFSET: f32 = 16.0;
 
-/// Where the dot of a kart at world `x`, `z` has its top left corner, as fractions of the
-/// picture's width and height from its top left; `picture` is the picture's size in texels. The
-/// level's layout is in retail's screen space, with the picture's bottom right at [`RIGHT`],
-/// [`BOTTOM`]. Snapped to the picture's texels, so that a dot steps across the map as the PS1's
-/// does instead of gliding.
-pub fn dot_position(map: &Minimap, picture: (usize, usize), x: f32, z: f32) -> (f32, f32) {
+/// Whether a dot steps across the map a texel at a time, as the PS1's does, or glides.
+pub const DOTS_STEP: bool = true;
+
+/// Where the dot of a kart at world `x`, `z` (retail's `pos`, in 1/256 units) has its top left
+/// corner, as fractions of the picture's width and height from its top left; `picture` is the
+/// picture's size in texels. As `UI_Map_GetIconPos` (one player) places it on retail's screen,
+/// where the level's layout is, with the picture's bottom right at [`RIGHT`], [`BOTTOM`]; on
+/// whole texels as retail rounds them if [`DOTS_STEP`].
+pub fn dot_position(map: &Minimap, picture: (usize, usize), x: i32, z: i32) -> (f32, f32) {
+    // Retail's `pos >> 8`, and `(s32)((u32)pos * size) / range` going towards 0. (Its product
+    // wraps too, which no track comes near.)
+    let world = |pos: i32| {
+        let pos = pos as f32 / 256.0;
+        if DOTS_STEP { pos.floor() } else { pos }
+    };
+    let (x, z) = (world(x), world(z));
     let range_x = (map.world_end.0 - map.world_start.0) as f32;
     let range_z = (map.world_end.1 - map.world_start.1) as f32;
     let (size_x, size_y) = (map.icon_size.0 as f32, map.icon_size.1 as f32);
@@ -44,7 +54,10 @@ pub fn dot_position(map: &Minimap, picture: (usize, usize), x: f32, z: f32) -> (
         map.icon_start.1 as f32 - ICON_Y_OFFSET,
     );
     // Not taken from the world start first: the layout's icon start is the world's origin.
-    let scale = |pos: f32, range: f32, size: f32| if range == 0.0 { 0.0 } else { pos * size / range };
+    let scale = |pos: f32, range: f32, size: f32| {
+        let texels = if range == 0.0 { 0.0 } else { pos * size / range };
+        if DOTS_STEP { texels.trunc() } else { texels }
+    };
     let across = |pos, range| scale(pos, range, size_x);
     let down = |pos, range| scale(pos, range, size_y * 2.0);
     let (sx, sy) = match map.mode {
@@ -55,7 +68,7 @@ pub fn dot_position(map: &Minimap, picture: (usize, usize), x: f32, z: f32) -> (
     };
     let (w, h) = (picture.0 as f32, picture.1 as f32);
     let (left, top) = (RIGHT as f32 - w, BOTTOM as f32 - h);
-    ((sx - left).floor() / w, (sy - top).floor() / h)
+    ((sx - left) / w, (sy - top) / h)
 }
 
 /// An icon's size in texels, `u1 - u0` by `v2 - v0`.
@@ -112,7 +125,7 @@ pub fn map_image(icons: &[Icon], vram: &Vram, top: bool) -> Option<Atlas> {
 /// Dot `id` of the racer pack's `groups`, for the UI to tint per kart. `None` if the pack lacks
 /// it.
 pub fn dot_image(groups: &[IconGroup], vram: &Vram, id: usize) -> Option<Atlas> {
-    crate::hud_icons::tintable_icon(groups, vram, ICON_GROUP, id)
+    crate::hud_icons::group_icon_at(groups, vram, ICON_GROUP, id)
 }
 
 #[cfg(test)]
@@ -144,11 +157,15 @@ mod tests {
             ((fx * 100.0).round() as i32 + 400, (fy * 50.0).round() as i32 + 145)
         };
         // Across: 300 * 100 / 2000 = 15; down: 800 * 50 * 2 / 4000 = 20, from 150 - 16.
-        assert_eq!(at(0, 300.0, 800.0), (415, 154));
+        assert_eq!(at(0, 300 << 8, 800 << 8), (415, 154));
         // A quarter turn: z across (800 * 100 / 4000), x down (300 * 100 / 2000).
-        assert_eq!(at(1, 300.0, 800.0), (380, 149));
-        assert_eq!(at(2, 300.0, 800.0), (385, 114));
-        assert_eq!(at(3, 300.0, 800.0), (420, 119));
+        assert_eq!(at(1, 300 << 8, 800 << 8), (380, 149));
+        assert_eq!(at(2, 300 << 8, 800 << 8), (385, 114));
+        assert_eq!(at(3, 300 << 8, 800 << 8), (420, 119));
+        // The quotient goes towards 0, as in C.
+        if DOTS_STEP {
+            assert_eq!(at(0, -301 << 8, 0), (385, 134));
+        }
     }
 
     #[test]

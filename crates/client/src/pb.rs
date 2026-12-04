@@ -3,6 +3,9 @@
 //! is stored: a best's time is whatever our sim makes of its run, so a sim change re-times (or
 //! voids) old bests instead of leaving stale times next to runs that no longer make them.
 
+use std::collections::HashMap;
+use std::sync::Mutex;
+
 use bevy::prelude::*;
 use race::solo::{Ghost, Kind, Outcome, Run};
 
@@ -122,7 +125,11 @@ impl Timed {
         }
     }
 
+    /// Every change to a best writes its `.time`, so this is where [`BESTS`] forgets it.
     fn save(&self) {
+        if let Ok(mut bests) = BESTS.lock() {
+            bests.remove(&(self.kind, self.map_hash, self.laps));
+        }
         let name = format!("{}.time", stem(self.kind, self.map_hash, self.laps));
         if let Err(e) = store::save(&name, &self.to_bytes()) {
             warn!("personal best {name}: {e}");
@@ -216,9 +223,21 @@ pub fn best(level: &loader::lev::Level, sim: &Sim, race: &CurrentRace) -> Option
     timed.outcome
 }
 
+/// What [`best_on`] found, by kind, map hash and laps: the track select's rows and the free
+/// drive's HUD ask for every track's on each rebuild or frame, and a look reads two files (or
+/// replays the run).
+static BESTS: std::sync::LazyLock<Mutex<HashMap<(Kind, u64, u8), Option<Outcome>>>> =
+    std::sync::LazyLock::new(Default::default);
+
 /// The time of the stored best of `kind` over `laps` on track `id`, whatever level is loaded.
 pub fn best_on(id: u32, kind: Kind, laps: u8) -> Option<Outcome> {
-    stored_on(id, kind, laps)?.1.outcome
+    let key = (kind, crate::maps::hash(id)?, laps);
+    if let Some(&outcome) = BESTS.lock().ok()?.get(&key) {
+        return outcome;
+    }
+    let outcome = stored_on(id, kind, laps).and_then(|(_, timed)| timed.outcome);
+    BESTS.lock().ok()?.insert(key, outcome);
+    outcome
 }
 
 /// The stored best of `kind` over `laps` on track `id`, and its [`Timed`], whatever level is

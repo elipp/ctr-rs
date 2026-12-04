@@ -93,23 +93,6 @@ pub fn group_icon_at(
     Some(strip_of(&[Some(icon)], vram, width, height, false))
 }
 
-/// [`group_icon_at`] for the UI to tint (`ImageNode::color`): twice as bright as stored, as the
-/// PS1's tint goes up to double (`colour / 128`) and a multiply only down.
-pub fn tintable_icon(
-    groups: &[IconGroup],
-    vram: &Vram,
-    group_id: i16,
-    index: usize,
-) -> Option<Atlas> {
-    let mut atlas = group_icon_at(groups, vram, group_id, index)?;
-    for texel in atlas.rgba.chunks_mut(4) {
-        for c in &mut texel[..3] {
-            *c = c.saturating_mul(2);
-        }
-    }
-    Some(atlas)
-}
-
 /// The icons' texels, those with the STP bit [`half_transparent`] if `half` is set.
 fn strip_of(
     icons: &[Option<&Icon>],
