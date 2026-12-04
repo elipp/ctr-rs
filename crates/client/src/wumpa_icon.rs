@@ -188,6 +188,21 @@ impl HudModel {
         materials: &mut Assets<StandardMaterial>,
         subtract_materials: &mut Assets<SubtractMaterial>,
     ) {
+        self.spawn_on(LAYER, transform, pivot, commands, meshes, materials, subtract_materials);
+    }
+
+    /// [`HudModel::spawn`] on render layer `layer`, for a camera of its own.
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_on(
+        &self,
+        layer: usize,
+        transform: Transform,
+        pivot: Entity,
+        commands: &mut Commands,
+        meshes: &mut Assets<Mesh>,
+        materials: &mut Assets<StandardMaterial>,
+        subtract_materials: &mut Assets<SubtractMaterial>,
+    ) {
         crate::spawn_parts(
             self.parts.clone(),
             &self.base,
@@ -197,7 +212,7 @@ impl HudModel {
             meshes,
             materials,
             subtract_materials,
-            LAYER,
+            layer,
         );
     }
 }

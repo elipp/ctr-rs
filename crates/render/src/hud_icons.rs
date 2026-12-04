@@ -72,14 +72,42 @@ pub fn strip_named(
 /// The first icon of group `group_id` in a racer pack's `groups`, at its own size. `None` if the
 /// pack lacks the group.
 pub fn group_icon(groups: &[IconGroup], vram: &Vram, group_id: i16) -> Option<Atlas> {
+    group_icon_at(groups, vram, group_id, 0)
+}
+
+/// Icon `index` of group `group_id` in a racer pack's `groups`, at its own size and untinted.
+/// `None` if the pack lacks it.
+pub fn group_icon_at(
+    groups: &[IconGroup],
+    vram: &Vram,
+    group_id: i16,
+    index: usize,
+) -> Option<Atlas> {
     let icon = groups
         .iter()
         .find(|g| g.group_id == group_id)?
         .icons
-        .first()?;
+        .get(index)?;
     let [(u0, v0), (u1, _), (_, v2), _] = icon.layout.uv;
     let (width, height) = (u1.wrapping_sub(u0) as usize, v2.wrapping_sub(v0) as usize);
     Some(strip_of(&[Some(icon)], vram, width, height, false))
+}
+
+/// [`group_icon_at`] for the UI to tint (`ImageNode::color`): twice as bright as stored, as the
+/// PS1's tint goes up to double (`colour / 128`) and a multiply only down.
+pub fn tintable_icon(
+    groups: &[IconGroup],
+    vram: &Vram,
+    group_id: i16,
+    index: usize,
+) -> Option<Atlas> {
+    let mut atlas = group_icon_at(groups, vram, group_id, index)?;
+    for texel in atlas.rgba.chunks_mut(4) {
+        for c in &mut texel[..3] {
+            *c = c.saturating_mul(2);
+        }
+    }
+    Some(atlas)
 }
 
 /// The icons' texels, those with the STP bit [`half_transparent`] if `half` is set.

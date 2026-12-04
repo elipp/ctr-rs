@@ -20,6 +20,7 @@ pub mod shield;
 pub mod speedometer;
 pub mod submerge;
 pub mod track_thumbnails;
+pub mod time_trial_stars;
 pub mod tracker;
 pub mod weapons;
 pub mod weather;

@@ -805,6 +805,7 @@ struct Art<'w> {
     textures: Res<'w, crate::Textures>,
     images: ResMut<'w, Assets<Image>>,
     pictures: ResMut<'w, TrackPictures>,
+    badges: Option<Res<'w, crate::track_badges::TrackBadges>>,
 }
 
 const ARROW: usize = 4;
@@ -2180,6 +2181,7 @@ fn spawn(
             }
             Kind::TrackPicture(id) => {
                 spawn_track_picture(commands, value_cell, i, id, look, size, art);
+                crate::track_badges::spawn(commands, value_cell, id, size, art.badges.as_deref());
             }
             Kind::Button => {}
         }

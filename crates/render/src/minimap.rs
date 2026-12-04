@@ -28,43 +28,34 @@ pub const BOT_DOT: usize = 0x31;
 pub const PLAYER_DOT: usize = 0x32;
 
 /// `UI_MAP_ICON_Y_OFFSET`
-const ICON_Y_OFFSET: i32 = 0x10;
+const ICON_Y_OFFSET: f32 = 16.0;
 
-/// The colours of the characters' dots (`data.colors` from `CRASH_BLUE` on), `0xBBGGRR`, by
-/// character.
-pub const CHARACTER_COLORS: [u32; 16] = [
-    0xF56600, 0xF6, 0xDC5B, 0xF500F5, 0xFF00A9, 0xCCAA, 0xE6E600, 0xFF0055, 0x806040, 0xD3E6,
-    0x7FFF, 0x4797CC, 0xFFBF40, 0xFFFFFF, 0x808080, 0x50E680,
-];
-
-/// `WHITE`, which a player's dot flashes to.
-pub const WHITE: u32 = 0xFFFFFF;
-
-/// Where on retail's screen the dot of a kart at world `x`, `z` has its top left corner
-/// (`UI_Map_GetIconPos`, one player). Like retail, the position is not taken from the map's world
-/// start before it is scaled.
-pub fn icon_pos(map: &Minimap, x: i32, z: i32) -> (i32, i32) {
-    let range_x = map.world_end.0 as i32 - map.world_start.0 as i32;
-    let range_y = map.world_end.1 as i32 - map.world_start.1 as i32;
-    let (size_x, size_y) = (map.icon_size.0 as i32, map.icon_size.1 as i32);
-    let (start_x, origin_y) = (
-        map.icon_start.0 as i32,
-        map.icon_start.1 as i32 - ICON_Y_OFFSET,
+/// Where the dot of a kart at world `x`, `z` has its top left corner, as fractions of the
+/// picture's width and height from its top left; `picture` is the picture's size in texels. The
+/// level's layout is in retail's screen space, with the picture's bottom right at [`RIGHT`],
+/// [`BOTTOM`]. Snapped to the picture's texels, so that a dot steps across the map as the PS1's
+/// does instead of gliding.
+pub fn dot_position(map: &Minimap, picture: (usize, usize), x: f32, z: f32) -> (f32, f32) {
+    let range_x = (map.world_end.0 - map.world_start.0) as f32;
+    let range_z = (map.world_end.1 - map.world_start.1) as f32;
+    let (size_x, size_y) = (map.icon_size.0 as f32, map.icon_size.1 as f32);
+    let (start_x, start_y) = (
+        map.icon_start.0 as f32,
+        map.icon_start.1 as f32 - ICON_Y_OFFSET,
     );
-    // `(s32)((u32)pos * size) / range`: the product wraps, and the quotient goes towards 0.
-    let across = |pos: i32, range: i32| pos.wrapping_mul(size_x).checked_div(range).unwrap_or(0);
-    let down = |pos: i32, range: i32| {
-        pos.wrapping_mul(size_y)
-            .wrapping_mul(2)
-            .checked_div(range)
-            .unwrap_or(0)
+    // Not taken from the world start first: the layout's icon start is the world's origin.
+    let scale = |pos: f32, range: f32, size: f32| if range == 0.0 { 0.0 } else { pos * size / range };
+    let across = |pos, range| scale(pos, range, size_x);
+    let down = |pos, range| scale(pos, range, size_y * 2.0);
+    let (sx, sy) = match map.mode {
+        0 => (start_x + across(x, range_x), start_y + down(z, range_z)),
+        1 => (start_x - across(z, range_z), start_y + down(x, range_x)),
+        2 => (start_x - across(x, range_x), start_y - down(z, range_z)),
+        _ => (start_x + across(z, range_z), start_y - down(x, range_x)),
     };
-    match map.mode {
-        0 => (start_x + across(x, range_x), origin_y + down(z, range_y)),
-        1 => (start_x - across(z, range_y), origin_y + down(x, range_x)),
-        2 => (start_x - across(x, range_x), origin_y - down(z, range_y)),
-        _ => (start_x + across(z, range_y), origin_y - down(x, range_x)),
-    }
+    let (w, h) = (picture.0 as f32, picture.1 as f32);
+    let (left, top) = (RIGHT as f32 - w, BOTTOM as f32 - h);
+    ((sx - left).floor() / w, (sy - top).floor() / h)
 }
 
 /// An icon's size in texels, `u1 - u0` by `v2 - v0`.
@@ -118,33 +109,10 @@ pub fn map_image(icons: &[Icon], vram: &Vram, top: bool) -> Option<Atlas> {
     })
 }
 
-/// Dot `id` of the racer pack's `groups` tinted `color` (`0xBBGGRR`) as the PS1 tints a texture:
-/// each channel times the colour's over 128. Opaque, as retail draws it. `None` if the pack lacks
+/// Dot `id` of the racer pack's `groups`, for the UI to tint per kart. `None` if the pack lacks
 /// it.
-pub fn dot_image(groups: &[IconGroup], vram: &Vram, id: usize, color: u32) -> Option<Atlas> {
-    let icon = groups
-        .iter()
-        .find(|g| g.group_id == ICON_GROUP)?
-        .icons
-        .get(id)?;
-    let (width, height) = size(icon);
-    let tint = [color & 0xff, color >> 8 & 0xff, color >> 16 & 0xff];
-    let mut rgba = vec![0u8; width * height * 4];
-    for (x, y, texel) in texels(icon, vram) {
-        let Some((c, _)) = texel else {
-            continue;
-        };
-        let at = (y * width + x) * 4;
-        for k in 0..3 {
-            rgba[at + k] = (c[k] as u32 * tint[k] / 128).min(255) as u8;
-        }
-        rgba[at + 3] = 255;
-    }
-    Some(Atlas {
-        width,
-        height,
-        rgba,
-    })
+pub fn dot_image(groups: &[IconGroup], vram: &Vram, id: usize) -> Option<Atlas> {
+    crate::hud_icons::tintable_icon(groups, vram, ICON_GROUP, id)
 }
 
 #[cfg(test)]
@@ -170,14 +138,17 @@ mod tests {
 
     #[test]
     fn dots_turn_with_the_map() {
+        // The picture's top left on retail's screen is (400, 145).
+        let at = |mode, x, z| {
+            let (fx, fy) = dot_position(&map(mode), (100, 50), x, z);
+            ((fx * 100.0).round() as i32 + 400, (fy * 50.0).round() as i32 + 145)
+        };
         // Across: 300 * 100 / 2000 = 15; down: 800 * 50 * 2 / 4000 = 20, from 150 - 16.
-        assert_eq!(icon_pos(&map(0), 300, 800), (415, 154));
+        assert_eq!(at(0, 300.0, 800.0), (415, 154));
         // A quarter turn: z across (800 * 100 / 4000), x down (300 * 100 / 2000).
-        assert_eq!(icon_pos(&map(1), 300, 800), (380, 149));
-        assert_eq!(icon_pos(&map(2), 300, 800), (385, 114));
-        assert_eq!(icon_pos(&map(3), 300, 800), (420, 119));
-        // The quotient goes towards 0, as in C.
-        assert_eq!(icon_pos(&map(0), -301, 0), (385, 134));
+        assert_eq!(at(1, 300.0, 800.0), (380, 149));
+        assert_eq!(at(2, 300.0, 800.0), (385, 114));
+        assert_eq!(at(3, 300.0, 800.0), (420, 119));
     }
 
     #[test]
@@ -195,7 +166,7 @@ mod tests {
         let pack = big.read(&mut disc, BigIndex::ARCADE_1P_PACK.get()).unwrap();
         let groups = parse_groups(&DramFile::parse(&pack).unwrap()).unwrap();
         for id in [BOT_DOT, PLAYER_DOT] {
-            let dot = dot_image(&groups, &vram, id, WHITE).expect("the pack has the dots");
+            let dot = dot_image(&groups, &vram, id).expect("the pack has the dots");
             assert!(
                 dot.rgba.chunks(4).any(|p| p[3] != 0),
                 "dot {id:#x} is clear"
