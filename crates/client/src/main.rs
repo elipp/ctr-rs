@@ -352,7 +352,7 @@ fn main() {
                 props::place_hazards,
                 fire::update,
                 banner::wave_cloths,
-                banner::advertise,
+                banner::announce,
             )
                 .chain(),
         );
