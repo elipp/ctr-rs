@@ -24,6 +24,15 @@ pub const HEIGHT: i32 = 240;
 /// A pixel of retail's screen, in logical pixels.
 pub const PIXEL: Vec2 = Vec2::new(2.0, 3.0);
 
+/// A PS1 tint as a UI colour (`ImageNode::color`, a material's): the PS1 multiplies a texel by
+/// `colour / 128`, up to about twice as bright, and clamps only the result. Scaled in sRGB, as
+/// the PS1's colours are, so it may go over 1.
+pub fn ps1_tint(color: Color) -> Color {
+    let c = color.to_srgba();
+    let k = 255.0 / 128.0;
+    Color::srgba(c.red * k, c.green * k, c.blue * k, c.alpha)
+}
+
 /// `n` pixels of retail's screen across.
 pub fn x(n: f32) -> Val {
     Val::Px(n * PIXEL.x)

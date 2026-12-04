@@ -24,6 +24,10 @@ pub const MAX_MATCH: usize = 8;
 /// How long a client has to accept a [`Found`] match, in seconds.
 pub const ACCEPT_SECONDS: u32 = 15;
 
+/// A player still alone in the queue after this many seconds gets a match of its own: bots fill
+/// it, and whoever queues next is let into its lobby.
+pub const ALONE_AFTER_SECONDS: u32 = 60;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Encode, Decode)]
 pub enum Mode {
     Quick,

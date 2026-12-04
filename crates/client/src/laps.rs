@@ -11,7 +11,8 @@
 //!
 //! A free drive has neither: it has no laps to count and no end. In TIME's place it has the
 //! track's personal bests, if any, the relic best's time followed by the relic it earned, spinning
-//! in its tier's colour as at the end of a relic race (`solo_end`).
+//! in its tier's colour as at the end of a relic race (`solo_end`), and the time trial best's
+//! time followed by its stars, as a track select row has them (`track_badges`).
 
 use bevy::prelude::*;
 use render::font::{Font, Gradient};
@@ -136,10 +137,16 @@ struct BestsBlock;
 #[derive(Component)]
 struct FreeBest(race::solo::Kind, bool);
 
-/// The line of the relic best's time and its relic, which goes out of the layout with the time
-/// (an empty line would still take the block's gaps).
+/// The line of a best's time and its badges (the relic best's relic, the time trial best's
+/// stars), which goes out of the layout with the time (an empty line would still take the
+/// block's gaps).
 #[derive(Component)]
-struct FreeRelicLine;
+struct FreeLine(race::solo::Kind);
+
+/// After the time trial best's time: its stars, as a track select row has them
+/// (`track_badges`), for the track and the best they were drawn for.
+#[derive(Component, Default)]
+struct FreeStars(Option<(u32, Option<i32>)>);
 
 /// The space after the relic best's time that its relic is drawn over.
 #[derive(Component)]
@@ -164,26 +171,21 @@ const ICON_GAP: f32 = 4.0;
 /// How far in front of the HUD camera the relic hangs, in pixels.
 const ICON_DEPTH: f32 = 100.0;
 
-/// The personal bests of the track driven freely. `stale` once any race is on: one may have
-/// set a best, and the race may have been on this very track.
-#[derive(Resource)]
+/// The personal bests of the track driven freely, as shown.
+#[derive(Resource, Default, PartialEq)]
 struct FreeBests {
     level: u32,
-    stale: bool,
     relic: Option<i32>,
     trial: Option<i32>,
     /// The tier of the relic shown after the relic best's time: None when the block is hidden.
     icon: Option<race::relic::Tier>,
 }
 
-impl Default for FreeBests {
-    fn default() -> Self {
-        FreeBests {
-            level: 0,
-            stale: true,
-            relic: None,
-            trial: None,
-            icon: None,
+impl FreeBests {
+    fn of(&self, kind: race::solo::Kind) -> Option<i32> {
+        match kind {
+            race::solo::Kind::Relic => self.relic,
+            race::solo::Kind::TimeTrial => self.trial,
         }
     }
 }
@@ -194,7 +196,8 @@ impl Plugin for LapsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<FreeBests>().add_systems(
             Update,
-            (show, (show_bests, free_relic).chain()).distributive_run_if(crate::drive::driving),
+            (show, (show_bests, (free_relic, free_stars)).chain())
+                .distributive_run_if(crate::drive::driving),
         );
     }
 }
@@ -435,8 +438,6 @@ fn show(
     }
 }
 
-/// A replay is only needed when a best's `.time` is missing or stale (`pb.rs`): otherwise this
-/// reads two small files per track.
 fn show_bests(
     race_on: Res<crate::race_on::RaceOn>,
     lobby: Option<Res<crate::lobby::Lobby>>,
@@ -444,28 +445,25 @@ fn show_bests(
     mut bests: ResMut<FreeBests>,
     mut blocks: Query<&mut Visibility, With<BestsBlock>>,
     mut texts: Query<(&FreeBest, &mut CtrText, &mut Node)>,
-    mut relic_line: Query<&mut Node, (With<FreeRelicLine>, Without<FreeBest>)>,
+    mut lines: Query<(&FreeLine, &mut Node), Without<FreeBest>>,
 ) {
     // (A lobby's free drive has its own things up there.)
     if race_on.is_on() || lobby.is_some_and(|lobby| lobby.is_open()) {
-        bests.stale = true;
         bests.icon = None;
         for mut visibility in &mut blocks {
             visibility.set_if_neq(Visibility::Hidden);
         }
         return;
     }
-    if bests.stale || bests.level != level.0 {
-        let laps = race::DEFAULT_LAPS;
-        let best = |kind| crate::pb::best_on(level.0, kind, laps).map(|o| o.final_ms);
-        *bests = FreeBests {
-            level: level.0,
-            stale: false,
-            relic: best(race::solo::Kind::Relic),
-            trial: best(race::solo::Kind::TimeTrial),
-            icon: None,
-        };
-    }
+    let laps = race::DEFAULT_LAPS;
+    let best = |kind| crate::pb::best_on(level.0, kind, laps).map(|o| o.final_ms);
+    let relic = best(race::solo::Kind::Relic);
+    bests.set_if_neq(FreeBests {
+        level: level.0,
+        relic,
+        trial: best(race::solo::Kind::TimeTrial),
+        icon: relic.and_then(|ms| race::relic::earned(level.0, laps, ms)),
+    });
     let shown = if bests.relic.is_some() || bests.trial.is_some() {
         Visibility::Inherited
     } else {
@@ -474,15 +472,8 @@ fn show_bests(
     for mut visibility in &mut blocks {
         visibility.set_if_neq(shown);
     }
-    let tier = bests
-        .relic
-        .and_then(|ms| race::relic::earned(level.0, race::DEFAULT_LAPS, ms));
-    let icon = tier.filter(|_| shown == Visibility::Inherited);
-    if bests.icon != icon {
-        bests.icon = icon;
-    }
-    for mut node in &mut relic_line {
-        let display = if bests.relic.is_some() {
+    for (&FreeLine(kind), mut node) in &mut lines {
+        let display = if bests.of(kind).is_some() {
             Display::Flex
         } else {
             Display::None
@@ -492,10 +483,7 @@ fn show_bests(
         }
     }
     for (&FreeBest(kind, is_time), mut text, mut node) in &mut texts {
-        let ms = match kind {
-            race::solo::Kind::Relic => bests.relic,
-            race::solo::Kind::TimeTrial => bests.trial,
-        };
+        let ms = bests.of(kind);
         let display = if ms.is_some() {
             Display::Flex
         } else {
@@ -603,6 +591,35 @@ fn free_relic(
     }
 }
 
+/// Draws the time trial best's stars again when the track or the best changes.
+fn free_stars(
+    mut commands: Commands,
+    bests: Res<FreeBests>,
+    badges: Option<Res<crate::track_badges::TrackBadges>>,
+    mut holders: Query<(Entity, &mut FreeStars)>,
+) {
+    let Some(badges) = badges else {
+        return;
+    };
+    let wanted = Some((bests.level, bests.trial));
+    let size = crate::font::TexelSize(hud::PIXEL);
+    for (entity, mut stars) in &mut holders {
+        if stars.0 == wanted {
+            continue;
+        }
+        stars.0 = wanted;
+        commands.entity(entity).despawn_related::<Children>();
+        crate::track_badges::spawn_stars(
+            &mut commands,
+            entity,
+            bests.level,
+            bests.trial,
+            &size,
+            Some(&badges),
+        );
+    }
+}
+
 /// Both blocks of local player `view`, and the free drive's bests, hidden, with no lap rows.
 fn spawn(commands: &mut Commands, view: usize) {
     let block = |left: Option<f32>, right: Option<f32>, align| Node {
@@ -666,6 +683,11 @@ fn spawn(commands: &mut Commands, view: usize) {
         ],
     ));
     use race::solo::Kind;
+    let line = || Node {
+        align_items: AlignItems::Center,
+        column_gap: hud::x(ICON_GAP),
+        ..default()
+    };
     commands.spawn((
         BestsBlock,
         view,
@@ -685,12 +707,8 @@ fn spawn(commands: &mut Commands, view: usize) {
                 text("Relic", Font::Middle, Gradient::ORANGE)
             ),
             (
-                FreeRelicLine,
-                Node {
-                    align_items: AlignItems::Center,
-                    column_gap: hud::x(ICON_GAP),
-                    ..default()
-                },
+                FreeLine(Kind::Relic),
+                line(),
                 children![
                     (
                         FreeBest(Kind::Relic, true),
@@ -712,8 +730,15 @@ fn spawn(commands: &mut Commands, view: usize) {
                 text("Time Trial", Font::Middle, Gradient::ORANGE)
             ),
             (
-                FreeBest(Kind::TimeTrial, true),
-                text("", Font::Large, Gradient::ORANGE)
+                FreeLine(Kind::TimeTrial),
+                line(),
+                children![
+                    (
+                        FreeBest(Kind::TimeTrial, true),
+                        text("", Font::Large, Gradient::ORANGE)
+                    ),
+                    (FreeStars::default(), Node::default()),
+                ],
             ),
         ],
     ));

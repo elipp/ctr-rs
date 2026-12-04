@@ -307,7 +307,11 @@ pub(crate) async fn run(
                 io.event(Event::Open(Ticket::of(&endpoint.addr())));
             }
             // The lobby has us in it from the start.
-            let state = HostState { extras: extras.clone(), ..HostState::default() };
+            let state = HostState {
+                extras: extras.clone(),
+                shown_bots: matchmade.as_ref().map(Matchmade::shown_bots).unwrap_or_default(),
+                ..HostState::default()
+            };
             tell_lobby(me, character, &nick, &state, &io).await;
             host = Some(state);
         }
@@ -1396,6 +1400,7 @@ pub(crate) async fn run(
                     let mut state = HostState {
                         extras: extras.clone(),
                         public: heirs.public.clone(),
+                        shown_bots: matchmade.as_ref().map(Matchmade::shown_bots).unwrap_or_default(),
                         ..HostState::default()
                     };
                     // The players that dialed us before this are the guests, once they say who

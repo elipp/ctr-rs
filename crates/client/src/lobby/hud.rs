@@ -46,7 +46,17 @@ pub(super) enum StartingLine {
 pub fn spawn_waiting(mut commands: Commands) {
     spawn_label(&mut commands, WaitingHud, "WAITING FOR HOST TO START THE RACE");
     spawn_label(&mut commands, PausedHud, "RACE PAUSED BY THE HOST");
-    spawn_label(&mut commands, SearchingHud, "");
+    // (Two lines: the game's text is one line per `CtrText`.)
+    commands.spawn((
+        SearchingHud,
+        Visibility::Hidden,
+        Band::Status.node(),
+        Pickable::IGNORE,
+        children![
+            (CtrText::new("", Font::Middle, Gradient::ORANGE).fixed(hud::PIXEL), Pickable::IGNORE),
+            (CtrText::new("", Font::Middle, Gradient::GREY).fixed(hud::PIXEL), Pickable::IGNORE),
+        ],
+    ));
     spawn_label(&mut commands, EndingHud, "");
     commands.spawn((
         StartingHud,
@@ -222,7 +232,11 @@ pub(super) fn searching(
         Some(Queue::Searching { players, waited }) => {
             let clock = format!("{}:{:02}", waited / 60, waited % 60);
             Some(match players {
-                0 | 1 => format!("SEARCHING FOR A MATCH  {clock}"),
+                0 | 1 => {
+                    let alone = score::matching::ALONE_AFTER_SECONDS;
+                    let by = format!("{}:{:02}", alone / 60, alone % 60);
+                    format!("SEARCHING FOR A MATCH  {clock}\n(OPEN LOBBY WITH BOTS WILL BE CREATED AT {by})")
+                }
                 n => format!("SEARCHING FOR A MATCH  {clock}  {n} IN QUEUE"),
             })
         }
@@ -235,11 +249,13 @@ pub(super) fn searching(
             None => Visibility::Hidden,
         };
         if let Some(text) = &text {
+            let mut lines = text.lines();
             for &child in children {
+                let line = lines.next().unwrap_or_default();
                 if let Ok(mut shown) = texts.get_mut(child)
-                    && shown.text != *text
+                    && shown.text != line
                 {
-                    shown.text = text.clone();
+                    shown.text = line.to_string();
                 }
             }
         }

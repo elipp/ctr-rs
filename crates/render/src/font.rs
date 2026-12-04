@@ -153,8 +153,8 @@ const OWN_MIDDLE: [[&str; 8]; 7] = [
 ];
 
 /// The outline and fill texels of the discs' fonts, as RGBA.
-const OUTLINE: [u8; 4] = [0x00, 0x00, 0x08, 0xff];
-const FILL: [u8; 4] = [0x84, 0x84, 0x84, 0xff];
+pub const OUTLINE: [u8; 4] = [0x00, 0x00, 0x08, 0xff];
+pub const FILL: [u8; 4] = [0x84, 0x84, 0x84, 0xff];
 
 /// The glyph of a character: its index in the font's icon group, the same in both fonts. Letters
 /// are capitals, whatever their case. A space, and anything else the fonts do not have, is none.
@@ -229,6 +229,12 @@ impl Gradient {
         bottom: [0xd8, 0xa8, 0x10],
     };
 
+    /// A hint's, under a line of another colour; and a disabled menu item's, when picked.
+    pub const GREY: Gradient = Gradient {
+        top: [0xc0, 0xc0, 0xc0],
+        bottom: [0x80, 0x80, 0x80],
+    };
+
     /// Redder than the orange: the suffix of a place, the lap of a lap time.
     pub const RED: Gradient = Gradient {
         top: [0xff, 0x70, 0x20],
@@ -236,7 +242,7 @@ impl Gradient {
     };
 
     /// The colour at `row` of a glyph `height` texels tall.
-    fn at(&self, row: usize, height: usize) -> [u32; 3] {
+    pub fn at(&self, row: usize, height: usize) -> [u32; 3] {
         let (row, height) = (row as u32, height as u32);
         std::array::from_fn(|i| {
             let (top, bottom) = (self.top[i] as u32, self.bottom[i] as u32);

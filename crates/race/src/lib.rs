@@ -15,6 +15,7 @@ pub mod nn;
 pub mod relic;
 pub mod solo;
 pub mod track;
+pub mod trial;
 pub mod rev;
 pub mod rng;
 pub mod rollback;

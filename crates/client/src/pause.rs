@@ -613,12 +613,10 @@ fn typed_into(mut items: Vec<Entry>, menu: &PauseMenu) -> Vec<Entry> {
 }
 
 fn track_items() -> Vec<Entry> {
-    let mut items: Vec<Entry> = maps::cycle()
+    maps::cycle()
         .into_iter()
         .map(|id| Entry::new(Item::Track(id), maps::name(id), Kind::TrackPicture(id)).large())
-        .collect();
-    items.push(entry(Item::Back, "Back"));
-    items
+        .collect()
 }
 
 /// The volumes, as retail has them (`Options_StringIDs_Audio`), and the pages past them.
@@ -786,9 +784,10 @@ struct Wedge(Handle<Image>);
 #[derive(Component)]
 struct Arrow(usize);
 
-/// Item index, for re-tinting the border with the row's pick.
+/// A track row's bordered block of name and badges (item index), which has
+/// [`rect_menu::bar`](crate::rect_menu::bar) behind it when picked, as F3's rows do.
 #[derive(Component)]
-struct PictureFrame(usize);
+struct TrackBlock(usize);
 
 /// White so that `ImageNode::color` can tint them like the row's text.
 #[derive(Resource)]
@@ -805,6 +804,7 @@ struct Art<'w> {
     textures: Res<'w, crate::Textures>,
     images: ResMut<'w, Assets<Image>>,
     pictures: ResMut<'w, TrackPictures>,
+    badges: Option<Res<'w, crate::track_badges::TrackBadges>>,
 }
 
 const ARROW: usize = 4;
@@ -828,11 +828,11 @@ const ARROW_GAP: usize = 4;
 
 const CARET: usize = 2;
 
-/// A track's picture is fitted into this, in texels: the disc's pictures (169x71) at two thirds,
-/// three rows to the page. Maps' pictures (captures, minimaps) have other shapes.
-const TRACK_PICTURE: UVec2 = UVec2::new(112, 47);
-/// The picture's box with its border, and the row's padding; taller than the large font's line.
-const TRACK_ROW_TEXELS: usize = TRACK_PICTURE.y as usize + 2 + 2 * ROW_PADDING;
+/// A track's picture is fitted into this, in texels: the disc's pictures (169x71) at half, four
+/// rows to the page. Maps' pictures (captures, minimaps) have other shapes.
+const TRACK_PICTURE: UVec2 = UVec2::new(85, 36);
+/// The picture's box and the row's padding; taller than the large font's line.
+const TRACK_ROW_TEXELS: usize = TRACK_PICTURE.y as usize + 2 * ROW_PADDING;
 
 pub struct PausePlugin;
 
@@ -1686,9 +1686,10 @@ fn show(
             (Without<accordion::AccordionLine<PauseMenu>>, Without<icon_grid::GridCaption<PauseMenu>>),
         >,
     ),
-    (mut arrows, mut picture_frames): (
+    (mut arrows, mut track_blocks, time): (
         Query<(&Arrow, &mut ImageNode)>,
-        Query<(&PictureFrame, &mut BorderColor), Without<icon_grid::GridIcon<PauseMenu>>>,
+        Query<(&TrackBlock, &mut BackgroundColor), Without<accordion::AccordionLine<PauseMenu>>>,
+        Res<Time<Real>>,
     ),
     mut about_lines: accordion::Lines<PauseMenu>,
     mut frames: icon_grid::Frames<PauseMenu>,
@@ -1831,10 +1832,11 @@ fn show(
             image.color = tint;
         }
     }
-    for (frame, mut border) in &mut picture_frames {
-        let tint = BorderColor::all(tint(look(frame.0)));
-        if *border != tint {
-            *border = tint;
+    let bar = crate::rect_menu::bar(time.elapsed_secs());
+    for (block, mut background) in &mut track_blocks {
+        let wanted = if block.0 == menu.selected { bar } else { Color::NONE };
+        if background.0 != wanted {
+            background.0 = wanted;
         }
     }
     let on_grid = shown.single().ok().and_then(|(_, shown)| {
@@ -1877,7 +1879,7 @@ impl PageLayout {
             View::Tracks => PageLayout {
                 min_width: 0,
                 indent: 8,
-                list: 3 * TRACK_ROW_TEXELS,
+                list: 4 * TRACK_ROW_TEXELS,
                 row: TRACK_ROW_TEXELS,
             },
             _ => PageLayout {
@@ -1910,10 +1912,7 @@ const DISABLED: Gradient = Gradient {
     top: [0x80, 0x80, 0x80],
     bottom: [0x50, 0x50, 0x50],
 };
-const DISABLED_PICKED: Gradient = Gradient {
-    top: [0xc0, 0xc0, 0xc0],
-    bottom: [0x80, 0x80, 0x80],
-};
+const DISABLED_PICKED: Gradient = Gradient::GREY;
 
 /// A box over the game: the menu's panel, or the racer menu's (`drive/chooser.rs`). What the HUD
 /// keeps out of the way of goes by it (`key_hints.rs`).
@@ -1956,7 +1955,7 @@ pub(crate) fn spawn_panel(
 }
 
 /// Under the panel's title.
-const TITLE_GAP: usize = 4;
+const TITLE_GAP: usize = 10;
 
 /// The menu, and the about page's list if it shows it.
 #[allow(clippy::too_many_arguments)]
@@ -2094,15 +2093,26 @@ fn spawn(
         let text = |text: String| CtrText::new(text, font, look);
         let value_cell = if item.paired() {
             // (The label's padding is the gap, so that pointing between the two still picks.)
+            // A track's block and picture meet, and the picture is as far from the panel's right
+            // as the block from its left.
+            let track = matches!(item.kind, Kind::TrackPicture(_));
             let label = cell(commands, list, i, size, true, |node| {
                 node.padding.left = size.x(layout.indent);
-                node.padding.right = size.x(16);
+                node.padding.right = size.x(if track { 0 } else { 16 });
                 node.padding.top = top;
                 node.min_height = size.y(layout.row);
             });
-            commands.spawn((ChildOf(label), text(item.label)));
+            if let Kind::TrackPicture(id) = item.kind {
+                spawn_track_block(commands, label, i, id, item.label, font, size, art);
+            } else {
+                commands.spawn((ChildOf(label), text(item.label)));
+            }
             cell(commands, list, i, size, true, |node| {
-                node.padding.left = size.x(layout.indent);
+                if track {
+                    node.padding.right = size.x(layout.indent);
+                } else {
+                    node.padding.left = size.x(layout.indent);
+                }
                 node.padding.top = top;
                 node.min_height = size.y(layout.row);
             })
@@ -2182,7 +2192,7 @@ fn spawn(
                 icon_grid::spawn::<PauseMenu>(commands, value_cell, i, &icons, sheet, size, true);
             }
             Kind::TrackPicture(id) => {
-                spawn_track_picture(commands, value_cell, i, id, look, size, art);
+                spawn_track_picture(commands, value_cell, id, size, art);
             }
             Kind::Button => {}
         }
@@ -2195,15 +2205,56 @@ fn inline_cycle_width(fonts: &Fonts, font: Font, label: &str, value: &str) -> us
     width(label) + INLINE_GAP + 2 * (ARROW + ARROW_GAP) + width(value)
 }
 
-/// Centred in a [`TRACK_PICTURE`] box whatever its shape, so the column stays aligned; the box
-/// stays empty if the track has no picture. The border hugs the picture, outside the box.
+/// A track row's [`TrackBlock`]: as wide as the column, so the blocks line up, and as tall as
+/// the picture's box, which it meets; the name at its left, the badges at its right, so they
+/// line up too. Its name stays orange, as F3's rows do under the bar.
 #[allow(clippy::too_many_arguments)]
-fn spawn_track_picture(
+fn spawn_track_block(
     commands: &mut Commands,
     parent: Entity,
     i: usize,
     id: u32,
-    look: Gradient,
+    name: String,
+    font: Font,
+    size: &TexelSize,
+    art: &Art,
+) {
+    let block = commands
+        .spawn((
+            ChildOf(parent),
+            TrackBlock(i),
+            Node {
+                flex_grow: 1.0,
+                height: size.y(TRACK_PICTURE.y as usize),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::SpaceBetween,
+                column_gap: size.x(TRACK_BLOCK_GAP),
+                padding: UiRect::axes(size.x(TRACK_BLOCK_PADDING_X), size.y(TRACK_BLOCK_PADDING_Y)),
+                ..default()
+            },
+            BackgroundColor(Color::NONE),
+            Pickable::IGNORE,
+        ))
+        .id();
+    commands.spawn((
+        ChildOf(block),
+        CtrText::new(name, font, crate::rect_menu::TEXT),
+        Pickable::IGNORE,
+    ));
+    crate::track_badges::spawn(commands, block, id, size, art.badges.as_deref());
+}
+
+/// Inside a [`TrackBlock`], and the least between its name and badges.
+const TRACK_BLOCK_PADDING_X: usize = 12;
+const TRACK_BLOCK_PADDING_Y: usize = 2;
+const TRACK_BLOCK_GAP: usize = 12;
+
+/// At the left of a [`TRACK_PICTURE`] box whatever its shape, against its row's block, and
+/// centred down it; the box stays empty if the track has no picture.
+fn spawn_track_picture(
+    commands: &mut Commands,
+    parent: Entity,
+    id: u32,
     size: &TexelSize,
     art: &mut Art,
 ) {
@@ -2211,9 +2262,9 @@ fn spawn_track_picture(
         .spawn((
             ChildOf(parent),
             Node {
-                width: size.x(TRACK_PICTURE.x as usize + 2),
-                height: size.y(TRACK_PICTURE.y as usize + 2),
-                justify_content: JustifyContent::Center,
+                width: size.x(TRACK_PICTURE.x as usize),
+                height: size.y(TRACK_PICTURE.y as usize),
+                justify_content: JustifyContent::FlexStart,
                 align_items: AlignItems::Center,
                 ..default()
             },
@@ -2226,18 +2277,14 @@ fn spawn_track_picture(
     let fitted = picture.rect.size() * (box_size / picture.rect.size()).min_element();
     let mut image = ImageNode::new(picture.image).with_mode(NodeImageMode::Stretch);
     image.rect = Some(picture.rect);
-    // (Bevy's border is inside the node's size and the image draws inside the border.)
     commands.spawn((
         ChildOf(holder),
-        PictureFrame(i),
         image,
         Node {
-            width: Val::Px((fitted.x + 2.0) * size.0.x),
-            height: Val::Px((fitted.y + 2.0) * size.0.y),
-            border: UiRect::axes(size.x(1), size.y(1)),
+            width: Val::Px(fitted.x * size.0.x),
+            height: Val::Px(fitted.y * size.0.y),
             ..default()
         },
-        BorderColor::all(tint(look)),
         Pickable::IGNORE,
     ));
 }

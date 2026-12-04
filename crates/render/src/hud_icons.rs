@@ -72,11 +72,22 @@ pub fn strip_named(
 /// The first icon of group `group_id` in a racer pack's `groups`, at its own size. `None` if the
 /// pack lacks the group.
 pub fn group_icon(groups: &[IconGroup], vram: &Vram, group_id: i16) -> Option<Atlas> {
+    group_icon_at(groups, vram, group_id, 0)
+}
+
+/// Icon `index` of group `group_id` in a racer pack's `groups`, at its own size and untinted.
+/// `None` if the pack lacks it.
+pub fn group_icon_at(
+    groups: &[IconGroup],
+    vram: &Vram,
+    group_id: i16,
+    index: usize,
+) -> Option<Atlas> {
     let icon = groups
         .iter()
         .find(|g| g.group_id == group_id)?
         .icons
-        .first()?;
+        .get(index)?;
     let [(u0, v0), (u1, _), (_, v2), _] = icon.layout.uv;
     let (width, height) = (u1.wrapping_sub(u0) as usize, v2.wrapping_sub(v0) as usize);
     Some(strip_of(&[Some(icon)], vram, width, height, false))

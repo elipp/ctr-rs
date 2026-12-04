@@ -61,6 +61,8 @@ map = { path = "../map" }
 cutscene = { path = "../cutscene" }
 # Where a release build keeps its files (`paths.rs`).
 directories = "6.0.0"
+# Inconsolata drawn into a picture: the free-drive announcement's link (`banner.rs`).
+ab_glyph = "0.2.32"
 # Dates, like when a world record ghost was submitted: in UTC, so no time zone database (which a
 # browser build would have to bundle).
 jiff = { version = "1.0.0", default-features = false, features = ["std"] }

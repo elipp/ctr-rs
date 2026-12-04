@@ -124,6 +124,7 @@ mod text_field;
 mod timebox;
 mod tint;
 mod toast;
+mod track_badges;
 mod track_picture;
 mod tracker;
 mod unlit;
@@ -352,6 +353,7 @@ fn main() {
                 props::place_hazards,
                 fire::update,
                 banner::wave_cloths,
+                banner::announce,
             )
                 .chain(),
         );
@@ -407,10 +409,15 @@ fn main() {
     ));
     app.add_plugins((
         wheels::WheelsPlugin,
+        banner::BannerPlugin,
         podium::PodiumPlugin,
         ordered::OrderedPlugin,
     ));
-    app.add_plugins((track_picture::TrackPicturePlugin, mesh_stats::MeshStatsPlugin));
+    app.add_plugins((
+        track_picture::TrackPicturePlugin,
+        track_badges::TrackBadgesPlugin,
+        mesh_stats::MeshStatsPlugin,
+    ));
     app.add_systems(Update, fly.run_if(in_state(Mode::Viewer)))
         .init_resource::<scene::Picked>()
         .add_systems(Update, (

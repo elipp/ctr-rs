@@ -25,9 +25,7 @@ const GATHER_S: u64 = 15;
 // TODO(matchmaking): back to 60 once there are players to gather: a pair races at once only to
 // test with two clients (2026-11-26). Then `a_pair_races` wants its tick before the wait again.
 const SMALL_AFTER_S: u64 = 1;
-/// A player still alone in the queue after this long gets a match of its own: bots fill it, and
-/// whoever queues next is let into its lobby.
-const ALONE_AFTER_S: u64 = 60;
+const ALONE_AFTER_S: u64 = score::matching::ALONE_AFTER_SECONDS as u64;
 
 /// A decline (or a ready check let run out) keeps the key out of the queue this long, doubling
 /// with each further one within [`STRIKES_FORGOTTEN_S`], up to [`COOLDOWN_MAX_S`].

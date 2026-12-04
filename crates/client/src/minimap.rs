@@ -14,9 +14,7 @@ use bevy::render::render_resource::{AsBindGroup, BlendState, RenderPipelineDescr
 use bevy::shader::ShaderRef;
 use loader::icons::parse_level_icons;
 use loader::lev::Minimap;
-use render::minimap::{
-    BOT_DOT, BOTTOM, CHARACTER_COLORS, PLAYER_DOT, RIGHT, WHITE, dot_image, icon_pos, map_image,
-};
+use render::minimap::{BOT_DOT, BOTTOM, PLAYER_DOT, RIGHT, dot_image, dot_position, map_image};
 
 use crate::hud;
 use crate::hud_view::{HudView, HudViews};
@@ -62,13 +60,33 @@ enum Dot {
     Ghost(crate::ghost::Source),
 }
 
-/// The dots tinted each colour (by character, then white), and their size in texels.
+/// The dots, untinted, and their size in texels.
 #[derive(Resource)]
 struct DotImages {
-    bot: Vec<Handle<Image>>,
-    player: Vec<Handle<Image>>,
+    bot: Handle<Image>,
+    player: Handle<Image>,
     size: (usize, usize),
 }
+
+/// Each character's dot colour (retail's `data.colors` from `CRASH_BLUE` on), by character.
+const DOT_COLORS: [Color; 16] = [
+    Color::srgb_u8(0x00, 0x66, 0xF5), // Crash
+    Color::srgb_u8(0xF6, 0x00, 0x00), // Cortex
+    Color::srgb_u8(0x5B, 0xDC, 0x00), // Tiny
+    Color::srgb_u8(0xF5, 0x00, 0xF5), // Coco
+    Color::srgb_u8(0xA9, 0x00, 0xFF), // N. Gin
+    Color::srgb_u8(0xAA, 0xCC, 0x00), // Dingo
+    Color::srgb_u8(0x00, 0xE6, 0xE6), // Polar
+    Color::srgb_u8(0x55, 0x00, 0xFF), // Pura
+    Color::srgb_u8(0x40, 0x60, 0x80), // Pinstripe
+    Color::srgb_u8(0xE6, 0xD3, 0x00), // Papu
+    Color::srgb_u8(0xFF, 0x7F, 0x00), // Roo
+    Color::srgb_u8(0xCC, 0x97, 0x47), // Joe
+    Color::srgb_u8(0x40, 0xBF, 0xFF), // N. Tropy
+    Color::srgb_u8(0xFF, 0xFF, 0xFF), // Penta
+    Color::srgb_u8(0x80, 0x80, 0x80), // Fake Crash
+    Color::srgb_u8(0x80, 0xE6, 0x50), // Oxide
+];
 
 pub struct MinimapPlugin;
 
@@ -100,26 +118,14 @@ fn build(
 ) {
     if dots.is_none() {
         let groups = pack_groups();
-        let colors: Vec<u32> = CHARACTER_COLORS.iter().copied().chain([WHITE]).collect();
-        let tinted = |id| -> Option<Vec<_>> {
-            colors
-                .iter()
-                .map(|&c| dot_image(&groups, &textures.vram, id, c))
-                .collect()
-        };
-        let (Some(bot), Some(player)) = (tinted(BOT_DOT), tinted(PLAYER_DOT)) else {
+        let dot = |id| dot_image(&groups, &textures.vram, id);
+        let (Some(bot), Some(player)) = (dot(BOT_DOT), dot(PLAYER_DOT)) else {
             panic!("the racer pack has the minimap's dots");
         };
-        let size = (player[0].width, player[0].height);
-        let mut handles = |atlases: Vec<_>| {
-            atlases
-                .into_iter()
-                .map(|a| atlas_image(a, &mut images))
-                .collect()
-        };
+        let size = (player.width, player.height);
         commands.insert_resource(DotImages {
-            bot: handles(bot),
-            player: handles(player),
+            bot: atlas_image(bot, &mut images),
+            player: atlas_image(player, &mut images),
             size,
         });
     }
@@ -235,31 +241,32 @@ fn show(
                 commands.entity(entity).despawn();
             }
         }
-        // The picture's top left on retail's screen, which the dots are placed from.
-        let (left, top) = (RIGHT - map.size.0 as i32, BOTTOM - map.size.1 as i32);
         for (dot, kart) in karts.iter().enumerate().map(|(slot, kart)| (Dot::Kart(slot), kart)).chain(ghosts.iter().copied()) {
             let d = &kart.driver;
-            let character = (d.character as usize).min(CHARACTER_COLORS.len() - 1);
+            let character = (d.character as usize).min(DOT_COLORS.len() - 1);
             // (Retail's one player has the player's dot and the bots the others: here the others
             // are the other players too.) A player's ghost flickers between Crash's blue and
             // Cortex's red every frame (`UI_Map_DrawGhosts`); the world record's is out of step
             // with ours, so that the two read apart.
-            let image = match dot {
+            let (image, ps1_color) = match dot {
                 Dot::Ghost(source) => {
                     let phase = (source == crate::ghost::Source::World) as u32;
-                    &images.bot[(sim.race.objects.ticks().wrapping_add(phase) & 1) as usize]
+                    let tick = sim.race.objects.ticks().wrapping_add(phase) & 1;
+                    (&images.bot, DOT_COLORS[tick as usize])
                 }
-                Dot::Kart(slot) if slot != own => &images.bot[character],
-                Dot::Kart(_) if flash => &images.player[character],
-                Dot::Kart(_) => images.player.last().unwrap(),
+                Dot::Kart(slot) if slot != own => (&images.bot, DOT_COLORS[character]),
+                Dot::Kart(_) if flash => (&images.player, DOT_COLORS[character]),
+                Dot::Kart(_) => (&images.player, Color::WHITE),
             };
-            let (x, y) = icon_pos(&map.layout, d.pos_curr.x >> 8, d.pos_curr.z >> 8);
+            let color = hud::ps1_tint(ps1_color);
+            let (fx, fy) =
+                dot_position(&map.layout, map.size, d.pos_curr.x, d.pos_curr.z);
             let node = Node {
                 position_type: PositionType::Absolute,
-                left: hud::x((x - left) as f32),
-                top: hud::y((y - top) as f32),
-                width: hud::x(images.size.0 as f32),
-                height: hud::y(images.size.1 as f32),
+                left: Val::Percent(fx * 100.0),
+                top: Val::Percent(fy * 100.0),
+                width: Val::Percent(images.size.0 as f32 / map.size.0 as f32 * 100.0),
+                height: Val::Percent(images.size.1 as f32 / map.size.1 as f32 * 100.0),
                 ..default()
             };
             let z = ZIndex(if dot == Dot::Kart(own) { 1 } else { 0 });
@@ -272,13 +279,18 @@ fn show(
                     if current.image != *image {
                         current.image = image.clone();
                     }
+                    if current.color != color {
+                        current.color = color;
+                    }
                     current_node.set_if_neq(node);
                     current_z.set_if_neq(z);
                 }
                 None => {
                     commands.spawn((
                         dot,
-                        ImageNode::new(image.clone()).with_mode(NodeImageMode::Stretch),
+                        ImageNode::new(image.clone())
+                            .with_color(color)
+                            .with_mode(NodeImageMode::Stretch),
                         node,
                         z,
                         Pickable::IGNORE,

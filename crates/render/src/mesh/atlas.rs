@@ -15,7 +15,7 @@ pub(super) const TILE: usize = 256;
 /// face whose corners share a u (or a v) is sampled exactly on the edge between two texels, and
 /// which one a GPU takes is up to its rounding (the start banner's white is such faces, with
 /// clear texels beside them). The PS1 takes the texel itself.
-const INSIDE_TEXEL: f32 = 1.0 / 16.0;
+pub(super) const INSIDE_TEXEL: f32 = 1.0 / 16.0;
 pub(super) const TILE_COLUMNS: usize = 16;
 
 pub struct Atlas {
