@@ -36,10 +36,21 @@ const SETTLE_FRAMES: u32 = 4;
 
 const TIERS: [Tier; 3] = [Tier::Sapphire, Tier::Gold, Tier::Platinum];
 
-/// Retail's star colours (`D230.timeTrialStarCol`): `PAPU_YELLOW` for N. Tropy, and for N. Oxide
-/// `SILVER`'s colour across its corners, which retail shades from dark to white.
-const N_TROPY_STAR: Color = Color::srgb_u8(0xE6, 0xD3, 0x00);
-const N_OXIDE_STAR: Color = Color::srgb_u8(0xA0, 0xA0, 0xA0);
+/// A colour at each corner of a badge, as retail's POLY_GT4 has: top left, top right, bottom
+/// left, bottom right.
+type Corners = [Color; 4];
+
+const fn flat(c: Color) -> Corners {
+    [c; 4]
+}
+
+/// Retail's star colours (`D230.timeTrialStarCol`): `PAPU_YELLOW` for N. Tropy, `SILVER` for
+/// N. Oxide (`data.colors`), dark at two opposite corners and white at the others.
+const N_TROPY_STAR: Corners = flat(Color::srgb_u8(0xE6, 0xD3, 0x00));
+const N_OXIDE_STAR: Corners = {
+    let dark = Color::srgb_u8(0x40, 0x40, 0x40);
+    [dark, Color::WHITE, Color::WHITE, dark]
+};
 
 /// What `badge.wgsl`'s `Badge` is given.
 #[derive(ShaderType, Debug, Clone)]
@@ -48,7 +59,8 @@ struct BadgeUniform {
     rect: Vec4,
     /// The socket's rim width in uv, and 1 for a socket.
     rim: Vec4,
-    tint: Vec4,
+    /// sRGB, by [`Corners`].
+    corners: [Vec4; 4],
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -68,14 +80,16 @@ impl UiMaterial for BadgeMaterial {
 
 impl BadgeMaterial {
     /// `rect` of `picture`, in uv. Tinted by `earned`; a socket, its rim `rim` uv wide, if none.
-    fn new(picture: &Handle<Image>, rect: Rect, rim: Vec2, earned: Option<Color>) -> Self {
-        let tint = earned.unwrap_or(Color::WHITE).to_linear().to_vec4();
+    fn new(picture: &Handle<Image>, rect: Rect, rim: Vec2, earned: Option<Corners>) -> Self {
+        let corners = earned
+            .unwrap_or(flat(Color::WHITE))
+            .map(|c| c.to_srgba().to_vec4());
         let socket = if earned.is_some() { 0.0 } else { 1.0 };
         Self {
             badge: BadgeUniform {
                 rect: Vec4::new(rect.min.x, rect.min.y, rect.max.x, rect.max.y),
                 rim: Vec4::new(rim.x, rim.y, socket, 0.0),
-                tint,
+                corners,
             },
             picture: picture.clone(),
         }
@@ -146,7 +160,7 @@ fn build(
         let rect = Rect::new(i as f32 / tiers, 0.0, (i + 1) as f32 / tiers, 1.0);
         materials.add(BadgeMaterial::new(&relic_picture, rect, relic_rim, earned))
     };
-    let relics = std::array::from_fn(|i| relic(i, Some(Color::WHITE)));
+    let relics = std::array::from_fn(|i| relic(i, Some(flat(Color::WHITE))));
     // Any tier's shape serves: they differ only in colour.
     let relic_socket = relic(0, None);
     commands.insert_resource(TrackBadges {
