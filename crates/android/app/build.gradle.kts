@@ -1,0 +1,35 @@
+plugins {
+    id("com.android.application")
+}
+
+android {
+    // The Justfile's `android_package` too.
+    namespace = "elipp.ctr_rs"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "elipp.ctr_rs"
+        // AAudio, which `cpal` plays through, is from 26 on.
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1"
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // One Kotlin for all: the libraries pull 1.8's stdlib, which has the jdk7/jdk8 parts in it, and
+    // also 1.6's separate jdk7/jdk8 jars, whose classes would then be there twice.
+    implementation(platform("org.jetbrains.kotlin:kotlin-bom:1.8.22"))
+    implementation("androidx.appcompat:appcompat:1.7.1")
+    // The version that the `android-activity` crate's C glue is of (its README): they must match.
+    implementation("androidx.games:games-activity:4.4.0")
+}

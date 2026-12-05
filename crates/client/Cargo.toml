@@ -28,7 +28,6 @@ wasm-debug = []
 # beaker's rain, the spider's thread, and the debug overlays): `3d_api` has their API only.
 bevy = { version = "0.20.0", default-features = false, features = [
     "default_app",
-    "default_platform",
     "ui_api",
     "ui_bevy_render",
     "3d_api",
@@ -67,7 +66,23 @@ ab_glyph = "0.2.32"
 # browser build would have to bundle).
 jiff = { version = "1.0.0", default-features = false, features = ["std"] }
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Bevy's `default_platform` but on Android, where gilrs has no backend (`android_pad.rs` instead).
+[target.'cfg(not(target_os = "android"))'.dependencies]
+bevy = { version = "0.20.0", default-features = false, features = ["default_platform"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+bevy = { version = "0.20.0", default-features = false, features = [
+    "std",
+    "bevy_winit",
+    "bevy_clipboard",
+    "default_font",
+    "multi_threaded",
+    "custom_cursor",
+    "sysinfo_plugin",
+] }
+
+# (None of these do anything on Android, and `rfd` and `arboard` don't build for it.)
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "android")))'.dependencies]
 # The disc image picker (`disc.rs`). On Linux through the desktop portal (or zenity), which needs
 # no GTK to build against.
 rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] }

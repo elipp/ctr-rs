@@ -107,7 +107,7 @@ fn dev_default() -> Option<PathBuf> {
 }
 
 /// Asks until the file is a disc; none if the dialog is cancelled.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 fn ask() -> Option<PathBuf> {
     let mut why = None;
     loop {
@@ -132,6 +132,23 @@ fn ask() -> Option<PathBuf> {
             }
         }
     }
+}
+
+/// No picker yet (TODO(android): the system's document picker, through `keep_external`): the
+/// first disc image in the app's folder, put there with `adb push` or a file manager.
+#[cfg(target_os = "android")]
+fn ask() -> Option<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(paths::root())
+        .ok()?
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| {
+            path.extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ["bin", "iso", "chd"].contains(&ext.to_ascii_lowercase().as_str()))
+        })
+        .collect();
+    found.sort();
+    found.into_iter().find(|path| is_disc(path))
 }
 
 /// The page asks on a reload: there is nothing to wait for here.

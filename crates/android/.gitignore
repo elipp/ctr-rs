@@ -1,0 +1,5 @@
+.gradle/
+build/
+local.properties
+# `just android-lib` puts `libctr.so` here.
+app/src/main/jniLibs/

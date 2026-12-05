@@ -41,6 +41,10 @@ use net::Ticket;
 use crate::console::{Console, Log, PAGE, SmallPortrait, small_portrait};
 use crate::suggest::{self, Menu, Offer, OfferPicture};
 use crate::track_picture::TrackPictures;
+#[cfg(target_os = "android")]
+use crate::android_keyboard as soft_keyboard;
+#[cfg(target_arch = "wasm32")]
+use crate::web as soft_keyboard;
 
 /// Something a player can ask for with a `/command`. The command only sends it; what it does is
 /// up to whoever handles it (the lobby's are in `lobby.rs`).
@@ -1344,7 +1348,7 @@ impl Plugin for CommandPlugin {
             .add_message::<Action>()
             .add_systems(PreUpdate, capture.after(InputSystems))
             .add_systems(Update, (open, submit, show, show_offer_picture).chain());
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(any(target_arch = "wasm32", target_os = "android"))]
         app.add_systems(Update, tell_page.after(submit));
     }
 }
@@ -1387,12 +1391,17 @@ pub(crate) fn capture(
     if let Some(text) = crate::web::take_pasted() {
         line.insert(&text.replace(|c: char| c.is_control(), ""));
     }
-    #[cfg(target_arch = "wasm32")]
-    if let Some(text) = crate::web::take_typed() {
+    #[cfg(any(target_arch = "wasm32", target_os = "android"))]
+    if let Some(text) = soft_keyboard::take_typed() {
+        // (Android's Return is a line break in the field.)
+        let entered = text.contains('\n');
         let text = text.replace(|c: char| c.is_control(), "");
         let space_typed = text.strip_prefix(line.text.as_str()) == Some(" ");
         if text != line.text && !(space_typed && line.end_cup_tracks()) {
             line.set_text(text);
+        }
+        if entered {
+            line.enter();
         }
     }
     for (event, Modifiers { ctrl, alt, sup }) in &typed {
@@ -1479,7 +1488,7 @@ pub(crate) fn capture(
 }
 
 /// Cmd/Ctrl+V: the text on the system clipboard goes into the line.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 fn paste(line: &mut CommandLine) {
     match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
         Ok(text) => line.insert(&text.replace(|c: char| c.is_control(), "")),
@@ -1492,6 +1501,12 @@ fn paste(line: &mut CommandLine) {
 #[cfg(target_arch = "wasm32")]
 fn paste(_: &mut CommandLine) {
     crate::web::request_paste();
+}
+
+// TODO(android): the clipboard is the Java `ClipboardManager`, through JNI.
+#[cfg(target_os = "android")]
+fn paste(_: &mut CommandLine) {
+    warn!("no clipboard on Android yet");
 }
 
 /// Return opens the line, unless we are typing in it already (or a racer menu took it:
@@ -1543,8 +1558,9 @@ pub(crate) fn open(
     }
 }
 
-/// Keeps the page's touch buttons and text field up with the line and the menu.
-#[cfg(target_arch = "wasm32")]
+/// Keeps the page's touch buttons and text field (or Android's keyboard) up with the line and the
+/// menu.
+#[cfg(any(target_arch = "wasm32", target_os = "android"))]
 fn tell_page(
     line: Res<CommandLine>,
     menu: Res<crate::pause::PauseMenu>,
@@ -1552,7 +1568,7 @@ fn tell_page(
 ) {
     let now = (line.open, line.text.clone(), menu.open);
     if told.as_ref() != Some(&now) {
-        crate::web::show_line(now.0, &now.1, now.2);
+        soft_keyboard::show_line(now.0, &now.1, now.2);
         *told = Some(now);
     }
 }
