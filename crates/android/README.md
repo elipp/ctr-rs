@@ -38,11 +38,10 @@ of (its README says which): Bevy's next `android-activity` may need it raised.
 
 ## The disc image
 
-There is no picker yet: the first `.bin`/`.iso`/`.chd` in the app's folder that is a CTR (USA)
-disc is used, and only on the first start, while the game's files are made from it:
+On the first start (and after an update that reads more of the disc) the game asks for the image
+with the system's picker, and reads it in place, without copying it: see `client/src/android_disc.rs`
+for why the game's process ends and starts again around the picker. A document that is not a file on
+the device (a cloud drive's) can't be read in place.
 
-```sh
-adb push ctr-u.bin /sdcard/Android/data/<package>/files/
-```
-
-The settings, `crash.log` and the files made from the disc are in that folder too.
+The settings, `crash.log` and the files made from the disc are in the app's folder,
+`/sdcard/Android/data/<package>/files`.

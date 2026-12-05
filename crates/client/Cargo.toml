@@ -80,6 +80,8 @@ bevy = { version = "0.20.0", default-features = false, features = [
     "custom_cursor",
     "sysinfo_plugin",
 ] }
+# Asking `MainActivity.java` for the disc image (`android_disc.rs`). The version `android-activity` has.
+jni = "0.22.4"
 
 # (None of these do anything on Android, and `rfd` and `arboard` don't build for it.)
 [target.'cfg(not(any(target_arch = "wasm32", target_os = "android")))'.dependencies]

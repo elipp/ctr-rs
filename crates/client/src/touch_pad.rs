@@ -1,9 +1,9 @@
 //! Debug touch controls on Android: steer left and right on the left, gas on the right. They are a
 //! pad of their own (Bevy's `Gamepad`), so the kart and the menus read them as any other pad. Two
 //! more at the top right scroll the console, for reading the log on the phone. A tap on the console
-//! opens the command line, as in a browser (`web/play.html`).
+//! opens the command line, as in a browser (`web/play.html`). The steering and the gas hide while a
+//! real pad is connected.
 
-use bevy::ecs::query::QueryFilter;
 use bevy::input::ButtonState;
 use bevy::input::InputSystems;
 use bevy::input::gamepad::{
@@ -24,12 +24,17 @@ pub struct TouchPadPlugin;
 impl Plugin for TouchPadPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn)
-            .add_systems(PreUpdate, (press, tap_console).before(InputSystems));
+            .add_systems(PreUpdate, (press, tap_console).before(InputSystems))
+            .add_systems(Update, hide_for_pads);
     }
 }
 
 #[derive(Resource)]
 struct TouchPad(Entity);
+
+/// The steering and the gas, which a real pad makes no use of.
+#[derive(Component)]
+struct DriveButtons;
 
 #[derive(Component)]
 struct TouchButton {
@@ -94,6 +99,7 @@ fn spawn(
             padding: UiRect::horizontal(Val::Px(24.0)),
             ..default()
         },
+        DriveButtons,
         GlobalZIndex(i32::MAX - 5),
         Pickable::IGNORE,
         children![
@@ -138,6 +144,7 @@ fn press(
         &mut TouchButton,
         &ComputedNode,
         &UiGlobalTransform,
+        &InheritedVisibility,
         &mut BackgroundColor,
     )>,
     mut raw: MessageWriter<RawGamepadEvent>,
@@ -146,8 +153,10 @@ fn press(
 ) {
     // Touches are in logical pixels, the layout in physical ones.
     let scale = windows.single().map_or(1.0, |w| w.scale_factor());
-    for (mut button, node, transform, mut background) in &mut buttons {
-        let held = (touches.iter()).any(|t| node.contains_point(*transform, t.position() * scale));
+    for (mut button, node, transform, visible, mut background) in &mut buttons {
+        // (A hidden one is let go of: hidden under a finger, or as it was pressed.)
+        let held = visible.get()
+            && (touches.iter()).any(|t| node.contains_point(*transform, t.position() * scale));
         if held == button.held {
             continue;
         }
@@ -173,7 +182,7 @@ fn tap_console(
     touches: Res<Touches>,
     windows: Query<(Entity, &Window), With<PrimaryWindow>>,
     consoles: Query<(&ComputedNode, &UiGlobalTransform), With<ConsoleWindow>>,
-    buttons: Query<(&ComputedNode, &UiGlobalTransform), With<TouchButton>>,
+    buttons: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<TouchButton>>,
     line: Res<CommandLine>,
     menu: Res<crate::pause::PauseMenu>,
     mut keys: MessageWriter<KeyboardInput>,
@@ -182,9 +191,10 @@ fn tap_console(
     let scale = primary.scale_factor();
     let tapped = touches.iter_just_released().any(|t| {
         let at = t.start_position() * scale;
+        let shown = buttons.iter().filter(|(.., visible)| visible.get());
         t.start_position().distance(t.position()) <= TAP_SLOP
-            && inside(&consoles, at)
-            && !inside(&buttons, at)
+            && inside(consoles.iter(), at)
+            && !inside(shown.map(|(node, transform, _)| (node, transform)), at)
     });
     if !tapped || menu.open {
         return;
@@ -206,6 +216,24 @@ fn tap_console(
 }
 
 /// `at` in physical pixels.
-fn inside<F: QueryFilter>(nodes: &Query<(&ComputedNode, &UiGlobalTransform), F>, at: Vec2) -> bool {
-    nodes.iter().any(|(node, transform)| node.contains_point(*transform, at))
+fn inside<'a>(
+    mut nodes: impl Iterator<Item = (&'a ComputedNode, &'a UiGlobalTransform)>,
+    at: Vec2,
+) -> bool {
+    nodes.any(|(node, transform)| node.contains_point(*transform, at))
+}
+
+fn hide_for_pads(
+    touch: Res<TouchPad>,
+    pads: Query<Entity, With<Gamepad>>,
+    mut drive_buttons: Query<&mut Visibility, With<DriveButtons>>,
+) {
+    let shown = if pads.iter().any(|pad| pad != touch.0) {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
+    };
+    for mut visibility in &mut drive_buttons {
+        visibility.set_if_neq(shown);
+    }
 }

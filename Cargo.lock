@@ -2455,6 +2455,7 @@ dependencies = [
  "howl",
  "instance",
  "jiff",
+ "jni 0.22.4",
  "js-sys",
  "loader",
  "map",

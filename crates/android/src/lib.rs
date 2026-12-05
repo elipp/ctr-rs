@@ -3,6 +3,7 @@
 //! that the workspace still builds on the desktop.
 #![cfg(target_os = "android")]
 
+mod disc;
 mod keyboard;
 mod pad;
 

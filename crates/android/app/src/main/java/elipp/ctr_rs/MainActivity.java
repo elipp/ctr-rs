@@ -1,7 +1,12 @@
 package elipp.ctr_rs;
 
+import android.content.Intent;
+import android.database.Cursor;
 import android.hardware.input.InputManager;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.provider.OpenableColumns;
 import android.util.Log;
 import android.view.Display;
 import android.view.InputDevice;
@@ -31,12 +36,22 @@ public class MainActivity extends GameActivity implements InputManager.InputDevi
     // How far up the on-screen keyboard reaches, in pixels, for the game's `android_keyboard.rs`:
     // the window is edge-to-edge (target SDK 35+), so the keyboard covers it rather than resizing it.
     private static native void keyboardInset(int bottom);
+    // The disc image picked in `DiscActivity`, for the game's `android_disc.rs`: `fd` (the game's
+    // from then on), or -1 and why it could not be opened (`error`, "" otherwise).
+    private static native void discPicked(int fd, String name, String error);
 
     private InputManager inputManager;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        // Loads `libctr.so`, so the natives are there from here on.
+        // The game starts in `super.onCreate`, and may look for the picked disc at once: it is
+        // handed over before, so the library is loaded here already (GameActivity's load is then
+        // a no-op).
+        System.loadLibrary("ctr");
+        Uri disc = getIntent().getData();
+        if (disc != null) {
+            handOverDisc(disc);
+        }
         super.onCreate(savedInstanceState);
         inputManager = (InputManager) getSystemService(INPUT_SERVICE);
         inputManager.registerInputDeviceListener(this, null);
@@ -44,6 +59,33 @@ public class MainActivity extends GameActivity implements InputManager.InputDevi
             onInputDeviceAdded(id);
         }
         preferFastestMode();
+    }
+
+    private void handOverDisc(Uri disc) {
+        String name = displayName(disc);
+        try (ParcelFileDescriptor file = getContentResolver().openFileDescriptor(disc, "r")) {
+            discPicked(file.detachFd(), name, "");
+        } catch (Exception e) {
+            discPicked(-1, name, String.valueOf(e.getMessage()));
+        }
+    }
+
+    private String displayName(Uri document) {
+        try (Cursor row = getContentResolver().query(
+                document, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (row != null && row.moveToFirst() && row.getString(0) != null) {
+                return row.getString(0);
+            }
+        } catch (Exception e) {
+            Log.w("ctr", "no name for " + document + ": " + e);
+        }
+        return document.getLastPathSegment();
+    }
+
+    // From the game's thread (`android_disc.rs`), which ends this process once this returns.
+    public void askForDisc(String why) {
+        startActivity(new Intent(this, DiscActivity.class).putExtra(DiscActivity.WHY, why));
+        finish();
     }
 
     // Without a preference the phone lowers the refresh rate for us (to 60 Hz on one that is at

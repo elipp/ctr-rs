@@ -24,6 +24,8 @@ macro_rules! tell {
 
 mod about;
 #[cfg(target_os = "android")]
+pub mod android_disc;
+#[cfg(target_os = "android")]
 pub mod android_keyboard;
 #[cfg(target_os = "android")]
 pub mod android_pad;

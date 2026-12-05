@@ -2,8 +2,8 @@
 //! the `iso` of the config, and, in a debug build, `assets/ctr-u.bin`. If there is none, and
 //! everything the client reads from the disc has been made already (`prepare`,
 //! `maps::make_builtins`), it runs without one. Otherwise a file dialog asks for it and the
-//! answer is kept in the config; if that is cancelled, the client says how to give the path and
-//! exits.
+//! answer is kept in the config (on Android the picked document is not: see `android_disc.rs`); if
+//! that is cancelled, the client says how to give the path and exits.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -73,9 +73,12 @@ pub fn locate(config: &mut Config) {
     }
     let found = found.or_else(|| {
         let picked = ask()?;
-        config.iso = Some(picked.clone());
-        if let Err(why) = config.save() {
-            tell!("{why}");
+        // (One read in place is not there to open again on the next start.)
+        if loader::disc::external().as_ref() != Some(&picked) {
+            config.iso = Some(picked.clone());
+            if let Err(why) = config.save() {
+                tell!("{why}");
+            }
         }
         Some(picked)
     });
@@ -134,21 +137,20 @@ fn ask() -> Option<PathBuf> {
     }
 }
 
-/// No picker yet (TODO(android): the system's document picker, through `keep_external`): the
-/// first disc image in the app's folder, put there with `adb push` or a file manager.
+/// The one picked with the system's picker (`android_disc`), asked for until it is a disc.
 #[cfg(target_os = "android")]
 fn ask() -> Option<PathBuf> {
-    let mut found: Vec<PathBuf> = std::fs::read_dir(paths::root())
-        .ok()?
-        .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|path| {
-            path.extension()
-                .and_then(|ext| ext.to_str())
-                .is_some_and(|ext| ["bin", "iso", "chd"].contains(&ext.to_ascii_lowercase().as_str()))
-        })
-        .collect();
-    found.sort();
-    found.into_iter().find(|path| is_disc(path))
+    let why = match crate::android_disc::take() {
+        Ok(path) => match open_bigfile(&path) {
+            Ok(_) => return Some(path),
+            Err(e) => Some(format!(
+                "{} is not a Crash Team Racing (USA) disc image: {e}",
+                path.display()
+            )),
+        },
+        Err(why) => why,
+    };
+    crate::android_disc::ask(why)
 }
 
 /// The page asks on a reload: there is nothing to wait for here.

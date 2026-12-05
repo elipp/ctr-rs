@@ -27,5 +27,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- The disc image picker (`DiscActivity.java`): in a process of its own, as the game's
+             ends to show it. Translucent, so no empty window shows before the picker; no
+             orientation of its own, which a translucent activity may not have on Android 8. -->
+        <activity
+            android:name=".DiscActivity"
+            android:exported="false"
+            android:process=":disc"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 </manifest>
