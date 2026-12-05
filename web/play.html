@@ -206,10 +206,58 @@ const backend = (async () => {
   return BUILT.includes("webgl2") ? "webgl2" : BUILT[0];
 })();
 
+// How far the fetch and compile below have got, for the status line once the player has started
+// and is waiting on it (`onCompilePhase`). The browser compiles as the bytes come in, so "Compiling"
+// is only the part left after the last byte.
+let compilePhase = "Downloading the game";
+let onCompilePhase = null;
+const setCompilePhase = (phase) => {
+  compilePhase = phase;
+  onCompilePhase?.(phase);
+};
+// The bytes are counted as they come in: Content-Length is only a total to show a percentage of when
+// the response is not compressed, since `fetch` hands over the bytes decompressed.
+function counted(response) {
+  const length = response.headers.get("content-encoding") ? null : Number(response.headers.get("content-length")) || null;
+  const reader = response.body.getReader();
+  let at = 0;
+  let shown = null;
+  const body = new ReadableStream({
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) {
+        window.ctrLog?.(`INFO page: wasm downloaded (${Math.round(at / 1048576)} MB) at ${Math.round(performance.now())} ms`);
+        setCompilePhase("Compiling the game");
+        controller.close();
+        return;
+      }
+      at += value.length;
+      const text = length ? `${Math.floor((at * 100) / length)}%` : `${Math.round(at / 1048576)} MB`;
+      if (text !== shown) {
+        setCompilePhase(`Downloading the game bundle ${text}`);
+        shown = text;
+      }
+      controller.enqueue(value);
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+  return new Response(body, { headers: { "content-type": "application/wasm" } });
+}
+
 // The game's code is fetched and compiled from the start, while the player picks the disc and it is
 // read; `init` falls back to fetching it itself if that fails.
 const compiled = backend
-  .then((b) => WebAssembly.compileStreaming(fetch(new URL(`client-${b}_bg.wasm`, import.meta.url))))
+  .then(async (b) => {
+    window.ctrLog?.(`INFO page: wasm fetch and compile starts at ${Math.round(performance.now())} ms`);
+    const response = await fetch(new URL(`client-${b}_bg.wasm`, import.meta.url));
+    if (!response.ok) throw new Error(`the game's code: HTTP ${response.status}`);
+    return WebAssembly.compileStreaming(counted(response));
+  })
+  .then((m) => {
+    window.ctrLog?.(`INFO page: wasm fetched and compiled at ${Math.round(performance.now())} ms`);
+    setCompilePhase("Starting the game");
+    return m;
+  })
   .catch((e) => {
     console.warn(`could not compile the game ahead: ${e}`);
     return null;
@@ -485,13 +533,17 @@ async function read(stream, size) {
 // (`showOpenFilePicker`). Once the game has started on it, so as not to keep a wrong one.
 // Without a `stream`, the game runs on what it `kept` of a disc before (and asks for one again
 // through `ctrNeedDisc` if that is not enough).
+// Startup timing, on the page's clock (as the game's `stage`s are).
+const mark = (what) => window.ctrLog(`INFO page: ${what} at ${Math.round(performance.now())} ms`);
 async function start(stream, size, copy = null) {
   if (drop.classList.contains("busy")) return;
+  mark(`start (${stream === null ? "kept files" : `a disc of ${Math.round(size / 1048576)} MB`})`);
   drop.classList.add("busy");
   document.getElementById("detail").hidden = true;
   if (stream !== null) {
     crumb("reading the disc");
     disc = await read(stream, size);
+    mark("disc read");
   }
   crumb("reading the saved maps");
   trackPictures = await stored("trackPictures", "readonly", (s) => s.getAll()).catch((e) => {
@@ -506,6 +558,7 @@ async function start(stream, size, copy = null) {
     console.warn(`could not read the personal bests: ${e}`);
     return [];
   });
+  mark("saved maps, pictures and bests read");
   status.textContent = "Starting";
   crumb("starting the game");
   try {
@@ -518,8 +571,21 @@ async function start(stream, size, copy = null) {
     if (drawsWith === "webgl2") {
       canvas.getContext("webgl2", { antialias: false, powerPreference: "high-performance" });
     }
+    mark(`backend ${drawsWith} known`);
     const { default: init } = await import(`./client-${drawsWith}.js`);
+    mark("bindings imported, waiting for the wasm compile");
+    onCompilePhase = (phase) => (status.textContent = phase);
+    onCompilePhase(compilePhase);
     const module = await compiled;
+    onCompilePhase = null;
+    status.textContent = "Starting the game";
+    // A frame for the text to show: `init` runs the game's start in one go, with no paint until it
+    // is done. Not waited for in a hidden tab, where there are no frames.
+    await new Promise((resolve) => {
+      requestAnimationFrame(() => setTimeout(resolve));
+      setTimeout(resolve, 100);
+    });
+    window.ctrLog(`INFO page: init starts at ${Math.round(performance.now())} ms`);
     await init(module === null ? undefined : { module_or_path: module });
   } catch (e) {
     // winit hands the event loop to the browser by throwing.

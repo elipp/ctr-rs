@@ -115,6 +115,8 @@ mod sky;
 mod slide_meter;
 mod solo_end;
 mod sound;
+#[cfg(all(target_arch = "wasm32", feature = "wasm-debug"))]
+mod startup_trace;
 mod speedometer;
 mod spider;
 mod submerge;
@@ -439,6 +441,8 @@ fn main() {
             single(&mut render.world_mut().resource_mut::<Schedules>());
         }
     }
+    #[cfg(all(target_arch = "wasm32", feature = "wasm-debug"))]
+    app.add_plugins(startup_trace::StartupTracePlugin);
     scene::stage("main: app built, running");
     app.run();
 }
