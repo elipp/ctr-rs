@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
 }
@@ -6,6 +8,16 @@ android {
     // The Justfile's `android_package` too.
     namespace = "elipp.ctr_rs"
     compileSdk = 36
+    // The NDK that `cargo ndk` builds `libctr.so` with, which also strips its symbols here (about
+    // half its size); unstripped it stays in `build/intermediates/merged_native_libs`. Without
+    // it, Gradle looks for its own default NDK version in the SDK, and packages the library as is.
+    // The version must be the path's too, or Gradle refuses it: read from the NDK itself.
+    System.getenv("ANDROID_NDK_HOME")?.let { ndk ->
+        ndkPath = ndk
+        val properties = Properties()
+        file("$ndk/source.properties").inputStream().use { properties.load(it) }
+        ndkVersion = properties.getProperty("Pkg.Revision")
+    }
 
     defaultConfig {
         applicationId = "elipp.ctr_rs"
