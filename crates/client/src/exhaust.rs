@@ -149,14 +149,48 @@ const LANDING_SPARKS: usize = 10;
 /// Width of a spark's streak, in game units.
 const SPARK_WIDTH: f32 = 1.2;
 
-/// The sprites of one icon and one blend mode (the smoke, a bubble, a pop or a drop). The
-/// picture is the whole texture, and its size is in texels.
+/// The particles of one kart and one blend mode, of all its sprites (the smoke, a bubble, a pop, a
+/// drop, a clod): one mesh and one texture with all their pictures, as a draw is the cost.
 #[derive(Component)]
 pub struct Smoke {
-    sprite: Sprite,
     mode: DrawMode,
+    sprites: Vec<Place>,
+}
+
+/// Where a sprite's picture is in its [`Smoke`]'s texture, and its size in texels.
+#[derive(Clone, Copy)]
+struct Place {
+    sprite: Sprite,
+    uv_min: Vec2,
+    uv_size: Vec2,
     width: i32,
     height: i32,
+}
+
+/// The pictures side by side in one texture, a texel of nothing between them so that the nearest
+/// sampling at a quad's edge can't take the neighbour's.
+fn atlas(pictures: &[(Sprite, Vec<u8>, i32, i32)]) -> (Image, Vec<Place>) {
+    let width: i32 = pictures.iter().map(|(_, _, w, _)| w + 1).sum::<i32>() - 1;
+    let height = pictures.iter().map(|(_, _, _, h)| *h).max().unwrap_or(1);
+    let mut rgba = vec![0u8; (width * height * 4) as usize];
+    let mut places = Vec::with_capacity(pictures.len());
+    let mut x0 = 0;
+    for (sprite, picture, w, h) in pictures {
+        for y in 0..*h {
+            let from = (y * w * 4) as usize;
+            let to = ((y * width + x0) * 4) as usize;
+            rgba[to..to + (w * 4) as usize].copy_from_slice(&picture[from..from + (w * 4) as usize]);
+        }
+        places.push(Place {
+            sprite: *sprite,
+            uv_min: Vec2::new(x0 as f32 / width as f32, 0.0),
+            uv_size: Vec2::new(*w as f32 / width as f32, *h as f32 / height as f32),
+            width: *w,
+            height: *h,
+        });
+        x0 += w + 1;
+    }
+    (texture(rgba, width, height), places)
 }
 
 /// The picture of an icon as a texture, and its size in texels.
@@ -168,6 +202,12 @@ pub fn icon_image(icon: &Icon, vram: &Vram) -> (Image, i32, i32) {
 /// texels with the semi-transparency bit are (the GPU's blend is per texel), at `alpha`, and the
 /// others are drawn solid.
 pub fn icon_image_blended(icon: &Icon, vram: &Vram, alpha: u8) -> (Image, i32, i32) {
+    let (rgba, width, height) = icon_rgba(icon, vram, alpha);
+    (texture(rgba, width, height), width, height)
+}
+
+/// [`icon_image_blended`]'s texels, row by row.
+fn icon_rgba(icon: &Icon, vram: &Vram, alpha: u8) -> (Vec<u8>, i32, i32) {
     let (u0, v0) = icon.layout.uv[0];
     let width = icon.layout.uv[1].0 as i32 - u0 as i32 + 1;
     let height = icon.layout.uv[2].1 as i32 - v0 as i32 + 1;
@@ -186,6 +226,10 @@ pub fn icon_image_blended(icon: &Icon, vram: &Vram, alpha: u8) -> (Image, i32, i
             }
         }
     }
+    (rgba, width, height)
+}
+
+fn texture(rgba: Vec<u8>, width: i32, height: i32) -> Image {
     let mut image = Image::new(
         Extent3d {
             width: width as u32,
@@ -198,7 +242,7 @@ pub fn icon_image_blended(icon: &Icon, vram: &Vram, alpha: u8) -> (Image, i32, i
         RenderAssetUsages::RENDER_WORLD,
     );
     image.sampler = ImageSampler::nearest();
-    (image, width, height)
+    image
 }
 
 /// How much taller than wide a retail screen pixel is: the picture is 512 by 216 pixels (`MainMain`'s
@@ -208,6 +252,14 @@ pub(crate) const SCREEN_PIXEL_ASPECT: f32 = (512.0 * 3.0 / 4.0) / 216.0;
 
 /// Most quads one mesh draws: those of one kart.
 const MAX_QUADS: usize = 64;
+
+/// A sprite's corners' places in its picture, in [`Particle::corners`]' order.
+const QUAD_UVS: [Vec2; 4] = [
+    Vec2::new(0.0, 0.0),
+    Vec2::new(1.0, 0.0),
+    Vec2::new(0.0, 1.0),
+    Vec2::new(1.0, 1.0),
+];
 
 /// The streaks of the sparks of a kart, all in one mesh.
 #[derive(Component)]
@@ -243,12 +295,7 @@ pub fn spawn(
         mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; 4 * quads]);
         mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.0f32; 4]; 4 * quads]);
         mesh.insert_attribute(ATTRIBUTE_CORNER, vec![[0.0f32; 2]; 4 * quads]);
-        mesh.insert_attribute(
-            Mesh::ATTRIBUTE_UV_0,
-            (0..quads)
-                .flat_map(|_| [[0.0f32, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]])
-                .collect::<Vec<_>>(),
-        );
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0f32; 2]; 4 * quads]);
         mesh.insert_indices(Indices::U32(
             (0..quads as u32)
                 .flat_map(|q| [0, 2, 1, 1, 2, 3].map(|i| q * 4 + i))
@@ -267,79 +314,71 @@ pub fn spawn(
         (Sprite::Splash, drop.as_ref()),
         (Sprite::Mud, mud.as_ref()),
     ];
-    for (sprite, icon) in sprites {
-        let Some(icon) = icon else { continue };
-        let layer = RenderLayers::layer(layer);
-        let (image, width, height) = icon_image(icon, vram);
-        let image = crate::shared_image(images, image);
-        let base = |alpha_mode| StandardMaterial {
-            base_color: Color::WHITE,
-            base_color_texture: Some(image.clone()),
-            unlit: true,
-            cull_mode: None,
-            double_sided: true,
-            alpha_mode,
-            ..default()
-        };
-        commands.spawn((
-            Smoke {
-                sprite,
-                mode: DrawMode::Add,
-                width,
-                height,
-            },
-            Mesh3d(mesh()),
-            MeshMaterial3d(billboard_materials.add(BillboardMaterial {
-                base: base(AlphaMode::Add),
-                extension: billboard::Billboard {},
-            })),
-            Attached(kart),
-            Transform::default(),
-            layer.clone(),
-            NoFrustumCulling,
-        ));
-        // Half the sprite and half the picture behind it (the clods of mud), on the texels that
-        // are semi-transparent.
-        let average = crate::shared_image(images, icon_image_blended(icon, vram, 128).0);
-        let blended = BillboardMaterial {
-            base: StandardMaterial {
-                base_color_texture: Some(average),
-                ..base(AlphaMode::Blend)
-            },
+    let pictures = |alpha| {
+        let pictures: Vec<_> = sprites
+            .iter()
+            .filter_map(|&(sprite, icon)| {
+                let (rgba, w, h) = icon_rgba(icon?, vram, alpha);
+                Some((sprite, rgba, w, h))
+            })
+            .collect();
+        atlas(&pictures)
+    };
+    let (solid, places) = pictures(255);
+    let image = crate::shared_image(images, solid);
+    // Half the sprite and half the picture behind it (the clods of mud), on the texels that
+    // are semi-transparent.
+    let average = crate::shared_image(images, pictures(128).0);
+    let smoke_layer = RenderLayers::layer(layer);
+    let base = |alpha_mode, texture: &Handle<Image>| StandardMaterial {
+        base_color: Color::WHITE,
+        base_color_texture: Some(texture.clone()),
+        unlit: true,
+        cull_mode: None,
+        double_sided: true,
+        alpha_mode,
+        ..default()
+    };
+    let smoke = |mode| Smoke {
+        mode,
+        sprites: places.clone(),
+    };
+    commands.spawn((
+        smoke(DrawMode::Add),
+        Mesh3d(mesh()),
+        MeshMaterial3d(billboard_materials.add(BillboardMaterial {
+            base: base(AlphaMode::Add, &image),
             extension: billboard::Billboard {},
-        };
-        commands.spawn((
-            Smoke {
-                sprite,
-                mode: DrawMode::Average,
-                width,
-                height,
-            },
-            Mesh3d(mesh()),
-            MeshMaterial3d(billboard_materials.add(blended)),
-            Attached(kart),
-            Transform::default(),
-            layer.clone(),
-            NoFrustumCulling,
-        ));
-        commands.spawn((
-            Smoke {
-                sprite,
-                mode: DrawMode::Subtract,
-                width,
-                height,
-            },
-            Mesh3d(mesh()),
-            MeshMaterial3d(billboard_subtract_materials.add(BillboardSubtractMaterial {
-                base: base(AlphaMode::Blend),
-                extension: billboard::BillboardSubtract {},
-            })),
-            Attached(kart),
-            Transform::default(),
-            layer,
-            NoFrustumCulling,
-        ));
-    }
+        })),
+        Attached(kart),
+        Transform::default(),
+        smoke_layer.clone(),
+        NoFrustumCulling,
+    ));
+    commands.spawn((
+        smoke(DrawMode::Average),
+        Mesh3d(mesh()),
+        MeshMaterial3d(billboard_materials.add(BillboardMaterial {
+            base: base(AlphaMode::Blend, &average),
+            extension: billboard::Billboard {},
+        })),
+        Attached(kart),
+        Transform::default(),
+        smoke_layer.clone(),
+        NoFrustumCulling,
+    ));
+    commands.spawn((
+        smoke(DrawMode::Subtract),
+        Mesh3d(mesh()),
+        MeshMaterial3d(billboard_subtract_materials.add(BillboardSubtractMaterial {
+            base: base(AlphaMode::Blend, &image),
+            extension: billboard::BillboardSubtract {},
+        })),
+        Attached(kart),
+        Transform::default(),
+        smoke_layer,
+        NoFrustumCulling,
+    ));
     // Sparks start at the ground and the wall and fly into them; retail has no depth buffer to
     // hide them there, so theirs are over the track: in the layer of the camera that draws over
     // it. That is the kart's own layer for a local player (the others' views draw it in the
@@ -407,18 +446,18 @@ pub fn update(
         let mut positions = vec![[0.0f32; 3]; 4 * quads];
         let mut colors = vec![[0.0f32; 4]; 4 * quads];
         let mut corners_out = vec![[0.0f32; 2]; 4 * quads];
+        let mut uvs = vec![[0.0f32; 2]; 4 * quads];
         let wanted = particles
             .list
             .iter()
-            .filter(|(of, p)| {
-                *of == slot.0
-                    && !p.is_line()
-                    && p.sprite == smoke.sprite
-                    && p.draw_mode() == smoke.mode
+            .filter(|(of, p)| *of == slot.0 && !p.is_line() && p.draw_mode() == smoke.mode)
+            .filter_map(|(_, p)| {
+                let place = smoke.sprites.iter().find(|s| s.sprite == p.sprite)?;
+                Some((p, place))
             })
             .take(quads);
-        for (n, (_, p)) in wanted.enumerate() {
-            let Some(corners) = p.corners(smoke.width, smoke.height) else {
+        for (n, (p, place)) in wanted.enumerate() {
+            let Some(corners) = p.corners(place.width, place.height) else {
                 continue;
             };
             // The offsets are from the kart, in 1/256 game units; a particle is
@@ -443,6 +482,7 @@ pub fn update(
                 positions[n * 4 + k] = (center - origin).to_array();
                 corners_out[n * 4 + k] = offset.to_array();
                 colors[n * 4 + k] = [gain[0], gain[1], gain[2], 1.0];
+                uvs[n * 4 + k] = (place.uv_min + QUAD_UVS[k] * place.uv_size).to_array();
             }
         }
         crate::mesh_write::set_attributes(
@@ -452,6 +492,7 @@ pub fn update(
                 (Mesh::ATTRIBUTE_POSITION, positions.into()),
                 (Mesh::ATTRIBUTE_COLOR, colors.into()),
                 (ATTRIBUTE_CORNER, corners_out.into()),
+                (Mesh::ATTRIBUTE_UV_0, uvs.into()),
             ],
         );
     }
