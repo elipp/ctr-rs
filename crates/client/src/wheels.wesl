@@ -1,8 +1,9 @@
 // The wheels (see `wheels.rs`): a square turned to the view that draws it, as retail's
 // `DrawTiresSolid` does for its one camera (`render::wheels::wheel_quads` is the same in Rust).
-// The entity sits at the wheel's centre. A vertex has which corner of the picture it is (`uv`: 0
-// or 1 each way), the axle and the radius (`axle`, the radius 0 when the wheel is hidden) and the
-// kart's side the wheel is on and whether it is a right-hand one (`side`).
+// One mesh has all four wheels of a kart. A vertex has its wheel's centre (`position`, from the
+// entity), which corner of the picture it is (`uv`: 0 or 1 each way), the axle and the radius
+// (`axle`, the radius 0 when the wheel is hidden) and the kart's side the wheel is on and whether
+// it is a right-hand one (`side`).
 
 import bevy_pbr::render::{
     mesh_functions::{get_world_from_local, mesh_position_local_to_world},
@@ -22,6 +23,7 @@ var<uniform> sprites: WheelSprites;
 
 struct WheelVertex {
     @builtin(instance_index) instance_index: u32,
+    @location(0) position: vec3<f32>,
     @location(2) uv: vec2<f32>,
     @location(8) axle: vec4<f32>,
     @location(9) side: vec4<f32>,
@@ -38,7 +40,7 @@ fn normalize_or_zero(v: vec3<f32>) -> vec3<f32> {
 @vertex
 fn vertex(in: WheelVertex) -> ViewOutput {
     let local_to_world = get_world_from_local(in.instance_index);
-    let center = mesh_position_local_to_world(local_to_world, vec4<f32>(0.0, 0.0, 0.0, 1.0)).xyz;
+    let center = mesh_position_local_to_world(local_to_world, vec4<f32>(in.position, 1.0)).xyz;
     let eye = view.world_from_view[3].xyz;
     let axle = in.axle.xyz;
     let radius = in.axle.w;
