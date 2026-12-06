@@ -843,7 +843,7 @@ pub(crate) fn setup(
 #[derive(Resource)]
 pub(crate) struct ViewerStart(Transform);
 
-/// Spawns our kart, and what goes with it (its flames, shadow, skid marks and exhaust). Driven,
+/// Spawns our kart, and what goes with it (its flames and exhaust). Driven,
 /// it is its sim's racer (a race's may not be our pick); else the pick.
 pub(crate) fn spawn_kart(
     track: Res<Track>,

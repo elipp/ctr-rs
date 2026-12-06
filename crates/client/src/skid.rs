@@ -4,22 +4,22 @@
 
 use bevy::asset::{RenderAssetUsages, embedded_asset};
 use bevy::camera::visibility::NoFrustumCulling;
-use bevy::mesh::{Indices, MeshVertexAttribute, PrimitiveTopology};
+use bevy::mesh::{MeshVertexAttribute, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::render_resource::{ShaderType, VertexFormat};
-use loader::icons::Icon;
-use loader::vram::Vram;
 use render::mesh::SCALE;
 use vehicle::skid::{FULL_INTENSITY_DEPTH, fade_anchor, intensity, segments};
 
 use crate::billboard::view_extension;
 use crate::exhaust::icon_image;
-use crate::kart::{Attached, KartSlot};
+use crate::drive::Kart;
+use crate::kart::{KartMotion, KartSlot, takes_parts_along};
+use crate::mesh_write::{quad_indices, set_quads};
 
 /// `VEH_GROUND_SKIDS_ICON_TIREMARK`: the icon's global index.
 pub const TIREMARK_ICON: i32 = 0x2f;
 
-/// Most segments one mesh draws: four tires, a segment per tick of the history.
+/// Most segments of one kind one kart draws: four tires, a segment per tick of the history.
 const MAX_QUADS: usize = 32;
 
 /// Marks farther than this from the camera on any axis are not drawn
@@ -109,27 +109,30 @@ impl Plugin for SkidPlugin {
     }
 }
 
-/// A mesh of the marks of one kart, of one kind.
+/// A mesh of the marks of all the karts, of one kind. (One per kind, so two draws however many
+/// karts there are: the marks lie on the ground, and need no sorting among themselves.)
 #[derive(Component)]
 pub struct Marks {
     /// Terrain that forces marks makes light ones (the tpage's quarter-add blend), others dark.
     light: bool,
 }
 
-/// Makes the pair of meshes that draw the marks of `kart`, with the tire mark's picture. The
-/// marks are laid out by `update`.
+/// Spawns the race scene's pair of [`Marks`] meshes, with the tire mark's picture. The marks are
+/// laid out by `update`.
 pub fn spawn(
-    commands: &mut Commands,
-    images: &mut Assets<Image>,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<SkidMaterial>,
-    subtract_materials: &mut Assets<SkidSubtractMaterial>,
-    icon: &Icon,
-    vram: &Vram,
-    kart: Entity,
+    parts: Res<crate::KartParts>,
+    textures: Res<crate::Textures>,
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<SkidMaterial>>,
+    mut subtract_materials: ResMut<Assets<SkidSubtractMaterial>>,
 ) {
-    let (image, _, _) = icon_image(icon, vram);
-    let image = crate::shared_image(images, image);
+    let Some(icon) = &parts.tiremark else {
+        return;
+    };
+    let (image, _, _) = icon_image(icon, &textures.vram);
+    let image = crate::shared_image(&mut images, image);
     let base = |alpha_mode| StandardMaterial {
         base_color: Color::WHITE,
         base_color_texture: Some(image.clone()),
@@ -149,51 +152,58 @@ pub fn spawn(
         base: base(AlphaMode::Add),
         extension: Skid::default(),
     });
-    let placed = (Attached(kart), Transform::default(), NoFrustumCulling);
     commands.spawn((
         Marks { light: false },
-        Mesh3d(new_mesh(meshes)),
+        Mesh3d(new_mesh(&mut meshes)),
         MeshMaterial3d(dark),
-        placed.clone(),
+        Transform::default(),
+        NoFrustumCulling,
     ));
     commands.spawn((
         Marks { light: true },
-        Mesh3d(new_mesh(meshes)),
+        Mesh3d(new_mesh(&mut meshes)),
         MeshMaterial3d(light),
-        placed,
+        Transform::default(),
+        NoFrustumCulling,
     ));
 }
 
-/// An empty mesh with room for [`MAX_QUADS`] segments.
+/// An empty mesh with room for one kart's [`MAX_QUADS`] segments; `update` makes room for the
+/// rest.
 fn new_mesh(meshes: &mut Assets<Mesh>) -> Handle<Mesh> {
     let mut mesh = Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::default(),
     );
-    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; 4 * MAX_QUADS]);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.0f32; 4]; 4 * MAX_QUADS]);
-    mesh.insert_attribute(ATTRIBUTE_ANCHOR, vec![[0.0f32; 3]; 4 * MAX_QUADS]);
-    // Across the mark first, then along it, as the layout's corners go.
-    mesh.insert_attribute(
-        Mesh::ATTRIBUTE_UV_0,
-        (0..MAX_QUADS)
-            .flat_map(|_| [[0.0f32, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]])
-            .collect::<Vec<_>>(),
-    );
-    mesh.insert_indices(Indices::U32(
-        (0..MAX_QUADS as u32)
-            .flat_map(|q| [0, 2, 1, 1, 2, 3].map(|i| q * 4 + i))
-            .collect(),
-    ));
+    let (positions, uvs, colors, anchors) = empty(MAX_QUADS);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
+    mesh.insert_attribute(ATTRIBUTE_ANCHOR, anchors);
+    mesh.insert_indices(quad_indices(MAX_QUADS));
     meshes.add(mesh)
 }
 
-/// Lays the karts' mark segments out on the ground. How bright they are is for the vertex shader:
-/// each vertex gets its age's share and the kart's fade anchor, and each view fades by its own
-/// camera.
+/// The vertices of `quads` segments that draw nothing: positions, uvs, colours and anchors. The
+/// uvs go across the mark first, then along it, as the layout's corners go.
+fn empty(quads: usize) -> (Vec<[f32; 3]>, Vec<[f32; 2]>, Vec<[f32; 4]>, Vec<[f32; 3]>) {
+    (
+        vec![[0.0; 3]; 4 * quads],
+        (0..quads)
+            .flat_map(|_| [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]])
+            .collect(),
+        vec![[0.0; 4]; 4 * quads],
+        vec![[0.0; 3]; 4 * quads],
+    )
+}
+
+/// Lays the karts' mark segments out on the ground, each shown kart in its own [`MAX_QUADS`] of
+/// the meshes. How bright they are is for the vertex shader: each vertex gets its age's share and
+/// its kart's fade anchor, and each view fades by its own camera.
 pub fn update(
-    marks: Query<(&Marks, &Attached, &Mesh3d)>,
-    karts: Query<&KartSlot>,
+    marks: Query<(&Marks, &Mesh3d)>,
+    karts: Query<(&KartSlot, &KartMotion, &Visibility, Has<Kart>)>,
+    practice: Res<crate::drive::Practice>,
     sim: Res<crate::props::Sim>,
     between: crate::between::Between,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -202,60 +212,64 @@ pub fn update(
     let behind = 1.0 - between.fraction();
     let point = |p: [i16; 3]| Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
 
-    let shown: Vec<_> = sim
-        .race
-        .karts
+    let running_up = practice.running_up();
+    let shown: Vec<_> = karts
         .iter()
+        .filter(|(_, motion, shown, ours)| {
+            !takes_parts_along(motion, shown, *ours, running_up, false)
+        })
+        .filter_map(|(slot, ..)| sim.race.karts.get(slot.0))
         .map(|kart| {
             let d = &kart.driver;
             (point(fade_anchor(d)) * SCALE, segments(d))
         })
         .collect();
-    let nothing = (Vec3::ZERO, Vec::new());
 
-    for (kind, attached, mesh) in &marks {
-        let slot = karts.get(attached.0).map_or(usize::MAX, |slot| slot.0);
-        let (anchor, segments) = shown.get(slot).unwrap_or(&nothing);
-        let mut positions = vec![[0.0f32; 3]; 4 * MAX_QUADS];
-        let mut colors = vec![[0.0f32; 4]; 4 * MAX_QUADS];
-        let mut anchors = vec![[0.0f32; 3]; 4 * MAX_QUADS];
+    for (kind, mesh) in &marks {
+        // (Room for one kart at least: a mesh is never empty.)
+        let (mut positions, uvs, mut colors, mut anchors) = empty(shown.len().max(1) * MAX_QUADS);
         let gain = if kind.light { LIGHT_GAIN } else { DARK_GAIN };
-        let wanted = segments
-            .iter()
-            .filter(|s| s.light == kind.light)
-            .take(MAX_QUADS);
-        for (n, s) in wanted.enumerate() {
-            // A segment is as bright as its newer end, fading to its older one: the brightness is
-            // halved `age` times at the newer end and one less at the older (the first segments of
-            // a run have the same at both). Where that is gone, so is the segment.
-            let (near, far) = (s.age as f32, s.age.saturating_sub(1) as f32);
-            // A strip's corners are the newer end's two, then the older end's.
-            let shifts = [near, near, far, far];
-            let mut corners = s.corners.map(point);
-            // The kart is drawn `behind` of a tick short of the newest tick, which is where the newest
-            // strip and the head ahead of it are. They slide back with it, and the segment before
-            // them, which ends at that strip, stretches to follow. Retail does not interpolate.
-            if s.age <= 1 {
-                let tick = |age| segments.iter().find(|o| o.tire == s.tire && o.age == age);
-                if let (Some(newest), Some(older)) = (tick(0), tick(1)) {
-                    let middle = |c: [[i16; 3]; 4]| (point(c[0]) + point(c[1])) / 2.0;
-                    let slide = (middle(older.corners) - middle(newest.corners)) * behind;
-                    for corner in &mut corners[if s.age == 0 { 0 } else { 2 }..] {
-                        *corner += slide;
+        for (k, (anchor, segments)) in shown.iter().enumerate() {
+            let wanted = segments
+                .iter()
+                .filter(|s| s.light == kind.light)
+                .take(MAX_QUADS);
+            for (n, s) in wanted.enumerate() {
+                let n = k * MAX_QUADS + n;
+                // A segment is as bright as its newer end, fading to its older one: the brightness
+                // is halved `age` times at the newer end and one less at the older (the first
+                // segments of a run have the same at both). Where that is gone, so is the segment.
+                let (near, far) = (s.age as f32, s.age.saturating_sub(1) as f32);
+                // A strip's corners are the newer end's two, then the older end's.
+                let shifts = [near, near, far, far];
+                let mut corners = s.corners.map(point);
+                // The kart is drawn `behind` of a tick short of the newest tick, which is where the
+                // newest strip and the head ahead of it are. They slide back with it, and the
+                // segment before them, which ends at that strip, stretches to follow. Retail does
+                // not interpolate.
+                if s.age <= 1 {
+                    let tick = |age| segments.iter().find(|o| o.tire == s.tire && o.age == age);
+                    if let (Some(newest), Some(older)) = (tick(0), tick(1)) {
+                        let middle = |c: [[i16; 3]; 4]| (point(c[0]) + point(c[1])) / 2.0;
+                        let slide = (middle(older.corners) - middle(newest.corners)) * behind;
+                        for corner in &mut corners[if s.age == 0 { 0 } else { 2 }..] {
+                            *corner += slide;
+                        }
                     }
                 }
-            }
-            for (k, corner) in corners.into_iter().enumerate() {
-                positions[n * 4 + k] = ((corner + Vec3::Y * LIFT) * SCALE).to_array();
-                colors[n * 4 + k] = [shifts[k], gain, 0.0, 1.0];
-                anchors[n * 4 + k] = anchor.to_array();
+                for (c, corner) in corners.into_iter().enumerate() {
+                    positions[n * 4 + c] = ((corner + Vec3::Y * LIFT) * SCALE).to_array();
+                    colors[n * 4 + c] = [shifts[c], gain, 0.0, 1.0];
+                    anchors[n * 4 + c] = anchor.to_array();
+                }
             }
         }
-        crate::mesh_write::set_attributes(
+        set_quads(
             &mut meshes,
             &mesh.0,
             [
                 (Mesh::ATTRIBUTE_POSITION, positions.into()),
+                (Mesh::ATTRIBUTE_UV_0, uvs.into()),
                 (Mesh::ATTRIBUTE_COLOR, colors.into()),
                 (ATTRIBUTE_ANCHOR, anchors.into()),
             ],
