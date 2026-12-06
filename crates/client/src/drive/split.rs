@@ -117,6 +117,8 @@ pub(super) fn sync(
                     ..default()
                 },
                 config.msaa(),
+                // UI only: on layer 0 it would run the visibility check over the whole world.
+                RenderLayers::none(),
             ));
             builder.commands.spawn((
                 Extra,
@@ -129,6 +131,7 @@ pub(super) fn sync(
                     ..default()
                 },
                 config.msaa(),
+                RenderLayers::none(),
             ));
         }
     }
