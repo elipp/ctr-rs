@@ -1,4 +1,4 @@
-//! While the pause menu is open, whatever is under it (the world and every player's HUD) is drawn
+//! While the pause menu or a player's racer menu (`drive/chooser.rs`) is open, whatever is under it (the world and every player's HUD) is drawn
 //! grey and dim, so the menu stands out.
 //!
 //! A pass on the camera that Bevy's UI goes to (`pixel::follow` picks it), after that camera's own
@@ -72,6 +72,7 @@ impl Plugin for PauseDimPlugin {
 /// Fades the dimming towards the menu's state, and keeps it on the camera of the UI only.
 fn update(
     menu: Res<PauseMenu>,
+    drive: Option<Res<crate::drive::Drive>>,
     real: Res<Time<Real>>,
     mut commands: Commands,
     ui: Query<Entity, With<IsDefaultUiCamera>>,
@@ -79,7 +80,8 @@ fn update(
     mut amount: Local<f32>,
 ) {
     let step = real.delta_secs() / FADE_SECS;
-    *amount = if menu.open { *amount + step } else { *amount - step }.clamp(0.0, 1.0);
+    let racers = (drive.iter()).any(|d| d.views().iter().any(|v| v.chooser.open));
+    *amount = if menu.open || racers { *amount + step } else { *amount - step }.clamp(0.0, 1.0);
     let wanted = PauseDim {
         desaturate: DESATURATE * *amount,
         dim: 1.0 - (1.0 - DIM) * *amount,

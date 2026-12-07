@@ -21,10 +21,9 @@ use render::font::{Font, Gradient};
 use vehicle::stats::{CHARACTER_ENGINES, Stats};
 
 use super::input::Controller;
-use super::{Drive, HudCamera};
+use super::Drive;
 use crate::command::Action;
 use crate::font::{CtrText, Fonts, TexelSize};
-use crate::hud_view::HudView;
 use crate::icon_grid::{self, HasIconGrid, Icons, Mode, SheetId, Steered};
 use crate::lobby::Lobby;
 use crate::pause::{BORDER, HoldSound, PANEL, Panel, PauseMenu};
@@ -351,9 +350,11 @@ fn profile(character: usize) -> [f32; 3] {
     })
 }
 
-/// The top node of a player's menu.
+/// The top node of player `.0`'s menu. On the window's UI, over the pause's dimming (which it
+/// brings on, `pause_dim`), in the player's part of the window: on the player's HUD camera it
+/// would be dimmed with the rest.
 #[derive(Component)]
-pub(super) struct ChooserUi;
+pub(super) struct ChooserUi(usize);
 
 #[derive(Component)]
 pub(super) struct ChooserName(usize);
@@ -422,13 +423,13 @@ pub(super) fn show(
     mut sheets: ResMut<icon_grid::Sheets>,
     textures: Res<crate::Textures>,
     mut images: ResMut<Assets<Image>>,
-    cameras: Query<(Entity, &HudCamera)>,
-    roots: Query<(Entity, &HudView), With<ChooserUi>>,
+    ui: Res<UiScale>,
+    mut roots: Query<(Entity, &ChooserUi, &mut Node)>,
     mut names: Query<
         (&ChooserName, &mut CtrText),
         (Without<icon_grid::GridCaption<ChooserPointer>>, Without<ChooserHint>),
     >,
-    mut bars: Query<(&ChooserBar, &mut Node)>,
+    mut bars: Query<(&ChooserBar, &mut Node), Without<ChooserUi>>,
     (last, mut hints): (
         Res<crate::last_input::LastInput>,
         Query<
@@ -441,11 +442,21 @@ pub(super) fn show(
 ) {
     let views = drive.views();
     let mut have = Vec::new();
-    for (entity, &HudView(view)) in &roots {
+    // The player's part of the window, in UI units: it moves with `/players` and the window.
+    let place = |view: usize, node: &mut Node| {
+        let rect = super::window_rect(view, views.len(), &render);
+        let px = |v: f32| Val::Px(v / ui.0);
+        let wanted = (px(rect.min.x), px(rect.min.y), px(rect.width()), px(rect.height()));
+        if (node.left, node.top, node.width, node.height) != wanted {
+            (node.left, node.top, node.width, node.height) = wanted;
+        }
+    };
+    for (entity, &ChooserUi(view), mut node) in &mut roots {
         let open = views.get(view).is_some_and(|v| v.chooser.open);
         if !open || size.is_changed() {
             commands.entity(entity).despawn();
         } else {
+            place(view, &mut node);
             have.push(view);
         }
     }
@@ -454,13 +465,6 @@ pub(super) fn show(
             if !local.chooser.open || have.contains(&view) {
                 continue;
             }
-            // Where the player's part of the window is, from the first frame: the camera is looked
-            // up here, not left to `hud_view::target`, which would show the menu in the middle of
-            // the window for a frame.
-            let Some((camera, _)) = cameras.iter().find(|(_, c)| c.0 == view) else {
-                // (Not up yet: the next frame.)
-                continue;
-            };
             let atlas = fonts.atlas(Font::Middle);
             let widest = |texts: &mut dyn Iterator<Item = &str>| {
                 texts.map(|t| atlas.layout(t).width).max().unwrap_or(0)
@@ -472,8 +476,14 @@ pub(super) fn show(
                 widest(&mut CHARACTERS.iter().copied()),
             );
             let sheet = sheets.get(SheetId::Portraits, &textures.vram, &mut images);
-            let root = spawn(&mut commands, view, &local.chooser, &size, &layout, sheet);
-            commands.entity(root).insert(UiTargetCamera(camera));
+            let mut node = Node {
+                position_type: PositionType::Absolute,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            };
+            place(view, &mut node);
+            spawn(&mut commands, view, node, &local.chooser, &size, &layout, sheet);
         }
     }
     let pick = |view: usize| views.get(view).filter(|v| v.chooser.open).map(|v| v.chooser.pick);
@@ -507,10 +517,11 @@ pub(super) fn show(
 }
 
 /// The menu of player `view`: a panel in the middle of the player's part, with its title, the
-/// grid and the profile.
+/// grid and the profile. `node` is the part.
 fn spawn(
     commands: &mut Commands,
     view: usize,
+    node: Node,
     chooser: &Chooser,
     size: &TexelSize,
     layout: &Layout,
@@ -519,16 +530,8 @@ fn spawn(
     // Under the pause menu.
     let root = commands
         .spawn((
-            ChooserUi,
-            HudView(view),
-            Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            ChooserUi(view),
+            node,
             GlobalZIndex(i32::MAX - 2),
             Pickable::IGNORE,
         ))
