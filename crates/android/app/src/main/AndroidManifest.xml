@@ -9,6 +9,7 @@
 
     <application
         android:label="ctr-rs"
+        android:icon="@mipmap/ic_launcher"
         android:appCategory="game"
         android:isGame="true"
         android:theme="@style/Theme.AppCompat.NoActionBar">

@@ -37,6 +37,30 @@ android {
     }
 }
 
+// `ctr_logo`, the launcher icon's foreground, is the client's `icon.png`: one file for every platform.
+abstract class LauncherLogo : DefaultTask() {
+    @get:InputFile
+    abstract val png: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val res: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        png.get().asFile.copyTo(res.get().file("drawable-nodpi/ctr_logo.png").asFile, overwrite = true)
+    }
+}
+
+val launcherLogo = tasks.register<LauncherLogo>("launcherLogo") {
+    png.set(layout.projectDirectory.file("../../client/icon.png"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.res?.addGeneratedSourceDirectory(launcherLogo, LauncherLogo::res)
+    }
+}
+
 dependencies {
     // One Kotlin for all: the libraries pull 1.8's stdlib, which has the jdk7/jdk8 parts in it, and
     // also 1.6's separate jdk7/jdk8 jars, whose classes would then be there twice.

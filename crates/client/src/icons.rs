@@ -23,10 +23,6 @@ impl Weight {
     }
 }
 
-/// What of its em an icon leaves around it, every side: Phosphor draws in the middle 640 of
-/// 1024 units, and its ascent and descent are the em (960 and 64).
-pub const PADDING: f32 = 192.0 / 1024.0;
-
 // Fill.
 pub const VIDEO_CAMERA: char = '\u{E4DA}';
 pub const CROWN_SIMPLE: char = '\u{E616}';
@@ -41,6 +37,7 @@ pub const ARROW_FAT_LEFT: char = '\u{E51A}';
 pub const ARROW_FAT_RIGHT: char = '\u{E52C}';
 #[cfg_attr(not(target_os = "android"), expect(dead_code))]
 pub const CHAT: char = '\u{E168}';
+#[expect(dead_code)]
 pub const X: char = '\u{E4F6}';
 
 /// Puts the weights' fonts in the font assets.

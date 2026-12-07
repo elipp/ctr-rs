@@ -30,9 +30,8 @@ const FOOTER_GAP: usize = 12;
 const COLUMN_GAP: usize = 8;
 /// Bevy's default line height, in the font's sizes: an empty line of a paragraph is as tall.
 const LINE_HEIGHT: f32 = 1.2;
-/// The close X's em, and how far its drawn edges are from the box's top right corner, in texels.
-const CLOSE_TEXELS: usize = 9;
-const CLOSE_INSET: usize = 8;
+/// The pause menu's panel (`pause::PANEL`), less see-through: a page is a lot of text to read.
+const PANEL: Color = Color::srgba(0.04, 0.04, 0.06, 0.83);
 /// The page arrows' height, in texels.
 const ARROW_TEXELS: usize = 10;
 
@@ -570,11 +569,12 @@ fn spawn(
         crate::rect_menu::spawn_centered(commands, size, page.title(), version, |node| {
             node.max_width = Val::Vw(WIDTH_VW);
         });
+    commands.entity(panel).insert(BackgroundColor(PANEL));
     commands
         .entity(root)
         .insert((
             HelpBox,
-            // Over the HUD, under the console (as the scoreboard).
+            // Over the HUD, under the console.
             GlobalZIndex(i32::MAX - 4),
         ))
         // Any pointer: a touch has no press on what it starts over, and so no click.
@@ -649,40 +649,4 @@ fn spawn(
     } else {
         end(commands);
     }
-    // Elsewhere there is always a keyboard's or a pad's dismiss.
-    if !cfg!(any(target_arch = "wasm32", target_os = "android")) {
-        return;
-    }
-    // In the panel's padding, as far in from the top as from the right: in texels down both
-    // ways, a texel across being wider. Its line is its em, so the glyph's edges are the
-    // padding in from the node's.
-    let em = size.0.y * CLOSE_TEXELS as f32;
-    let inset = Val::Px(size.0.y * CLOSE_INSET as f32 - em * crate::icons::PADDING);
-    commands
-        .spawn((
-            crate::icons::Hover,
-            crate::icons::outlined(
-                crate::icons::X,
-                em,
-                crate::icons::BUTTON_COLOR,
-                Node {
-                    position_type: PositionType::Absolute,
-                    top: inset,
-                    right: inset,
-                    ..default()
-                },
-            ),
-            ChildOf(panel),
-        ))
-        .observe(
-            |mut release: On<PointerRelease>,
-             sounds: Option<Res<crate::sound::Sounds>>,
-             mut help: ResMut<Help>| {
-                release.propagate(false);
-                help.up = None;
-                if let Some(sounds) = sounds {
-                    sounds.menu(crate::sound::MENU_BACK_SFX);
-                }
-            },
-        );
 }

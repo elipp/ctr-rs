@@ -42,19 +42,30 @@ struct ChatButton {
 struct TouchButton {
     button: GamepadButton,
     held: bool,
+    /// The hit circle's radius, in the drawn one's.
+    reach: f32,
 }
 
-/// Sizes in `vh`, so that a landscape phone of any size has room: a cluster is
-/// `(2 * SPREAD + 1) * SIZE` square, and the top row and the shoulders clear it.
-const SIZE: f32 = 26.0;
+/// Sizes in `vh`, so that a landscape phone of any size has room: the top row and the shoulders
+/// clear the clusters.
 const SMALL: f32 = 18.0;
 /// The glyph's share of a button's diameter.
 const GLYPH: f32 = 0.5;
 const MARGIN: f32 = 4.0;
 const GAP: f32 = 3.0;
-/// From a cluster's middle to a button's, in diameters: at 0.75 neighbours are 1.06 apart,
-/// just not touching.
-const SPREAD: f32 = 0.75;
+/// The d-pad's buttons overlap, so that a thumb between two holds the diagonal.
+const DPAD: Diamond = Diamond {
+    size: 26.0,
+    spread: 0.5,
+};
+/// The face buttons' just don't touch: one press is one button.
+const FACE: Diamond = Diamond {
+    size: 22.0,
+    spread: 0.72,
+};
+/// The shoulders' hit circles past their drawn ones: they are pressed blind, mid-steer. Still
+/// clear of the d-pad and the face buttons.
+const SHOULDER_REACH: f32 = 1.6;
 const IDLE: Color = Color::srgba(1.0, 1.0, 1.0, 0.10);
 const HELD: Color = Color::srgba(1.0, 1.0, 1.0, 0.35);
 const GLYPH_IDLE: Color = Color::srgba(1.0, 1.0, 1.0, 0.55);
@@ -91,7 +102,6 @@ fn spawn(
             Pickable::IGNORE,
         ))
         .id();
-    let cluster = (2.0 * SPREAD + 1.0) * SIZE;
     let corner = |left: bool, top: bool, side: f32| Node {
         position_type: PositionType::Absolute,
         left: if left { Val::Vh(MARGIN) } else { Val::Auto },
@@ -103,9 +113,9 @@ fn spawn(
         ..default()
     };
 
-    let dpad = commands.spawn((corner(true, false, cluster), Pickable::IGNORE, ChildOf(overlay)));
-    let dpad = dpad.id();
-    diamond(
+    let dpad = corner(true, false, DPAD.side());
+    let dpad = commands.spawn((dpad, Pickable::IGNORE, ChildOf(overlay))).id();
+    DPAD.spawn(
         &mut commands,
         dpad,
         [
@@ -115,9 +125,9 @@ fn spawn(
             (PadGlyph::DpadDown, GamepadButton::DPadDown),
         ],
     );
-    let face = commands.spawn((corner(false, false, cluster), Pickable::IGNORE, ChildOf(overlay)));
-    let face = face.id();
-    diamond(
+    let face = corner(false, false, FACE.side());
+    let face = commands.spawn((face, Pickable::IGNORE, ChildOf(overlay))).id();
+    FACE.spawn(
         &mut commands,
         face,
         [
@@ -132,7 +142,8 @@ fn spawn(
         (false, PadGlyph::R1, GamepadButton::RightTrigger),
     ] {
         let at = corner(left, true, SMALL);
-        commands.spawn((touch_button(glyph, button, SMALL, at), ChildOf(overlay)));
+        let shoulder = touch_button(glyph, button, SMALL, SHOULDER_REACH, at);
+        commands.spawn((shoulder, ChildOf(overlay)));
     }
     let top = commands
         .spawn((
@@ -149,7 +160,7 @@ fn spawn(
         ))
         .id();
     commands.spawn((
-        touch_button(PadGlyph::Select, GamepadButton::Select, SMALL, Node::default()),
+        touch_button(PadGlyph::Select, GamepadButton::Select, SMALL, 1.0, Node::default()),
         ChildOf(top),
     ));
     commands.spawn((
@@ -171,22 +182,42 @@ fn spawn(
         )],
     ));
     commands.spawn((
-        touch_button(PadGlyph::Start, GamepadButton::Start, SMALL, Node::default()),
+        touch_button(PadGlyph::Start, GamepadButton::Start, SMALL, 1.0, Node::default()),
         ChildOf(top),
     ));
 }
 
-/// Up, left, right, down, around the middle of `cluster`.
-fn diamond(commands: &mut Commands, cluster: Entity, buttons: [(PadGlyph, GamepadButton); 4]) {
-    let cells = [(1.0, 0.0), (0.0, 1.0), (2.0, 1.0), (1.0, 2.0)];
-    for ((glyph, button), (x, y)) in buttons.into_iter().zip(cells) {
-        let at = Node {
-            position_type: PositionType::Absolute,
-            left: Val::Vh(x * SPREAD * SIZE),
-            top: Val::Vh(y * SPREAD * SIZE),
-            ..default()
-        };
-        commands.spawn((touch_button(glyph, button, SIZE, at), ChildOf(cluster)));
+/// Four buttons around a middle.
+struct Diamond {
+    /// A button's diameter.
+    size: f32,
+    /// From the middle to a button's, in diameters: neighbours are `spread * √2` apart.
+    spread: f32,
+}
+
+impl Diamond {
+    fn side(&self) -> f32 {
+        (2.0 * self.spread + 1.0) * self.size
+    }
+
+    /// Up, left, right, down, around the middle of `cluster`.
+    fn spawn(
+        &self,
+        commands: &mut Commands,
+        cluster: Entity,
+        buttons: [(PadGlyph, GamepadButton); 4],
+    ) {
+        let cells = [(1.0, 0.0), (0.0, 1.0), (2.0, 1.0), (1.0, 2.0)];
+        for ((glyph, button), (x, y)) in buttons.into_iter().zip(cells) {
+            let at = Node {
+                position_type: PositionType::Absolute,
+                left: Val::Vh(x * self.spread * self.size),
+                top: Val::Vh(y * self.spread * self.size),
+                ..default()
+            };
+            let touch = touch_button(glyph, button, self.size, 1.0, at);
+            commands.spawn((touch, ChildOf(cluster)));
+        }
     }
 }
 
@@ -204,11 +235,18 @@ fn round(size: f32, at: Node) -> Node {
 }
 
 /// The glyph is the button's own image, drawn inside its padding, so `press` tints one entity.
-fn touch_button(glyph: PadGlyph, button: GamepadButton, size: f32, at: Node) -> impl Bundle {
+fn touch_button(
+    glyph: PadGlyph,
+    button: GamepadButton,
+    size: f32,
+    reach: f32,
+    at: Node,
+) -> impl Bundle {
     (
         TouchButton {
             button,
             held: false,
+            reach,
         },
         round(size, at),
         BackgroundColor(IDLE),
@@ -241,8 +279,11 @@ fn press(
     let scale = windows.single().map_or(1.0, |w| w.scale_factor());
     for (mut button, node, transform, visible, mut background, mut image) in &mut buttons {
         // (A hidden one is let go of: hidden under a finger, or as it was pressed.)
-        let held = visible.get()
-            && (touches.iter()).any(|t| node.contains_point(*transform, t.position() * scale));
+        let radius = button.reach * node.size().x / 2.0;
+        let inside = |touch: Vec2| {
+            (transform.try_inverse()).is_some_and(|t| t.transform_point2(touch).length() < radius)
+        };
+        let held = visible.get() && (touches.iter()).any(|t| inside(t.position() * scale));
         if held == button.held {
             continue;
         }
