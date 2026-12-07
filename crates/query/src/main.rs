@@ -1541,7 +1541,7 @@ fn verify(run: &std::path::Path, maps: &std::path::Path) -> Result<(), String> {
     for why in &made.left_out {
         println!("a bot path amendment is left out: {why}");
     }
-    let objects = instance::Objects::new(&made.level, made.dram);
+    let objects = instance::Objects::new(&made.level, made.dram, run.kind.lev_mode());
     let character = run.demo.character;
     let spec = race::KartSpec {
         character,
@@ -1603,7 +1603,7 @@ fn replay(path: &std::path::Path, maps: &std::path::Path) -> Result<(), String> 
     for why in &made.left_out {
         println!("a bot path amendment is left out: {why}");
     }
-    let objects = instance::Objects::new(&made.level, made.dram);
+    let objects = instance::Objects::new(&made.level, made.dram, Default::default());
     let setup = &rec.setup;
     if let Some(c) = (setup.characters.iter().chain(&setup.retail))
         .find(|&&c| race::track::ANIM_NUM_FRAMES.get(c as usize).is_none())

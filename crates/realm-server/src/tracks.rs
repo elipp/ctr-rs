@@ -59,7 +59,7 @@ impl Tracks {
 /// `run` replayed on `track` as the client plays it. Slow (a whole race): off the async threads.
 pub fn replay(track: &Track, run: &Run, anim_num_frames: [u16; 8]) -> Option<Outcome> {
     let made = race::track::sim_level(&track.map, track.number, run.kind.lev_mode());
-    let objects = instance::Objects::new(&made.level, made.dram);
+    let objects = instance::Objects::new(&made.level, made.dram, run.kind.lev_mode());
     let spec = race::KartSpec {
         character: run.demo.character,
         anim_num_frames,

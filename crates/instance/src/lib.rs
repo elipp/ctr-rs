@@ -400,8 +400,9 @@ fn slots_of<T>(list: &[Placed<T>], slot: fn(usize) -> Slot) -> impl Iterator<Ite
 
 impl Objects {
     /// The objects the level places (`RB_*_LInB` of each instance), at tick 0. `dram` is the
-    /// level's file, which the instances' models are in.
-    pub fn new(level: &Level, dram: &DramFile) -> Objects {
+    /// level's file, which the instances' models are in; `mode` the one `level` was put through
+    /// [`lev_init::lev_init_all`] for.
+    pub fn new(level: &Level, dram: &DramFile, mode: lev_init::LevMode) -> Objects {
         let mut objects = Objects {
             armadillos: Vec::new(),
             fireballs: Vec::new(),
@@ -474,7 +475,7 @@ impl Objects {
                 }
                 "teeth" => objects.teeth.push(Placed {
                     instance,
-                    sim: Teeth::new(def),
+                    sim: Teeth::new(def, mode),
                     frames: frames(),
                 }),
                 "plant" => {

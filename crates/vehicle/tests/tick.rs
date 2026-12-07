@@ -1040,7 +1040,7 @@ fn needs_disc_needs_reference_matches_reference_on_tracks() {
             let mut ds: Vec<Driver> = run.karts.iter().map(|k| k.driver.clone()).collect();
             let characters: Vec<usize> = ds.iter().map(|d| d.character as usize).collect();
             // The pickups are as they were placed at every run's start, in both.
-            let mut objects = instance::Objects::new(&level, &dram);
+            let mut objects = instance::Objects::new(&level, &dram, Default::default());
             'ticks: for t in 0..run.ticks() {
                 let env = &run.karts[0].frames[t].env;
                 let mut effects: Vec<Vec<Effect>> = vec![Vec::new(); n];

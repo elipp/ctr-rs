@@ -661,7 +661,7 @@ pub(crate) fn setup(
     });
 
     stage("setup: props");
-    let objects = instance::Objects::new(level, &textures.dram);
+    let objects = instance::Objects::new(level, &textures.dram, track.2);
     props::spawn(
         level,
         &objects,

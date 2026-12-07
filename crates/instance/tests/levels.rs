@@ -15,7 +15,7 @@ fn objects_of(id: u32) -> Option<(Objects, Level)> {
     let idx = BigIndex::level(LevelId(id), Lod::OnePlayer, LevFile::Lev);
     let dram = DramFile::parse(&b.big.read(&mut b.disc, idx.get()).unwrap()).unwrap();
     let level = Level::parse(&dram).unwrap();
-    Some((Objects::new(&level, &dram), level))
+    Some((Objects::new(&level, &dram, Default::default()), level))
 }
 
 #[test]
