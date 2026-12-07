@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Of the 108dp layer, launchers may mask all but a 66dp circle. The logo reaches 125px out of
+     `icon.png`'s 128 from its centre, so 66dp of image (21dp in from each side) keeps it inside. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ctr_logo"
+    android:inset="21dp" />

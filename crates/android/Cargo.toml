@@ -1,0 +1,17 @@
+[package]
+name = "ctr-android"
+version = "0.1.0"
+edition = "2024"
+
+# Android loads the game as `libctr.so` from the app (`cargo ndk`, see `README.md`). Not `android`:
+# `libandroid.so` is the system's.
+[lib]
+name = "ctr"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+# Without `dev`: Bevy linked dynamically is a desktop thing.
+client = { path = "../client", default-features = false }
+bevy = { version = "0.20.0", default-features = false, features = ["android-game-activity"] }
+# The pads' native methods (`pad.rs`). The version `android-activity` has.
+jni = "0.22.4"

@@ -210,10 +210,11 @@ impl Plugin for DrivePlugin {
                 Update,
                 (
                     split::sync,
-                    split::layout,
-                    crate::shadow::update,
+                    // (After the views and the gaps that `sync` makes are in.)
+                    split::layout.after(split::sync),
+                    crate::shadow::update.after(crate::kart::show),
                     crate::flame::update,
-                    crate::skid::update,
+                    crate::skid::update.after(crate::kart::show),
                     crate::mask::update.after(crate::kart::show),
                     crate::shield::update.after(crate::kart::show).after(chase),
                     crate::names::overhead.after(crate::kart::show).after(chase),

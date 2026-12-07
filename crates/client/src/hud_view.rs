@@ -1,11 +1,13 @@
 //! What the HUD elements of a split screen have in common. Each element is made once for every
 //! local player ([`HudView`]): its top node carries the view, and goes to the HUD camera of that
-//! view (`drive::HudCamera`), which lays it out in the player's part of the window. With one
-//! player there are no such cameras, and the nodes are the window's, as they always were.
+//! view (`drive::HudCamera`), which lays it out in the player's part of the window (all of it, with
+//! one player). Not the window's UI camera: that one is the menus', over the HUD (`pause_dim`).
+//!
+//! An element is in every view, or in the ones its [`Scope`] says (on its top node).
 //!
 //! An element's system does the three things that differ: it spawns what is [`HudViews::missing`], it goes
 //! through the [`HudViews`] for the driver of each view and it shows that. This module does the rest: the
-//! targeting, and the despawning of the elements of a view that is gone.
+//! targeting, and the despawning of the elements of a view that is gone or out of their scope.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -19,6 +21,28 @@ use crate::props::Sim;
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub struct HudView(pub usize);
 
+/// The views an element is in, on its top node; without one, every view.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Scope {
+    Each,
+    /// The first view only: the player's own things, not each kart's (the key hints).
+    First,
+    /// Only while the window is not split (the minimap: retail has none in a split screen; the
+    /// free drive's personal bests).
+    Unsplit,
+}
+
+impl Scope {
+    /// Whether view `view` of `views` has the element.
+    fn allows(self, view: usize, views: usize) -> bool {
+        match self {
+            Scope::Each => true,
+            Scope::First => view == 0,
+            Scope::Unsplit => views == 1,
+        }
+    }
+}
+
 /// The views the HUD can show, which is the one place that knows which those are: the leading
 /// ones whose kart the race has. (The players are added to the views first, and the race starts
 /// over with them a tick later: `drive_tick`. Online the slots are the roster's, so the race of
@@ -28,6 +52,7 @@ pub struct HudView(pub usize);
 pub struct HudViews<'w> {
     sim: Res<'w, Sim>,
     drive: Res<'w, Drive>,
+    size: Res<'w, crate::pixel::RenderSize>,
 }
 
 /// A view that [`HudViews`] has a kart for.
@@ -39,14 +64,13 @@ pub struct ViewKart<'a> {
     /// another kart for a spectator.
     pub slot: usize,
     pub driver: &'a vehicle::Driver,
-    /// How many parts the window is in (the views, whether they have a kart or not).
-    layout: usize,
+    rect: Rect,
 }
 
 impl ViewKart<'_> {
     /// Where the view is on the window, in its logical pixels.
-    pub fn rect(&self, window: &Window) -> Rect {
-        crate::drive::window_rect(self.view, self.layout, window)
+    pub fn rect(&self) -> Rect {
+        self.rect
     }
 }
 
@@ -61,7 +85,8 @@ impl HudViews<'_> {
             view,
             slot,
             driver: &kart.driver,
-            layout: self.drive.views().len(),
+            // (Of all the views, whether they have a kart or not.)
+            rect: crate::drive::window_rect(view, self.drive.views().len(), &self.size),
         })
     }
 
@@ -79,18 +104,19 @@ impl HudViews<'_> {
         self.iter().count()
     }
 
-    /// Whether the window is split between players (with the views' kart or without).
-    pub fn is_split(&self) -> bool {
-        self.drive.views().len() > 1
+    /// The usable views that have none of an element in every view yet, given the `have` the
+    /// element's top nodes carry.
+    pub fn missing(&self, have: impl IntoIterator<Item = HudView>) -> Vec<usize> {
+        self.missing_in(Scope::Each, have)
     }
 
-    /// The usable views that have none of an element yet, given the `have` the element's top nodes
-    /// carry.
-    pub fn missing(&self, have: impl IntoIterator<Item = HudView>) -> Vec<usize> {
+    /// [`Self::missing`], of the views in `scope` only.
+    pub fn missing_in(&self, scope: Scope, have: impl IntoIterator<Item = HudView>) -> Vec<usize> {
         let have: Vec<usize> = have.into_iter().map(|v| v.0).collect();
+        let views = self.drive.views().len();
         self.iter()
             .map(|v| v.view)
-            .filter(|view| !have.contains(view))
+            .filter(|&view| scope.allows(view, views) && !have.contains(&view))
             .collect()
     }
 }
@@ -108,10 +134,11 @@ impl Plugin for HudViewPlugin {
     }
 }
 
-/// Sends each element to its view's HUD camera, and takes the ones of a view that is gone away.
-/// With one player the elements are the window's, but for the ones that go under the figures:
-/// they go to the camera that draws on the window first, which is the one that puts the picture on
-/// it (when the pixel scale is on) or else the world's own.
+/// Sends each element to its view's HUD camera, and takes the ones of a view that is gone away or
+/// out of their [`Scope`].
+/// With one player the ones that go under the figures go to the camera that draws on the window
+/// first, which is the one that puts the picture on it (when the pixel scale is on) or else the
+/// world's own.
 fn target(
     mut commands: Commands,
     drive: Res<Drive>,
@@ -119,30 +146,30 @@ fn target(
     unders: Query<(Entity, &UnderCamera)>,
     presenting: Query<(Entity, &Camera), With<crate::pixel::Present>>,
     scene: Query<(Entity, &Camera), With<Camera3d>>,
-    roots: Query<(Entity, &HudView, Has<Under>, Option<&UiTargetCamera>), Without<ChildOf>>,
+    roots: Query<
+        (Entity, &HudView, Option<&Scope>, Has<Under>, Option<&UiTargetCamera>),
+        Without<ChildOf>,
+    >,
 ) {
     let players = drive.views().len();
-    for (entity, view, under, target) in &roots {
-        if view.0 >= players {
+    for (entity, view, scope, under, target) in &roots {
+        let scope = scope.copied().unwrap_or(Scope::Each);
+        if view.0 >= players || !scope.allows(view.0, players) {
             commands.entity(entity).despawn();
             continue;
         }
-        let wanted = if players > 1 {
-            // (Not up yet: the next frame.)
-            if under {
-                unders.iter().find(|(_, c)| c.0 == view.0).map(|(e, _)| e)
-            } else {
-                cameras.iter().find(|(_, c)| c.0 == view.0).map(|(e, _)| e)
-            }
-        } else if under {
+        // (Not up yet: the next frame.)
+        let wanted = if !under {
+            cameras.iter().find(|(_, c)| c.0 == view.0).map(|(e, _)| e)
+        } else if players > 1 {
+            unders.iter().find(|(_, c)| c.0 == view.0).map(|(e, _)| e)
+        } else {
             // (The scene may have been replaced since: it is looked for every frame.)
             presenting
                 .iter()
                 .find(|(_, c)| c.is_active)
                 .or_else(|| scene.iter().find(|(_, c)| c.order == 0))
                 .map(|(e, _)| e)
-        } else {
-            None
         };
         match (wanted, target) {
             (Some(camera), target) if target.is_none_or(|t| t.0 != camera) => {

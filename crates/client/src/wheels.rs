@@ -77,12 +77,12 @@ impl Plugin for WheelsPlugin {
     }
 }
 
-/// One wheel of a kart: a mesh of a single square, turned to each view by the GPU. The entity sits at the wheel's centre, so that Bevy sorts the wheels among
-/// themselves (and the smoke) by their depth, as the ordering table does in retail.
+/// The wheels of a kart: one mesh of a square for each, turned to each view by the GPU. One mesh,
+/// not one each, as a draw is the cost (four meshes for each of eight karts cost 1.7 ms a frame
+/// in 4P): so they sort as one, at the middle of the four, not each by its own depth as retail's
+/// ordering table has them.
 #[derive(Component)]
 pub struct Wheels {
-    /// Which wheel (`wheelLocal[wheel]`): front left, front right, rear left, rear right.
-    wheel: usize,
     /// The kart entity, whose pose and [`KartMotion`] the wheels follow.
     pub(crate) kart: Entity,
     wheel_size: i32,
@@ -164,38 +164,39 @@ pub fn spawn(
     };
     // A kart in the water draws the wheels that are under it in the world's layer, where the
     // surface tints them; the others stay in the kart's.
-    for wheel in 0..WHEELS {
-        for (under, layer, material) in [(false, layer, &blended), (true, 0, &masked)] {
-            let mut mesh = Mesh::new(
-                PrimitiveTopology::TriangleList,
-                RenderAssetUsages::default(),
-            );
-            mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; 4]);
-            // Which corner of its picture a vertex is: the shader finds the picture's rows.
-            mesh.insert_attribute(
-                Mesh::ATTRIBUTE_UV_0,
-                vec![[0.0f32, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
-            );
-            mesh.insert_attribute(ATTRIBUTE_AXLE, vec![[0.0f32; 4]; 4]);
-            mesh.insert_attribute(ATTRIBUTE_SIDE, vec![[0.0f32; 4]; 4]);
-            // Corners are in UV order (top left, top right, bottom left, bottom right).
-            mesh.insert_indices(Indices::U32(vec![0, 2, 1, 1, 2, 3]));
-            commands.spawn((
-                Wheels {
-                    wheel,
-                    kart,
-                    wheel_size: WHEEL_SIZE,
-                    under,
-                },
-                Mesh3d(meshes.add(mesh)),
-                MeshMaterial3d(material.clone()),
-                Transform::default(),
-                RenderLayers::layer(layer),
-                // The square moves with the view; the mesh's bounds are those of its first
-                // frame.
-                NoFrustumCulling,
-            ));
-        }
+    let vertices = 4 * WHEELS;
+    for (under, layer, material) in [(false, layer, &blended), (true, 0, &masked)] {
+        let mut mesh = Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::default(),
+        );
+        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; vertices]);
+        // Which corner of its picture a vertex is: the shader finds the picture's rows.
+        mesh.insert_attribute(
+            Mesh::ATTRIBUTE_UV_0,
+            [[0.0f32, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]].repeat(WHEELS),
+        );
+        mesh.insert_attribute(ATTRIBUTE_AXLE, vec![[0.0f32; 4]; vertices]);
+        mesh.insert_attribute(ATTRIBUTE_SIDE, vec![[0.0f32; 4]; vertices]);
+        // Corners are in UV order (top left, top right, bottom left, bottom right).
+        mesh.insert_indices(Indices::U32(
+            (0..WHEELS as u32)
+                .flat_map(|w| [0, 2, 1, 1, 2, 3].map(|i| w * 4 + i))
+                .collect(),
+        ));
+        commands.spawn((
+            Wheels {
+                kart,
+                wheel_size: WHEEL_SIZE,
+                under,
+            },
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(material.clone()),
+            Transform::default(),
+            RenderLayers::layer(layer),
+            // The squares move with the view; the mesh's bounds are those of its first frame.
+            NoFrustumCulling,
+        ));
     }
 }
 
@@ -230,28 +231,38 @@ pub fn update(
             .zip(sim.as_ref())
             .and_then(|(slot, sim)| sim.race.karts.get(slot.0))
             .is_some_and(|kart| kart.driver.split_line);
-        let wheel = &poses[wheels.wheel];
-        // The square is relative to the wheel's centre, which is what Bevy sorts it by.
-        transform.translation = wheel.center;
-        // A wheel is whole in one of its two meshes (the other has no size).
-        let radius = if (in_water && wheel.center.y <= WATERLINE) != wheels.under {
-            0.0
-        } else {
-            radius(wheels.wheel_size)
-        };
-        let axle = [wheel.axle.x, wheel.axle.y, wheel.axle.z, radius];
-        let side = [
-            wheel.side.x,
-            wheel.side.y,
-            wheel.side.z,
-            wheel.right_hand as u32 as f32,
-        ];
+        // The mesh is relative to the middle of the wheels, which is what Bevy sorts it by.
+        let middle = poses.iter().map(|w| w.center).sum::<Vec3>() / WHEELS as f32;
+        transform.translation = middle;
+        let mut positions = Vec::with_capacity(4 * WHEELS);
+        let mut axles = Vec::with_capacity(4 * WHEELS);
+        let mut sides = Vec::with_capacity(4 * WHEELS);
+        for wheel in &poses {
+            // A wheel is whole in one of its two meshes (the other has no size).
+            let radius = if (in_water && wheel.center.y <= WATERLINE) != wheels.under {
+                0.0
+            } else {
+                radius(wheels.wheel_size)
+            };
+            let side = [
+                wheel.side.x,
+                wheel.side.y,
+                wheel.side.z,
+                wheel.right_hand as u32 as f32,
+            ];
+            for _ in 0..4 {
+                positions.push((wheel.center - middle).to_array());
+                axles.push([wheel.axle.x, wheel.axle.y, wheel.axle.z, radius]);
+                sides.push(side);
+            }
+        }
         crate::mesh_write::set_attributes(
             &mut meshes,
             &mesh.0,
             [
-                (ATTRIBUTE_AXLE, vec![axle; 4].into()),
-                (ATTRIBUTE_SIDE, vec![side; 4].into()),
+                (Mesh::ATTRIBUTE_POSITION, positions.into()),
+                (ATTRIBUTE_AXLE, axles.into()),
+                (ATTRIBUTE_SIDE, sides.into()),
             ],
         );
     }

@@ -246,7 +246,7 @@ fn show(
         };
         // The camera looks at the middle of the window, with y up, in its logical pixels; the
         // fruit is in the player's part of it.
-        let rect = kart.rect(window);
+        let rect = kart.rect();
         let pixel = crate::hud::PIXEL * ui.0;
         transform.translation = Vec3::new(
             rect.center().x - window.width() / 2.0 + FRUIT_X * pixel.x,
@@ -289,7 +289,6 @@ fn fly(
     hud: HudViews,
     between: crate::between::Between,
     textures: Res<Textures>,
-    windows: Query<&Window, With<PrimaryWindow>>,
     ui: Res<UiScale>,
     screen: Res<crate::pixel::RenderSize>,
     cameras: Query<(&crate::drive::MainView, &Camera, &GlobalTransform)>,
@@ -299,9 +298,6 @@ fn fly(
     mut flights: Local<Vec<Flight>>,
     mut missing: Local<bool>,
 ) {
-    let Ok(window) = windows.single() else {
-        return;
-    };
     // (The views have a part of the window each; only the ones whose kart the race has are shown.)
     let players = hud.len();
     let absent = hud.missing(flying.iter().map(|(_, v, ..)| *v));
@@ -341,7 +337,7 @@ fn fly(
             continue;
         };
         let ViewKart { slot, driver, .. } = kart;
-        let rect = kart.rect(window);
+        let rect = kart.rect();
         let flight = &mut flights[view];
         // A fruit came in: the flight starts from the kart.
         let queued = driver.pickup_wumpa_collected;

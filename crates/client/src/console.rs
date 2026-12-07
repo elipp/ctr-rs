@@ -7,7 +7,8 @@
 //! - a [`Log`] message, for systems that want the colours;
 //! - `console!("version {VERSION}")`, which is `info!` with the target `console`, for anything
 //!   else, including code outside the ECS and other threads. Every `warn!` and `error!` is shown
-//!   as well, with the name of where it came from; the rest of what is logged is not.
+//!   as well, with the name of where it came from; the rest of what is logged is not, except on
+//!   Android, which has no terminal to read it in: there it is all here.
 //!
 //! Each line fades away on its own a while after it was said, and the background sooner. The
 //! ones that are gone are only seen by scrolling back: while the command line is open, the mouse
@@ -279,12 +280,14 @@ impl Plugin for ConsolePlugin {
             .add_systems(PostUpdate, draw_small_portraits.before(UiSystems::Prepare));
         #[cfg(target_arch = "wasm32")]
         app.add_systems(Update, (sync_with_page, report_exit));
+        #[cfg(target_os = "android")]
+        app.add_systems(Update, keep_above_keyboard);
     }
 }
 
 /// The window.
 #[derive(Component)]
-struct ConsoleWindow;
+pub(crate) struct ConsoleWindow;
 
 /// Where the lines are, above the command line.
 #[derive(Component)]
@@ -364,6 +367,23 @@ fn sync_with_page(
         if *told != Some(area) {
             crate::web::console_area(area.min.x, area.min.y, area.max.x, area.max.y);
             *told = Some(area);
+        }
+    }
+}
+
+/// Keeps the window, and so the command line, above the on-screen keyboard, which an edge-to-edge
+/// window is drawn under.
+#[cfg(target_os = "android")]
+fn keep_above_keyboard(
+    mut windows: Query<&mut Node, With<ConsoleWindow>>,
+    primary: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    ui: Res<UiScale>,
+) {
+    let scale = primary.single().map_or(1.0, |w| w.scale_factor());
+    let bottom = Val::Px(BOTTOM.max(crate::android_keyboard::keyboard_inset() / scale / ui.0));
+    for mut node in &mut windows {
+        if node.bottom != bottom {
+            node.bottom = bottom;
         }
     }
 }

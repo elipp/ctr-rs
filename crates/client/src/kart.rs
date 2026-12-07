@@ -1,9 +1,10 @@
 //! A kart on screen. The one being driven and the other players' are the same thing here, and
 //! [`KartBuilder::spawn`] is the one place that makes either: a root entity with the model's parts
 //! and wheels, which [`KartMotion`] poses from the sim's kart of its [`KartSlot`], and the
-//! effects that go with it (flames, shadow, tire marks, exhaust, sparks, masks). Those are
-//! entities of their own that follow the kart they are [`Attached`] to, and every system that
-//! draws one reads the kart's slot from there. Where a kart differs is only its render layer.
+//! effects that go with it (flames, exhaust, sparks, masks). Those are entities of their own
+//! that follow the kart they are [`Attached`] to, and every system that draws one reads the
+//! kart's slot from there. (Shadows and tire marks are one mesh for all karts: `shadow.rs`,
+//! `skid.rs`.) Where a kart differs is only its render layer.
 //! What of it is its racer's own (the [`Body`]) is its sim driver's racer: [`follow_racer`].
 
 use bevy::ecs::system::SystemParam;
@@ -559,8 +560,6 @@ pub struct KartBuilder<'w, 's> {
     subtract_materials: ResMut<'w, Assets<SubtractMaterial>>,
     wheel_materials: ResMut<'w, Assets<crate::wheels::WheelMaterial>>,
     depth_materials: ResMut<'w, Assets<crate::ghost::DepthOnlyMaterial>>,
-    skid_materials: ResMut<'w, Assets<crate::skid::SkidMaterial>>,
-    skid_subtract_materials: ResMut<'w, Assets<crate::skid::SkidSubtractMaterial>>,
     streak_materials: ResMut<'w, Assets<crate::billboard::StreakMaterial>>,
     billboard_materials: ResMut<'w, Assets<crate::billboard::BillboardMaterial>>,
     billboard_subtract_materials: ResMut<'w, Assets<crate::billboard::BillboardSubtractMaterial>>,
@@ -647,29 +646,6 @@ impl KartBuilder<'_, '_> {
             kart,
             layer,
         );
-        if let Some(icons) = &self.parts.shadow {
-            crate::shadow::spawn(
-                &mut self.commands,
-                &mut self.images,
-                &mut self.meshes,
-                &mut self.subtract_materials,
-                [&icons[0], &icons[1]],
-                vram,
-                kart,
-            );
-        }
-        if let Some(icon) = &self.parts.tiremark {
-            crate::skid::spawn(
-                &mut self.commands,
-                &mut self.images,
-                &mut self.meshes,
-                &mut self.skid_materials,
-                &mut self.skid_subtract_materials,
-                icon,
-                vram,
-                kart,
-            );
-        }
         if let Some(icon) = &self.parts.smoke {
             let water = crate::exhaust::water_icons(&self.textures.dram);
             crate::exhaust::spawn(
@@ -866,10 +842,9 @@ pub fn show(
 pub struct HiddenWithKart;
 
 /// A kart that is not drawn (a plant ate it, or it is a spectator's own) takes everything that
-/// belongs to it along: its
-/// wheels, shadow, smoke, tire marks, mask and shield. This is the one place that says so; the
-/// parts only decide when they show otherwise. When the kart is back the parts show as they
-/// would (each decides that again on its next update).
+/// belongs to it along: its wheels, smoke, mask and shield, and its shadow and tire marks (which
+/// go by [`takes_parts_along`]). The parts only decide when they show otherwise. When the kart is
+/// back the parts show as they would (each decides that again on its next update).
 pub fn hide_parts(
     mut commands: Commands,
     practice: Res<crate::drive::Practice>,
@@ -894,12 +869,7 @@ pub fn hide_parts(
         let Ok((motion, shown, ours)) = karts.get(kart) else {
             return;
         };
-        // A run-up swaps only our body and its wheels for the stand-in's (`drive/practice.rs`),
-        // which has no effects of its own.
-        let body_only = ours && running_up && !wheels;
-        // Hidden as `show` hides the body: eaten, or a spectator's own kart, which follows the
-        // kart it watches and would draw its wheels over that kart's (in `KART_LAYER`).
-        if motion.is_hidden() || (*shown == Visibility::Hidden && !body_only) {
+        if takes_parts_along(motion, shown, ours, running_up, wheels) {
             *visibility = Visibility::Hidden;
             if !hidden {
                 commands.entity(entity).insert(HiddenWithKart);
@@ -917,6 +887,23 @@ pub fn hide_parts(
     for (entity, wheels, mut visibility, hidden) in &mut wheels {
         hide(entity, wheels.kart(), &mut visibility, hidden, true);
     }
+}
+
+/// Whether a kart hides its parts with it ([`hide_parts`]); the parts that all karts share a mesh
+/// of (shadows, tire marks) leave such a kart out by this.
+pub fn takes_parts_along(
+    motion: &KartMotion,
+    shown: &Visibility,
+    ours: bool,
+    running_up: bool,
+    wheels: bool,
+) -> bool {
+    // A run-up swaps only our body and its wheels for the stand-in's (`drive/practice.rs`),
+    // which has no effects of its own.
+    let body_only = ours && running_up && !wheels;
+    // Hidden as `show` hides the body: eaten, or a spectator's own kart, which follows the
+    // kart it watches and would draw its wheels over that kart's (in `KART_LAYER`).
+    motion.is_hidden() || (*shown == Visibility::Hidden && !body_only)
 }
 
 /// Poses the models as the sims' animations say: the frame of the last tick and the one before

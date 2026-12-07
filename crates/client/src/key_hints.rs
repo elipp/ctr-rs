@@ -9,7 +9,7 @@ use crate::controls::{Control, Controls};
 use crate::drive::{Device, Drive};
 use crate::font::CtrText;
 use crate::hud;
-use crate::hud_view::{HudView, HudViews};
+use crate::hud_view::{HudView, HudViews, Scope};
 use crate::pad_glyph::PadGlyph;
 use crate::prompt::Prompt;
 
@@ -57,11 +57,12 @@ fn show(
     mut blocks: Query<(&HudView, &mut Visibility), With<KeyHints>>,
     mut texts: Query<&mut CtrText, With<KeyHints>>,
 ) {
-    if hud.missing(blocks.iter().map(|(v, _)| *v)).contains(&0) {
+    if let Some(&view) = hud.missing_in(Scope::First, blocks.iter().map(|(v, _)| *v)).first() {
         // The first frame, or of a new level (which took the nodes away).
         commands.spawn((
             KeyHints,
-            HudView(0),
+            HudView(view),
+            Scope::First,
             Visibility::Hidden,
             CtrText::new("", Font::Middle, crate::toast::gradient(crate::portrait_row::DIM))
                 .fixed(hud::PIXEL),

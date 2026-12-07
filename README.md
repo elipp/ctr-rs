@@ -5,7 +5,7 @@ ctr-rs is an online-focused reimplementation of Crash Team Racing (PS1, 1999), w
 
 - **Exact, reference-checked physics** - Kart physics/collision follow the original tick for tick. We check them against the C decompilation, [ctr-native](https://github.com/CTR-tools/ctr-native). The weapons, crates and the level's objects follow the original closely.
 - **Truly native performance, framerates/aspect ratio** - The original look definitely has its own charm to it, but the reimplementation has no need for [PGXP](https://github.com/libretro/beetle-psx-libretro/tree/master/pgxp) or other (awesome) emulator hacks, since we have full-precision vertices and a real depth buffer.
-- **Cross-platform** - The project runs and builds on any system that Rust builds on, and on the browser too!
+- **Cross-platform** - The project runs and builds on any system that Rust builds on, on the browser too, and on Android (beta)!
 - **Hassle-free online play** - No patched ROMs, emulator builds or launchers required.
 - **Peer-to-peer networking** - Players are directly connected to each other over [QUIC](https://en.wikipedia.org/wiki/QUIC), using [iroh](https://github.com/n0-computer/iroh).
 - **No network setup** - No port forwarding, DMZ or dedicated servers. Connections punch through NAT automatically, and fall back to a relay when they can't.
@@ -26,6 +26,8 @@ cargo run -p client
 ```
 
 A build from the [releases](https://github.com/elipp/ctr-rs/releases) asks for the disc image the first time it starts. The macOS build is not signed, so macOS refuses to open it at first: allow it in System Settings → Privacy & Security ("Open Anyway"), or run `xattr -dr com.apple.quarantine ctr-rs.app`. On Linux, the `.AppImage` runs as it is once it is executable (`chmod +x`).
+
+There is an Android build too, in **beta**. It has on-screen buttons, which hide while a pad is connected; a pad or keyboard is recommended.
 
 The client has no command line options. `C` opens the racer menu, `Escape` the menu (which has the tracks), and `Enter` opens the in-game console for `/` commands and chat.
 

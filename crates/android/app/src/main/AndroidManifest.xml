@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The lobbies and the boards (iroh). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+
+    <application
+        android:label="ctr-rs"
+        android:icon="@mipmap/ic_launcher"
+        android:appCategory="game"
+        android:isGame="true"
+        android:theme="@style/Theme.AppCompat.NoActionBar">
+        <!-- Bevy handles every configuration change itself: Android must not restart the
+             activity (and so the game) for one. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density">
+            <!-- `libctr.so`, which GameActivity loads and calls `android_main` of. -->
+            <meta-data android:name="android.app.lib_name" android:value="ctr" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- The disc image picker (`DiscActivity.java`): in a process of its own, as the game's
+             ends to show it. Translucent, so no empty window shows before the picker; no
+             orientation of its own, which a translucent activity may not have on Android 8. -->
+        <activity
+            android:name=".DiscActivity"
+            android:exported="false"
+            android:process=":disc"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    </application>
+</manifest>

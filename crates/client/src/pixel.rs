@@ -71,15 +71,15 @@ pub struct OwnTarget;
 /// are over the scene's all the same.)
 pub const PRESENT_ORDER: isize = 100;
 
-/// The orders of the HUD's cameras, over the picture. In a split screen each player has one of
-/// each (the order is the first plus the view): the one that draws what goes under the figures
-/// (the weapon's glows), the one that draws the figures (the fruit and the tracker), and the one
-/// that draws the rest of the HUD over them (`drive::HudCamera`).
+/// The orders of the HUD's cameras, over the picture: the ones that draw what goes under the
+/// figures (the weapon's glows; with one player that is the picture's own camera), the one that
+/// draws the figures (the fruit and the tracker), and the ones that draw the rest of the HUD over
+/// them (`drive::HudCamera`). Each player has one of the first and last, at the order plus the view.
 pub const UNDER_ORDER: isize = PRESENT_ORDER + 1;
 pub const FIGURES_ORDER: isize = PRESENT_ORDER + 10;
 pub const HUD_ORDER: isize = PRESENT_ORDER + 20;
-/// The order of the camera that the window's own UI goes to in a split screen (the menus, the
-/// console, the toasts): over every player's HUD, which has cameras of their own.
+/// The order of the camera that the window's own UI goes to while driving (the menus, the console,
+/// the toasts): over every player's HUD, which has cameras of their own.
 pub const UI_ORDER: isize = PRESENT_ORDER + 50;
 
 /// The image that the scene's cameras draw into, while the scale is not 1.

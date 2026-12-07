@@ -552,7 +552,7 @@ pub(crate) fn setup(
     mut cloth_materials: ResMut<Assets<crate::banner::ClothMaterial>>,
     driving: Option<Res<drive::Drive>>,
     kart_parts: Res<crate::KartParts>,
-    start: Option<Res<ViewerStart>>,
+    (start, config): (Option<Res<ViewerStart>>, Res<crate::config::Config>),
     mode: Res<State<Mode>>,
 ) {
     let mode = *mode.get();
@@ -781,6 +781,33 @@ pub(crate) fn setup(
             Transform::default(),
             RenderLayers::from_layers(&[crate::wumpa_icon::LAYER, crate::tracker::LAYER]),
         ));
+        // Our HUD, over the figures (`drive::split` adds the other players'), and the window's
+        // UI over it: the menus are on a camera of their own, which the pause's dimming is a pass
+        // of (`pause_dim`). (`OwnTarget` keeps `pixel` from giving the HUD's Bevy's UI.)
+        commands.spawn((
+            drive::HudCamera(0),
+            crate::pixel::OwnTarget,
+            Camera2d,
+            Camera {
+                order: crate::pixel::HUD_ORDER,
+                clear_color: ClearColorConfig::None,
+                ..default()
+            },
+            config.msaa(),
+            // UI only: on layer 0 it would run the visibility check over the whole world.
+            RenderLayers::none(),
+        ));
+        commands.spawn((
+            crate::pixel::OnWindow,
+            Camera2d,
+            Camera {
+                order: crate::pixel::UI_ORDER,
+                clear_color: ClearColorConfig::None,
+                ..default()
+            },
+            config.msaa(),
+            RenderLayers::none(),
+        ));
     } else if mode == Mode::Podium {
         if let Some(skybox) = &level.skybox {
             sky::spawn(
@@ -843,7 +870,7 @@ pub(crate) fn setup(
 #[derive(Resource)]
 pub(crate) struct ViewerStart(Transform);
 
-/// Spawns our kart, and what goes with it (its flames, shadow, skid marks and exhaust). Driven,
+/// Spawns our kart, and what goes with it (its flames and exhaust). Driven,
 /// it is its sim's racer (a race's may not be our pick); else the pick.
 pub(crate) fn spawn_kart(
     track: Res<Track>,

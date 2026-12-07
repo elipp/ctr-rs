@@ -52,7 +52,7 @@ pub(crate) fn items(config: &Config) -> Vec<Entry> {
                 "Full screen",
                 on_off(config.fullscreen),
             )
-            .help("F11 toggles it too."),
+            .help("Also: F11."),
         );
         let resolution = match config.resolution {
             None => "Auto".to_string(),
@@ -77,9 +77,10 @@ pub(crate) fn items(config: &Config) -> Vec<Entry> {
             1 => "Off".to_string(),
             n => format!("{n}x"),
         };
-        items.push(row(VideoItem::Msaa, "Anti-aliasing", msaa).help(
-            "Smooths jagged edges. Costs performance, especially in split screen.",
-        ));
+        items.push(
+            row(VideoItem::Msaa, "Anti-aliasing", msaa)
+                .help("Smooths jagged edges. Costs performance, especially in split screen."),
+        );
         let pixels = match config.pixel_scale {
             1 => "Off".to_string(),
             n => format!("{n}x"),

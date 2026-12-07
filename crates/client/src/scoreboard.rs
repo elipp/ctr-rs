@@ -472,8 +472,9 @@ fn spawn(commands: &mut Commands, table: &Table, image: &Handle<Image>) {
                 ..default()
             },
             BackgroundColor(BACKGROUND),
-            // Over the HUD, under the console.
-            GlobalZIndex(i32::MAX - 4),
+            // Over the console, as the pause menu: never up with the menu (`show`), it can share
+            // its layer.
+            GlobalZIndex(i32::MAX),
             Pickable::IGNORE,
         ))
         .id();

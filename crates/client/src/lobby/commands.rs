@@ -15,7 +15,7 @@ use bevy::prelude::*;
 /// Puts `text` on the system clipboard. It is done on a thread of its own: on Linux the clipboard's
 /// owner has to stay up to serve the paste (until something else is copied), and a failure is only
 /// reported on the console.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 pub(super) fn copy_to_clipboard(text: String) {
     std::thread::spawn(move || {
         let result = arboard::Clipboard::new().and_then(|mut clipboard| {
@@ -39,6 +39,12 @@ pub(super) fn copy_to_clipboard(text: String) {
 #[cfg(target_arch = "wasm32")]
 pub(super) fn copy_to_clipboard(text: String) {
     crate::web::copy(&text);
+}
+
+// TODO(android): see `command::paste`.
+#[cfg(target_os = "android")]
+pub(super) fn copy_to_clipboard(_: String) {
+    warn!("no clipboard on Android yet");
 }
 
 /// Why `action` cannot be done now, if it cannot.

@@ -46,8 +46,8 @@ pub fn dot_position(map: &Minimap, picture: (usize, usize), x: i32, z: i32) -> (
         if DOTS_STEP { pos.floor() } else { pos }
     };
     let (x, z) = (world(x), world(z));
-    let range_x = (map.world_end.0 - map.world_start.0) as f32;
-    let range_z = (map.world_end.1 - map.world_start.1) as f32;
+    let range_x = (i32::from(map.world_end.0) - i32::from(map.world_start.0)) as f32;
+    let range_z = (i32::from(map.world_end.1) - i32::from(map.world_start.1)) as f32;
     let (size_x, size_y) = (map.icon_size.0 as f32, map.icon_size.1 as f32);
     let (start_x, start_y) = (
         map.icon_start.0 as f32,

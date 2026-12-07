@@ -1,19 +1,31 @@
 //! Where the client keeps its files. A debug build (`cargo run`) uses the checkout's `assets/`;
 //! a release build keeps them per user, in `%APPDATA%\ctr-rs` on Windows,
-//! `~/Library/Application Support/ctr-rs` on macOS and `~/.config/ctr-rs` elsewhere.
+//! `~/Library/Application Support/ctr-rs` on macOS and `~/.config/ctr-rs` elsewhere. On Android,
+//! in either build, the app's folder on shared storage (`/sdcard/Android/data/<package>/files`),
+//! which `adb push` and a file manager reach.
 
 use std::path::PathBuf;
 
-#[cfg(debug_assertions)]
-fn root() -> PathBuf {
+#[cfg(all(debug_assertions, not(target_os = "android")))]
+pub fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
 }
 
-#[cfg(not(debug_assertions))]
-fn root() -> PathBuf {
+#[cfg(all(not(debug_assertions), not(target_os = "android")))]
+pub fn root() -> PathBuf {
     directories::BaseDirs::new()
         .map(|dirs| dirs.config_dir().join("ctr-rs"))
         .unwrap_or_else(|| PathBuf::from("."))
+}
+
+#[cfg(target_os = "android")]
+pub fn root() -> PathBuf {
+    let app = bevy::android::ANDROID_APP
+        .get()
+        .expect("`android_main` keeps the app before `run`");
+    app.external_data_path()
+        .or_else(|| app.internal_data_path())
+        .expect("an Android app has a folder of its own")
 }
 
 /// The settings, see `config.rs`. (Not in a browser, which keeps them in the page's storage.)

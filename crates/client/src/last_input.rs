@@ -1,6 +1,7 @@
 //! Which of our own input (`Device::Primary`: the keys and every pad no other player has) we last
 //! used, keys or a pad, for the prompts to show its buttons: a keyboard player with a pad plugged
-//! in reads keys until they pick the pad up. (Not retail.)
+//! in reads keys until they pick the pad up. (Not retail.) Android always shows a pad's: the
+//! touch pad draws its buttons, and a keyboard there is rare.
 
 use bevy::input::ButtonState;
 use bevy::input::gamepad::{GamepadAxisChangedEvent, GamepadButtonChangedEvent};
@@ -9,6 +10,9 @@ use bevy::input::mouse::MouseButtonInput;
 use bevy::prelude::*;
 
 use crate::drive::{Device, Drive, Pads};
+
+/// Whether any prompt shows keycaps.
+const KEYCAPS: bool = !cfg!(target_os = "android");
 
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum LastInput {
@@ -20,14 +24,14 @@ pub(crate) enum LastInput {
 impl LastInput {
     /// Whether our own prompts show a pad's buttons.
     pub(crate) fn pad(self) -> bool {
-        self == LastInput::Pad
+        !KEYCAPS || self == LastInput::Pad
     }
 
     /// Whether `device`'s prompts show a pad's buttons: a pad's always, a set of keys' never.
     pub(crate) fn pad_of(self, device: &Device) -> bool {
         match device {
             Device::Primary => self.pad(),
-            Device::Keys(_) => false,
+            Device::Keys(_) => !KEYCAPS,
             Device::Pad(_) => true,
         }
     }
@@ -37,8 +41,10 @@ pub struct LastInputPlugin;
 
 impl Plugin for LastInputPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<LastInput>()
-            .add_systems(PreUpdate, track.after(bevy::input::InputSystems));
+        app.init_resource::<LastInput>();
+        if KEYCAPS {
+            app.add_systems(PreUpdate, track.after(bevy::input::InputSystems));
+        }
     }
 }
 

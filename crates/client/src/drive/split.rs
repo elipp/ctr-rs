@@ -17,8 +17,8 @@ use crate::kart::{KartBuilder, KartSlot};
 use crate::toast::Toast;
 
 /// The camera that draws the HUD of local player `.0`, in the player's part of the window (a UI
-/// that has it as its `UiTargetCamera` is laid out there). There are some only while there are
-/// several players.
+/// that has it as its `UiTargetCamera` is laid out there). Ours is the scene's, the others' come
+/// and go with them.
 #[derive(Component)]
 pub struct HudCamera(pub usize);
 
@@ -88,23 +88,9 @@ pub(super) fn sync(
     drive.views.truncate(1);
     let mut free: Vec<Entity> = pads.entities().map(|(entity, _)| entity).collect();
     free.reverse();
-    // The HUD of each, when there are several: over everything else of the window, but not the
-    // one that Bevy's UI goes to (`OwnTarget` keeps `pixel` from taking them).
+    // The HUD's cameras of the others (ours is the scene's, `scene::setup`), and the ones that go
+    // under the figures of each, when there are several.
     if n > 1 {
-        // The window's UI (the pause menu, ...) is over all of them: this one is drawn last on
-        // the window, so `pixel` takes it for Bevy's UI.
-        builder.commands.spawn((
-            Extra,
-            crate::pixel::OnWindow,
-            Camera2d,
-            Camera {
-                order: crate::pixel::UI_ORDER,
-                clear_color: ClearColorConfig::None,
-                ..default()
-            },
-            config.msaa(),
-            RenderLayers::none(),
-        ));
         for view in 0..n {
             builder.commands.spawn((
                 Extra,
@@ -117,7 +103,29 @@ pub(super) fn sync(
                     ..default()
                 },
                 config.msaa(),
+                // UI only: on layer 0 it would run the visibility check over the whole world.
+                RenderLayers::none(),
             ));
+        }
+        let gaps: &[Gap] = match n {
+            2 => &[Gap::Across],
+            3 => &[Gap::Across, Gap::Down, Gap::Corner],
+            _ => &[Gap::Across, Gap::Down],
+        };
+        for &gap in gaps {
+            builder.commands.spawn((
+                Extra,
+                gap,
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+                BackgroundColor(Color::BLACK),
+                GlobalZIndex(i32::MIN),
+                Pickable::IGNORE,
+            ));
+        }
+        for view in 1..n {
             builder.commands.spawn((
                 Extra,
                 HudCamera(view),
@@ -129,6 +137,7 @@ pub(super) fn sync(
                     ..default()
                 },
                 config.msaa(),
+                RenderLayers::none(),
             ));
         }
     }
@@ -229,8 +238,25 @@ fn spawn_cameras(
         ));
 }
 
+/// How much of the picture goes between the players' parts: a quarter of retail's on its 512 by
+/// 216 screen (4 lines between the rows, 6 pixels between the columns), which looked too thick.
+/// At least a pixel of the picture each.
+const ROW_GAP: f32 = 1.0 / 216.0;
+const COLUMN_GAP: f32 = 1.5 / 512.0;
+
+/// The black between the players' parts of the window: a bar across between the rows, one down
+/// between the columns, and the corner that three players leave empty. On the window's UI, under
+/// its menus; the HUD's are in the parts, so never under these.
+#[derive(Component, Clone, Copy)]
+pub(super) enum Gap {
+    Across,
+    Down,
+    Corner,
+}
+
 /// Where player `view` of `n` is on a picture of `size`: a part of it, as its position and size.
-/// Two players are one above the other, and three or four make a grid of two by two.
+/// Two players are one above the other, and three or four make a grid of two by two, with gaps
+/// between them.
 fn rect(view: usize, n: usize, size: UVec2) -> (UVec2, UVec2) {
     let (columns, rows) = if n <= 2 { (1, n as u32) } else { (2, 2) };
     let (column, row) = if n <= 2 {
@@ -238,13 +264,19 @@ fn rect(view: usize, n: usize, size: UVec2) -> (UVec2, UVec2) {
     } else {
         (view as u32 % 2, view as u32 / 2)
     };
-    let edge = |i: u32, of: u32, length: u32| i * length / of;
-    let from = UVec2::new(edge(column, columns, size.x), edge(row, rows, size.y));
-    let to = UVec2::new(
-        edge(column + 1, columns, size.x),
-        edge(row + 1, rows, size.y),
-    );
-    (from, (to - from).max(UVec2::ONE))
+    let gap = |share: f32, of: u32, length: u32| {
+        if of > 1 { ((length as f32 * share).round() as u32).max(1) } else { 0 }
+    };
+    let gaps = UVec2::new(gap(COLUMN_GAP, columns, size.x), gap(ROW_GAP, rows, size.y));
+    // The start and the end of part `i` of `of` along a `length` with `gap` between the parts.
+    let span = |i: u32, of: u32, length: u32, gap: u32| {
+        let inner = length.saturating_sub(gap * (of - 1));
+        (i * inner / of + i * gap, (i + 1) * inner / of + i * gap)
+    };
+    let (x0, x1) = span(column, columns, size.x, gaps.x);
+    let (y0, y1) = span(row, rows, size.y, gaps.y);
+    let from = UVec2::new(x0, y0);
+    (from, (UVec2::new(x1, y1) - from).max(UVec2::ONE))
 }
 
 /// Puts each camera of a player in the player's part of the picture, and has the main cameras draw
@@ -261,6 +293,8 @@ pub(super) fn layout(
     ), (Without<HudCamera>, Without<UnderCamera>)>,
     mut huds: Query<(Option<&HudCamera>, Option<&UnderCamera>, &mut Camera), Or<(With<HudCamera>, With<UnderCamera>)>>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    mut gaps: Query<(&Gap, &mut Node)>,
+    ui: Res<UiScale>,
     mut commands: Commands,
 ) {
     let n = drive.views.len();
@@ -286,10 +320,17 @@ pub(super) fn layout(
             }
         }
     }
-    // The HUD's cameras go by the window, which is not the picture's size (the picture may be
-    // pixelated, `pixel.rs`).
+    // The HUD's cameras draw on the window, which is not the picture's size (the picture may be
+    // pixelated, `pixel.rs`): the same parts, as the picture is shown on it.
     let Ok(window) = windows.single() else {
         return;
+    };
+    let on_window = |view: usize| {
+        let rect = window_rect(view, n, &size);
+        let scale = window.scale_factor();
+        let from = (rect.min * scale).round().as_uvec2();
+        let to = (rect.max * scale).round().as_uvec2().min(window.physical_size());
+        (from, (to.saturating_sub(from)).max(UVec2::ONE))
     };
     for (hud, under, mut camera) in &mut huds {
         let Some(view) = hud.map(|h| h.0).or(under.map(|u| u.0)) else {
@@ -298,7 +339,7 @@ pub(super) fn layout(
         if view >= n {
             continue;
         }
-        let (position, size) = rect(view, n, window.physical_size());
+        let (position, size) = on_window(view);
         let have = (camera.viewport.as_ref()).map(|v| (v.physical_position, v.physical_size));
         if have != Some((position, size)) {
             camera.viewport = Some(Viewport {
@@ -308,19 +349,38 @@ pub(super) fn layout(
             });
         }
     }
+    if n <= 1 {
+        return;
+    }
+    let part = |view: usize| window_rect(view, n, &size);
+    let all = size.window;
+    let second_row = if n <= 2 { 1 } else { 2 };
+    for (gap, mut node) in &mut gaps {
+        let rect = match gap {
+            Gap::Across => Rect::new(0.0, part(0).max.y, all.x, part(second_row).min.y),
+            Gap::Down => Rect::new(part(0).max.x, 0.0, part(1).min.x, all.y),
+            Gap::Corner => Rect::new(part(1).min.x, part(2).min.y, all.x, all.y),
+        };
+        let px = |v: f32| Val::Px(v / ui.0);
+        let (left, top, width, height) =
+            (px(rect.min.x), px(rect.min.y), px(rect.width()), px(rect.height()));
+        if (node.left, node.top, node.width, node.height) != (left, top, width, height) {
+            (node.left, node.top, node.width, node.height) = (left, top, width, height);
+        }
+    }
 }
 
 /// Where local player `view` of `n` is on the window, in its logical pixels: all of it for one.
-pub(crate) fn window_rect(view: usize, n: usize, window: &Window) -> Rect {
+/// The part of the picture that the view's cameras draw, as the picture is shown on the window
+/// (cut to the window, which the picture may stick out of a little).
+pub(crate) fn window_rect(view: usize, n: usize, size: &RenderSize) -> Rect {
+    let window = Rect::from_corners(Vec2::ZERO, size.window);
     if n <= 1 {
-        return Rect::new(0.0, 0.0, window.width(), window.height());
+        return window;
     }
-    let (position, size) = rect(view, n, window.physical_size());
-    let scale = window.scale_factor();
-    Rect::from_corners(
-        position.as_vec2() / scale,
-        (position + size).as_vec2() / scale,
-    )
+    let (position, part) = rect(view, n, size.physical);
+    let corner = |at: UVec2| size.to_window(at.as_vec2() / size.scale_factor);
+    Rect::from_corners(corner(position), corner(position + part)).intersect(window)
 }
 
 #[cfg(test)]
@@ -328,25 +388,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn two_players_are_one_above_the_other() {
+    fn two_players_are_one_above_the_other_with_a_gap() {
+        // A line of 216: 5 of 1080.
         let size = UVec2::new(1920, 1080);
-        assert_eq!(rect(0, 2, size), (UVec2::new(0, 0), UVec2::new(1920, 540)));
-        assert_eq!(rect(1, 2, size), (UVec2::new(0, 540), UVec2::new(1920, 540)));
+        assert_eq!(rect(0, 2, size), (UVec2::new(0, 0), UVec2::new(1920, 537)));
+        assert_eq!(rect(1, 2, size), (UVec2::new(0, 542), UVec2::new(1920, 538)));
     }
 
     #[test]
-    fn three_and_four_players_make_a_grid_that_covers_the_picture() {
-        let size = UVec2::new(1001, 601);
-        for n in [3, 4] {
-            let mut area = 0;
-            for view in 0..n {
-                let (position, part) = rect(view, n, size);
-                assert!(position.x + part.x <= size.x && position.y + part.y <= size.y);
-                area += part.x * part.y;
+    fn three_and_four_players_make_a_grid_with_gaps_between() {
+        for size in [UVec2::new(1001, 601), UVec2::new(160, 90)] {
+            for n in [3, 4] {
+                let parts: Vec<_> = (0..n).map(|view| rect(view, n, size)).collect();
+                for &(position, part) in &parts {
+                    assert!(position.x + part.x <= size.x && position.y + part.y <= size.y);
+                }
+                // At least a pixel between the columns and between the rows.
+                assert!(parts[0].0.x + parts[0].1.x < parts[1].0.x);
+                assert!(parts[0].0.y + parts[0].1.y < parts[2].0.y);
+                // The outer edges are the picture's.
+                assert_eq!(parts[1].0.x + parts[1].1.x, size.x);
+                assert_eq!(parts[2].0.y + parts[2].1.y, size.y);
             }
-            // (Three leave a corner empty.)
-            assert!(area <= size.x * size.y);
-            assert!(n == 3 || area == size.x * size.y);
         }
     }
 }
