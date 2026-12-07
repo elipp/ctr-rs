@@ -17,8 +17,8 @@ use crate::kart::{KartBuilder, KartSlot};
 use crate::toast::Toast;
 
 /// The camera that draws the HUD of local player `.0`, in the player's part of the window (a UI
-/// that has it as its `UiTargetCamera` is laid out there). There are some only while there are
-/// several players.
+/// that has it as its `UiTargetCamera` is laid out there). Ours is the scene's, the others' come
+/// and go with them.
 #[derive(Component)]
 pub struct HudCamera(pub usize);
 
@@ -88,23 +88,9 @@ pub(super) fn sync(
     drive.views.truncate(1);
     let mut free: Vec<Entity> = pads.entities().map(|(entity, _)| entity).collect();
     free.reverse();
-    // The HUD of each, when there are several: over everything else of the window, but not the
-    // one that Bevy's UI goes to (`OwnTarget` keeps `pixel` from taking them).
+    // The HUD's cameras of the others (ours is the scene's, `scene::setup`), and the ones that go
+    // under the figures of each, when there are several.
     if n > 1 {
-        // The window's UI (the pause menu, ...) is over all of them: this one is drawn last on
-        // the window, so `pixel` takes it for Bevy's UI.
-        builder.commands.spawn((
-            Extra,
-            crate::pixel::OnWindow,
-            Camera2d,
-            Camera {
-                order: crate::pixel::UI_ORDER,
-                clear_color: ClearColorConfig::None,
-                ..default()
-            },
-            config.msaa(),
-            RenderLayers::none(),
-        ));
         for view in 0..n {
             builder.commands.spawn((
                 Extra,
@@ -120,6 +106,8 @@ pub(super) fn sync(
                 // UI only: on layer 0 it would run the visibility check over the whole world.
                 RenderLayers::none(),
             ));
+        }
+        for view in 1..n {
             builder.commands.spawn((
                 Extra,
                 HudCamera(view),

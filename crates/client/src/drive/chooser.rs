@@ -456,17 +456,12 @@ pub(super) fn show(
             if !local.chooser.open || have.contains(&view) {
                 continue;
             }
-            // Where the player's part of the window is, from the first frame: with several
-            // players the camera is looked up here, not left to `hud_view::target`, which would
-            // show the menu in the middle of the window for a frame.
-            let camera = if views.len() > 1 {
-                match cameras.iter().find(|(_, c)| c.0 == view) {
-                    Some((camera, _)) => Some(camera),
-                    // (Not up yet: the next frame.)
-                    None => continue,
-                }
-            } else {
-                None
+            // Where the player's part of the window is, from the first frame: the camera is looked
+            // up here, not left to `hud_view::target`, which would show the menu in the middle of
+            // the window for a frame.
+            let Some((camera, _)) = cameras.iter().find(|(_, c)| c.0 == view) else {
+                // (Not up yet: the next frame.)
+                continue;
             };
             let atlas = fonts.atlas(Font::Middle);
             let widest = |texts: &mut dyn Iterator<Item = &str>| {
@@ -480,9 +475,7 @@ pub(super) fn show(
             );
             let sheet = sheets.get(SheetId::Portraits, &textures.vram, &mut images);
             let root = spawn(&mut commands, view, &local.chooser, &size, &layout, sheet);
-            if let Some(camera) = camera {
-                commands.entity(root).insert(UiTargetCamera(camera));
-            }
+            commands.entity(root).insert(UiTargetCamera(camera));
         }
     }
     let pick = |view: usize| views.get(view).filter(|v| v.chooser.open).map(|v| v.chooser.pick);

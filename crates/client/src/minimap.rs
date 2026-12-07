@@ -17,7 +17,7 @@ use loader::lev::Minimap;
 use render::minimap::{BOT_DOT, BOTTOM, PLAYER_DOT, RIGHT, dot_image, dot_position, map_image};
 
 use crate::hud;
-use crate::hud_view::{HudView, HudViews};
+use crate::hud_view::{HudView, HudViews, Scope};
 use crate::hud::{atlas_image, pack_groups};
 use crate::{Textures, Track};
 
@@ -129,23 +129,16 @@ fn build(
             size,
         });
     }
-    // Retail has none in a split screen (it has a progress bar there, which is not made yet).
-    if hud.is_split() {
-        for (map, _) in &maps {
-            commands.entity(map).despawn();
-        }
-        return;
-    }
     let missing = if track.is_changed() {
         *none = false;
         for (map, _) in &maps {
             commands.entity(map).despawn();
         }
-        hud.iter().map(|v| v.view).collect()
+        hud.missing_in(Scope::Unsplit, [])
     } else if *none {
         return;
     } else {
-        hud.missing(maps.iter().map(|(_, v)| *v))
+        hud.missing_in(Scope::Unsplit, maps.iter().map(|(_, v)| *v))
     };
     if missing.is_empty() {
         return;
@@ -169,6 +162,9 @@ fn build(
         commands.spawn((
             Map { layout, size },
             HudView(view),
+            // Retail has none in a split screen (it has a progress bar there, which is not made
+            // yet).
+            Scope::Unsplit,
             MaterialNode(material.clone()),
             Node {
                 position_type: PositionType::Absolute,

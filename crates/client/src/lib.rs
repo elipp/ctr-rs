@@ -58,6 +58,7 @@ mod flash;
 mod fly;
 mod font;
 mod pixel;
+mod pause_dim;
 mod frame;
 mod fx;
 mod ghost;

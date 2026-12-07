@@ -20,7 +20,7 @@ use render::font::{Font, Gradient};
 use crate::font::CtrText;
 use crate::ghost::Source;
 use crate::hud;
-use crate::hud_view::{HudView, HudViews, ViewKart};
+use crate::hud_view::{HudView, HudViews, Scope, ViewKart};
 use crate::subtract::SubtractMaterial;
 
 /// Where the blocks are: both from the top, TIME from the left and LAP from the right, in lines
@@ -439,18 +439,24 @@ fn show(
 }
 
 fn show_bests(
+    mut commands: Commands,
+    hud: HudViews,
     race_on: Res<crate::race_on::RaceOn>,
     lobby: Option<Res<crate::lobby::Lobby>>,
     level: Res<crate::resources::LevelNumber>,
     mut bests: ResMut<FreeBests>,
-    mut blocks: Query<&mut Visibility, With<BestsBlock>>,
+    mut blocks: Query<(&HudView, &mut Visibility), With<BestsBlock>>,
     mut texts: Query<(&FreeBest, &mut CtrText, &mut Node)>,
     mut lines: Query<(&FreeLine, &mut Node), Without<FreeBest>>,
 ) {
+    // They are the player's, not each local player's, and a split screen has no room for them.
+    for view in hud.missing_in(Scope::Unsplit, blocks.iter().map(|(v, _)| *v)) {
+        spawn_bests(&mut commands, view);
+    }
     // (A lobby's free drive has its own things up there.)
     if race_on.is_on() || lobby.is_some_and(|lobby| lobby.is_open()) {
         bests.icon = None;
-        for mut visibility in &mut blocks {
+        for (_, mut visibility) in &mut blocks {
             visibility.set_if_neq(Visibility::Hidden);
         }
         return;
@@ -469,7 +475,7 @@ fn show_bests(
     } else {
         Visibility::Hidden
     };
-    for mut visibility in &mut blocks {
+    for (_, mut visibility) in &mut blocks {
         visibility.set_if_neq(shown);
     }
     for (&FreeLine(kind), mut node) in &mut lines {
@@ -531,7 +537,8 @@ fn free_relic(
     let Some(tier) = bests.icon else {
         return;
     };
-    let missing = hud.missing(
+    let missing = hud.missing_in(
+        Scope::Unsplit,
         icons
             .iter()
             .filter(|(_, icon, ..)| icon.tier == tier)
@@ -550,6 +557,7 @@ fn free_relic(
                         height: built.high.y - built.low.y,
                     },
                     HudView(view),
+                    Scope::Unsplit,
                     // (Out of sight until placed over its slot.)
                     Transform::from_scale(Vec3::ZERO),
                     Visibility::default(),
@@ -620,9 +628,9 @@ fn free_stars(
     }
 }
 
-/// Both blocks of local player `view`, and the free drive's bests, hidden, with no lap rows.
-fn spawn(commands: &mut Commands, view: usize) {
-    let block = |left: Option<f32>, right: Option<f32>, align| Node {
+/// A block of lines at the top, from the left or the right.
+fn block(left: Option<f32>, right: Option<f32>, align: AlignItems) -> Node {
+    Node {
         position_type: PositionType::Absolute,
         left: left.map_or(Val::Auto, hud::x),
         right: right.map_or(Val::Auto, hud::x),
@@ -631,7 +639,11 @@ fn spawn(commands: &mut Commands, view: usize) {
         align_items: align,
         row_gap: hud::y(LINE_GAP),
         ..default()
-    };
+    }
+}
+
+/// Both blocks of local player `view`, hidden, with no lap rows.
+fn spawn(commands: &mut Commands, view: usize) {
     let view = HudView(view);
     commands.spawn((
         TimeBlock,
@@ -682,6 +694,22 @@ fn spawn(commands: &mut Commands, view: usize) {
             ),
         ],
     ));
+    commands.spawn((
+        LapBlock,
+        view,
+        block(None, Some(LAP_RIGHT), AlignItems::FlexEnd),
+        Visibility::Hidden,
+        Pickable::IGNORE,
+        children![
+            text("Lap", Font::Middle, Gradient::WHITE),
+            (view, LapCount, text("", Font::Large, Gradient::WHITE)),
+        ],
+    ));
+}
+
+/// The free drive's bests in view `view`, hidden.
+fn spawn_bests(commands: &mut Commands, view: usize) {
+    let view = HudView(view);
     use race::solo::Kind;
     let line = || Node {
         align_items: AlignItems::Center,
@@ -691,6 +719,7 @@ fn spawn(commands: &mut Commands, view: usize) {
     commands.spawn((
         BestsBlock,
         view,
+        Scope::Unsplit,
         block(Some(TIME_LEFT), None, AlignItems::FlexStart),
         Visibility::Hidden,
         Pickable::IGNORE,
@@ -740,17 +769,6 @@ fn spawn(commands: &mut Commands, view: usize) {
                     (FreeStars::default(), Node::default()),
                 ],
             ),
-        ],
-    ));
-    commands.spawn((
-        LapBlock,
-        view,
-        block(None, Some(LAP_RIGHT), AlignItems::FlexEnd),
-        Visibility::Hidden,
-        Pickable::IGNORE,
-        children![
-            text("Lap", Font::Middle, Gradient::WHITE),
-            (view, LapCount, text("", Font::Large, Gradient::WHITE)),
         ],
     ));
 }
