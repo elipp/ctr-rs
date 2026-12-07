@@ -295,6 +295,7 @@ pub fn run() {
         .expect("the default font can be replaced");
     font::register_bold(&mut app.world_mut().resource_mut());
     icons::register(&mut app.world_mut().resource_mut());
+    app.add_observer(icons::hover).add_observer(icons::unhover);
     pad_glyph::register(&mut app.world_mut().resource_mut());
     let digits = place::BigDigits::new(digits, &mut app.world_mut().resource_mut());
     app.insert_resource(digits);

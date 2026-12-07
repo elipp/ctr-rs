@@ -11,7 +11,7 @@ use bevy::sprite::{BorderRect, SliceScaleMode, TextureSlicer};
 pub const ATLAS: Handle<Image> = bevy::asset::uuid_handle!("fb87966f-130a-4350-aa68-a65fee6e60bd");
 
 const CELL: u32 = 128;
-const COLUMNS: u32 = 4;
+const COLUMNS: u32 = 8;
 /// Down to 8-pixel cells: drawn a few times smaller than a cell, unmipped the outlines shimmer.
 const MIP_LEVELS: u32 = 5;
 
@@ -24,32 +24,72 @@ pub enum PadGlyph {
     Square,
     Circle,
     Cross,
-    L,
+    L1,
     DpadDown,
     DpadLeft,
     DpadRight,
     DpadUp,
-    R,
+    R1,
     L3,
     R3,
+    Share,
+    Options,
+    L2,
+    R2,
+    LStick,
+    LStickDown,
+    LStickLeft,
+    LStickRight,
+    LStickUp,
+    LStickAll,
+    RStick,
+    RStickDown,
+    RStickLeft,
+    RStickRight,
+    RStickUp,
+    RStickAll,
+    ArrowLeft,
+    ArrowRight,
+    ArrowDown,
+    ArrowUp,
 }
 
 impl PadGlyph {
-    const ALL: [PadGlyph; 14] = [
+    const ALL: [PadGlyph; 34] = [
         PadGlyph::Select,
         PadGlyph::Start,
         PadGlyph::Triangle,
         PadGlyph::Square,
         PadGlyph::Circle,
         PadGlyph::Cross,
-        PadGlyph::L,
+        PadGlyph::L1,
         PadGlyph::DpadDown,
         PadGlyph::DpadLeft,
         PadGlyph::DpadRight,
         PadGlyph::DpadUp,
-        PadGlyph::R,
+        PadGlyph::R1,
         PadGlyph::L3,
         PadGlyph::R3,
+        PadGlyph::Share,
+        PadGlyph::Options,
+        PadGlyph::L2,
+        PadGlyph::R2,
+        PadGlyph::LStick,
+        PadGlyph::LStickDown,
+        PadGlyph::LStickLeft,
+        PadGlyph::LStickRight,
+        PadGlyph::LStickUp,
+        PadGlyph::LStickAll,
+        PadGlyph::RStick,
+        PadGlyph::RStickDown,
+        PadGlyph::RStickLeft,
+        PadGlyph::RStickRight,
+        PadGlyph::RStickUp,
+        PadGlyph::RStickAll,
+        PadGlyph::ArrowLeft,
+        PadGlyph::ArrowRight,
+        PadGlyph::ArrowDown,
+        PadGlyph::ArrowUp,
     ];
 
     pub fn name(self) -> &'static str {
@@ -60,14 +100,34 @@ impl PadGlyph {
             PadGlyph::Square => "square",
             PadGlyph::Circle => "circle",
             PadGlyph::Cross => "cross",
-            PadGlyph::L => "l",
+            PadGlyph::L1 => "l1",
             PadGlyph::DpadDown => "dpad_down",
             PadGlyph::DpadLeft => "dpad_left",
             PadGlyph::DpadRight => "dpad_right",
             PadGlyph::DpadUp => "dpad_up",
-            PadGlyph::R => "r",
+            PadGlyph::R1 => "r1",
             PadGlyph::L3 => "l3",
             PadGlyph::R3 => "r3",
+            PadGlyph::Share => "share",
+            PadGlyph::Options => "options",
+            PadGlyph::L2 => "l2",
+            PadGlyph::R2 => "r2",
+            PadGlyph::LStick => "l_stick",
+            PadGlyph::LStickDown => "l_stick_down",
+            PadGlyph::LStickLeft => "l_stick_left",
+            PadGlyph::LStickRight => "l_stick_right",
+            PadGlyph::LStickUp => "l_stick_up",
+            PadGlyph::LStickAll => "l_stick_all",
+            PadGlyph::RStick => "r_stick",
+            PadGlyph::RStickDown => "r_stick_down",
+            PadGlyph::RStickLeft => "r_stick_left",
+            PadGlyph::RStickRight => "r_stick_right",
+            PadGlyph::RStickUp => "r_stick_up",
+            PadGlyph::RStickAll => "r_stick_all",
+            PadGlyph::ArrowLeft => "arrow_left",
+            PadGlyph::ArrowRight => "arrow_right",
+            PadGlyph::ArrowDown => "arrow_down",
+            PadGlyph::ArrowUp => "arrow_up",
         }
     }
 
@@ -213,9 +273,9 @@ mod tests {
         let mut images = Assets::<Image>::default();
         register(&mut images);
         let image = images.get(&ATLAS).unwrap();
-        assert_eq!(image.size(), UVec2::splat(CELL * COLUMNS));
-        // The 14 glyphs and the keycap fit the 4x4 grid.
-        assert!(keycap_rect().max.y <= (CELL * COLUMNS) as f32);
+        assert_eq!(image.size().x, CELL * COLUMNS);
+        // The glyphs and the keycap after them fit the atlas.
+        assert!(keycap_rect().max.y <= image.size().y as f32);
     }
 
     #[test]

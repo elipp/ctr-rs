@@ -242,7 +242,7 @@ impl<S: Subscriber> Layer<S> for ConsoleLayer {
         let meta = event.metadata();
         let ours = meta.target() == TARGET;
         // (More verbose levels are the greater ones.)
-        if !ours && *meta.level() > Level::WARN && !cfg!(target_os = "android") {
+        if !ours && *meta.level() > Level::WARN {
             return;
         }
         let color = match *meta.level() {

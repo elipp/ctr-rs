@@ -64,8 +64,7 @@ pub fn show_line(open: bool, text: &str, _menu_open: bool) {
     }
 }
 
-/// The touch button that opens the line brings the keyboard back too, after Back hid it.
-pub fn show(shown: bool) {
+fn show(shown: bool) {
     let Some(app) = ANDROID_APP.get() else { return };
     if shown {
         app.show_soft_input(true);

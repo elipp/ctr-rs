@@ -217,8 +217,8 @@ pub(crate) fn overhead(
         String::new()
     };
     let pad = last.pad();
-    let next = Prompt::bound(PadGlyph::R, config.controls.keys(Control::Hop), "");
-    let back = Prompt::bound(PadGlyph::L, config.controls.keys(Control::Hop2), "");
+    let next = Prompt::bound(PadGlyph::R1, config.controls.keys(Control::Hop), "");
+    let back = Prompt::bound(PadGlyph::L1, config.controls.keys(Control::Hop2), "");
     let hint = format!("{} / {} CAMERA", back.button(pad), next.button(pad));
     for (line, mut text) in &mut watching_lines {
         let wanted = match line {

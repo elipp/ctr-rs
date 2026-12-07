@@ -31,12 +31,10 @@ const COLUMN_GAP: usize = 8;
 /// Bevy's default line height, in the font's sizes: an empty line of a paragraph is as tall.
 const LINE_HEIGHT: f32 = 1.2;
 /// The close X's em, and how far its drawn edges are from the box's top right corner, in texels.
-const CLOSE_TEXELS: usize = 12;
-const CLOSE_INSET: usize = 5;
+const CLOSE_TEXELS: usize = 9;
+const CLOSE_INSET: usize = 8;
 /// The page arrows' height, in texels.
 const ARROW_TEXELS: usize = 10;
-/// The game font's red (`Gradient::RED`) at its bottom: the icon is one colour.
-const CLOSE_COLOR: Color = Color::srgb_u8(0xc8, 0x18, 0x10);
 
 /// What the pages care about of where the player is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -651,6 +649,10 @@ fn spawn(
     } else {
         end(commands);
     }
+    // Elsewhere there is always a keyboard's or a pad's dismiss.
+    if !cfg!(any(target_arch = "wasm32", target_os = "android")) {
+        return;
+    }
     // In the panel's padding, as far in from the top as from the right: in texels down both
     // ways, a texel across being wider. Its line is its em, so the glyph's edges are the
     // padding in from the node's.
@@ -658,19 +660,18 @@ fn spawn(
     let inset = Val::Px(size.0.y * CLOSE_INSET as f32 - em * crate::icons::PADDING);
     commands
         .spawn((
-            crate::icons::icon(
-                crate::icons::Weight::Regular,
+            crate::icons::Hover,
+            crate::icons::outlined(
                 crate::icons::X,
                 em,
-                CLOSE_COLOR,
+                crate::icons::BUTTON_COLOR,
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: inset,
+                    right: inset,
+                    ..default()
+                },
             ),
-            bevy::text::LineHeight::RelativeToFont(1.0),
-            Node {
-                position_type: PositionType::Absolute,
-                top: inset,
-                right: inset,
-                ..default()
-            },
             ChildOf(panel),
         ))
         .observe(

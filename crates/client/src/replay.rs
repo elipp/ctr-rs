@@ -8,7 +8,7 @@
 //! [`CurrentRace::replay`]: crate::race_on::CurrentRace::replay
 //! [`CurrentRace::attempt`]: crate::race_on::CurrentRace::attempt
 
-use bevy::picking::events::{PointerClick, PointerOut, PointerOver};
+use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 use race::Pad;
@@ -84,10 +84,11 @@ pub struct Watchable(pub Source);
 pub fn button(source: Source) -> impl Bundle {
     (
         Watchable(source),
+        crate::icons::Hover,
         crate::icons::outlined(
             crate::icons::VIDEO_CAMERA,
             BUTTON_SIZE,
-            BUTTON_COLOR,
+            crate::icons::BUTTON_COLOR,
             Node {
                 margin: UiRect::left(Val::Px(BUTTON_GAP)),
                 ..default()
@@ -99,17 +100,12 @@ pub fn button(source: Source) -> impl Bundle {
 /// The button's size and its gap from the time, in pixels.
 const BUTTON_SIZE: f32 = 27.0;
 const BUTTON_GAP: f32 = 8.0;
-/// A bright orange, and a yellow under the pointer.
-const BUTTON_COLOR: Color = Color::srgb_u8(0xff, 0xb0, 0x48);
-const BUTTON_HOVER: Color = Color::srgb_u8(0xff, 0xec, 0x90);
 
 pub struct ReplayPlugin;
 
 impl Plugin for ReplayPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(click)
-            .add_observer(hover)
-            .add_observer(unhover)
             .add_systems(Update, (keys, banner).chain().run_if(crate::drive::driving));
     }
 }
@@ -124,27 +120,6 @@ fn click(
     }
     if let Ok(&Watchable(source)) = watchables.get(click.event_target()) {
         actions.write(Action::Watch(source));
-    }
-}
-
-fn hover(over: On<PointerOver>, buttons: Query<&Children, With<Watchable>>, faces: Faces) {
-    recolor(over.event_target(), BUTTON_HOVER, buttons, faces);
-}
-
-fn unhover(out: On<PointerOut>, buttons: Query<&Children, With<Watchable>>, faces: Faces) {
-    recolor(out.event_target(), BUTTON_COLOR, buttons, faces);
-}
-
-type Faces<'w, 's> = Query<'w, 's, &'static mut TextColor, With<crate::icons::Face>>;
-
-fn recolor(button: Entity, color: Color, buttons: Query<&Children, With<Watchable>>, mut faces: Faces) {
-    let Ok(children) = buttons.get(button) else {
-        return;
-    };
-    for &child in children {
-        if let Ok(mut face) = faces.get_mut(child) {
-            face.0 = color;
-        }
     }
 }
 

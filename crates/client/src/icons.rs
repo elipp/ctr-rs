@@ -39,7 +39,8 @@ pub const CHECK: char = '\u{E182}';
 pub const CHECK_SQUARE: char = '\u{E186}';
 pub const ARROW_FAT_LEFT: char = '\u{E51A}';
 pub const ARROW_FAT_RIGHT: char = '\u{E52C}';
-// Regular and Bold.
+#[cfg_attr(not(target_os = "android"), expect(dead_code))]
+pub const CHAT: char = '\u{E168}';
 pub const X: char = '\u{E4F6}';
 
 /// Puts the weights' fonts in the font assets.
@@ -90,6 +91,35 @@ pub fn outlined(icon: char, size: f32, color: Color, node: Node) -> impl Bundle 
             Spawn((Face, self::icon(Weight::Fill, icon, size, color), Pickable::IGNORE)),
         )),
     )
+}
+
+/// An [`outlined`] icon that is a button: [`BUTTON_COLOR`], and [`BUTTON_HOVER`] under the
+/// pointer ([`hover`], [`unhover`]).
+#[derive(Component)]
+pub struct Hover;
+
+pub const BUTTON_COLOR: Color = Color::srgb_u8(0xff, 0xb0, 0x48);
+pub const BUTTON_HOVER: Color = Color::srgb_u8(0xff, 0xec, 0x90);
+
+type Faces<'w, 's> = Query<'w, 's, &'static mut TextColor, With<Face>>;
+
+pub fn hover(over: On<bevy::picking::events::PointerOver>, buttons: Query<&Children, With<Hover>>, faces: Faces) {
+    recolor(over.event_target(), BUTTON_HOVER, buttons, faces);
+}
+
+pub fn unhover(out: On<bevy::picking::events::PointerOut>, buttons: Query<&Children, With<Hover>>, faces: Faces) {
+    recolor(out.event_target(), BUTTON_COLOR, buttons, faces);
+}
+
+fn recolor(button: Entity, color: Color, buttons: Query<&Children, With<Hover>>, mut faces: Faces) {
+    let Ok(children) = buttons.get(button) else {
+        return;
+    };
+    for &child in children {
+        if let Ok(mut face) = faces.get_mut(child) {
+            face.0 = color;
+        }
+    }
 }
 
 /// `icon` in `weight`, `size` pixels tall, in `color`.
