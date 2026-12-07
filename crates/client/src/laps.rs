@@ -588,7 +588,7 @@ fn free_relic(
         // Laid out in the view's part of the window, in its physical pixels; the HUD camera looks
         // at the middle of the whole window, with y up, in its logical pixels (`UiScale` UI units
         // each: `font::texel_size`).
-        let centre = kart.rect(window).min + at.translation * slot.inverse_scale_factor * ui.0;
+        let centre = kart.rect().min + at.translation * slot.inverse_scale_factor * ui.0;
         transform.translation = Vec3::new(
             centre.x - window.width() / 2.0,
             window.height() / 2.0 - centre.y,

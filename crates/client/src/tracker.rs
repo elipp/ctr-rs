@@ -583,7 +583,7 @@ fn show(
         visibility.set_if_neq(Visibility::Inherited);
         // The picture is 512 by 216 on the PlayStation, stretched over the player's part of the
         // window.
-        let rect = mine.rect(window);
+        let rect = mine.rect();
         // The icon is drawn for pixels that are taller than wide (as on a 4:3 screen), so its
         // texels are not square on their own. Size it as on a 4:3 picture that fits the part,
         // whatever the window's shape: x as that picture's, y a retail pixel taller.

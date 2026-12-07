@@ -52,6 +52,7 @@ impl Scope {
 pub struct HudViews<'w> {
     sim: Res<'w, Sim>,
     drive: Res<'w, Drive>,
+    size: Res<'w, crate::pixel::RenderSize>,
 }
 
 /// A view that [`HudViews`] has a kart for.
@@ -63,14 +64,13 @@ pub struct ViewKart<'a> {
     /// another kart for a spectator.
     pub slot: usize,
     pub driver: &'a vehicle::Driver,
-    /// How many parts the window is in (the views, whether they have a kart or not).
-    layout: usize,
+    rect: Rect,
 }
 
 impl ViewKart<'_> {
     /// Where the view is on the window, in its logical pixels.
-    pub fn rect(&self, window: &Window) -> Rect {
-        crate::drive::window_rect(self.view, self.layout, window)
+    pub fn rect(&self) -> Rect {
+        self.rect
     }
 }
 
@@ -85,7 +85,8 @@ impl HudViews<'_> {
             view,
             slot,
             driver: &kart.driver,
-            layout: self.drive.views().len(),
+            // (Of all the views, whether they have a kart or not.)
+            rect: crate::drive::window_rect(view, self.drive.views().len(), &self.size),
         })
     }
 

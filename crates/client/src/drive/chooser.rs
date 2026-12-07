@@ -418,7 +418,7 @@ pub(super) fn show(
     drive: Res<Drive>,
     size: Res<TexelSize>,
     fonts: Res<Fonts>,
-    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    render: Res<crate::pixel::RenderSize>,
     mut sheets: ResMut<icon_grid::Sheets>,
     textures: Res<crate::Textures>,
     mut images: ResMut<Assets<Image>>,
@@ -449,9 +449,7 @@ pub(super) fn show(
             have.push(view);
         }
     }
-    if !size.is_changed()
-        && let Ok(window) = windows.single()
-    {
+    if !size.is_changed() {
         for (view, local) in views.iter().enumerate() {
             if !local.chooser.open || have.contains(&view) {
                 continue;
@@ -467,7 +465,7 @@ pub(super) fn show(
             let widest = |texts: &mut dyn Iterator<Item = &str>| {
                 texts.map(|t| atlas.layout(t).width).max().unwrap_or(0)
             };
-            let area = super::window_rect(view, views.len(), window).size() / size.0;
+            let area = super::window_rect(view, views.len(), &render).size() / size.0;
             let layout = fit(
                 area,
                 widest(&mut STATS.iter().map(|(label, _)| *label)),

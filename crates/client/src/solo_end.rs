@@ -351,7 +351,7 @@ fn relic(
             continue;
         };
         // The HUD camera looks at the middle of the window, with y up, in its logical pixels.
-        let rect = kart.rect(window);
+        let rect = kart.rect();
         let pixel = hud::PIXEL * ui.0;
         transform.translation = Vec3::new(
             rect.center().x - window.width() / 2.0,

@@ -238,7 +238,7 @@ fn show(
             }
         }
         // The HUD camera looks at the middle of the window, with y up, in its logical pixels.
-        let rect = kart.rect(window);
+        let rect = kart.rect();
         let pixel = hud::PIXEL * ui.0;
         for (icon, _, mut transform, _) in icons.iter_mut().filter(|(_, v, ..)| v.0 == kart.view) {
             transform.translation = Vec3::new(
