@@ -3,7 +3,8 @@
 //! while a real pad is connected. The chat button stays, moved to the top-right corner: a pad has
 //! no Return to open the line.
 //! Tapping the console does nothing, unlike in a browser (`web/play.html`): with the buttons over
-//! it, every steer would bring up the keyboard.
+//! it, every steer would bring up the keyboard. While the line is open the buttons hide, and a
+//! drag on the console scrolls it (`console::scroll`).
 
 use bevy::input::ButtonState;
 use bevy::input::InputSystems;
@@ -360,14 +361,21 @@ fn chat(
     }
 }
 
+/// Also hidden while the command line is open: the keyboard is up, and a drag on the console
+/// (which is over the d-pad) scrolls it rather than steers.
 fn hide_for_pads(
     touch: Res<TouchPad>,
     pads: Query<Entity, With<Gamepad>>,
+    line: Res<CommandLine>,
     mut buttons: Query<&mut Visibility, With<TouchButton>>,
     mut chat: Query<&mut Node, With<ChatButton>>,
 ) {
     let real = pads.iter().any(|pad| pad != touch.0);
-    let shown = if real { Visibility::Hidden } else { Visibility::Inherited };
+    let shown = if real || line.is_open() {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
+    };
     for mut visibility in &mut buttons {
         visibility.set_if_neq(shown);
     }

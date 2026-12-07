@@ -12,7 +12,7 @@
 //!
 //! Each line fades away on its own a while after it was said, and the background sooner. The
 //! ones that are gone are only seen by scrolling back: while the command line is open, the mouse
-//! wheel and Page Up and Down scroll through up to [`CAPACITY`] lines.
+//! wheel, Page Up and Down, and dragging the lines scroll through up to [`CAPACITY`] lines.
 
 use std::collections::VecDeque;
 use std::fmt::Write as _;
@@ -20,6 +20,7 @@ use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
+use bevy::input::touch::Touches;
 use bevy::log::tracing::field::{Field, Visit};
 use bevy::log::tracing::{Event as TracingEvent, Subscriber};
 use bevy::log::tracing_subscriber::Layer;
@@ -27,6 +28,7 @@ use bevy::log::tracing_subscriber::layer::Context;
 use bevy::log::{BoxedLayer, Level};
 use bevy::prelude::*;
 use bevy::ui::UiSystems;
+use bevy::window::PrimaryWindow;
 
 use crate::command::{self, Action, CommandLine};
 use crate::portrait_row::{Portraits, load_portraits, portrait_rect};
@@ -376,7 +378,7 @@ fn sync_with_page(
 #[cfg(target_os = "android")]
 fn keep_above_keyboard(
     mut windows: Query<&mut Node, With<ConsoleWindow>>,
-    primary: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    primary: Query<&Window, With<PrimaryWindow>>,
     ui: Res<UiScale>,
 ) {
     let scale = primary.single().map_or(1.0, |w| w.scale_factor());
@@ -414,28 +416,45 @@ fn collect(
     }
 }
 
-/// The mouse wheel scrolls while the command line is open.
+/// The mouse wheel, and a drag that starts on the lines, scroll while the command line is open.
 fn scroll(
     mut wheel: MessageReader<MouseWheel>,
+    touches: Res<Touches>,
+    areas: Query<(&ComputedNode, &UiGlobalTransform), With<LogArea>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    ui: Res<UiScale>,
     line: Res<CommandLine>,
     mut console: ResMut<Console>,
     time: Res<Time<Real>>,
-    // Fractions of a line that a trackpad has scrolled so far.
+    // Fractions of a line scrolled so far.
     mut carry: Local<f32>,
 ) {
+    if !line.is_open() {
+        wheel.clear();
+        *carry = 0.0;
+        return;
+    }
+    // Wheel pixels and touches are logical pixels; the text is in `UiScale` units.
+    let line_height = FONT_SIZE * 1.5 * ui.0;
     for event in wheel.read() {
-        if !line.is_open() {
-            continue;
-        }
         *carry += match event.unit {
             MouseScrollUnit::Line => event.y,
-            MouseScrollUnit::Pixel => event.y / (FONT_SIZE * 1.5),
+            MouseScrollUnit::Pixel => event.y / line_height,
         };
-        let whole = carry.trunc();
-        *carry -= whole;
-        if whole != 0.0 {
-            console.scroll_by(whole as i32, time.elapsed_secs());
+    }
+    // (The layout is physical pixels.) Dragging down brings older lines into view.
+    let scale = windows.single().map_or(1.0, |w| w.scale_factor());
+    if let Ok((node, transform)) = areas.single() {
+        for touch in touches.iter() {
+            if node.contains_point(*transform, touch.start_position() * scale) {
+                *carry += touch.delta().y / line_height;
+            }
         }
+    }
+    let whole = carry.trunc();
+    *carry -= whole;
+    if whole != 0.0 {
+        console.scroll_by(whole as i32, time.elapsed_secs());
     }
 }
 
