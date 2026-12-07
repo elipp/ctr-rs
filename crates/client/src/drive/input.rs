@@ -38,6 +38,49 @@ impl Pads<'_, '_> {
     }
 }
 
+/// Clears taps a menu has taken, so that what reads them later in the frame (the speedometer's
+/// Triangle) doesn't take them too: one owner per tap. The taker must run before those readers.
+#[derive(SystemParam)]
+pub(crate) struct Consume<'w, 's> {
+    keys: ResMut<'w, ButtonInput<KeyCode>>,
+    pads: Query<'w, 's, (Entity, &'static mut Gamepad)>,
+    config: Res<'w, Config>,
+}
+
+impl Consume<'_, '_> {
+    /// `control`'s keys and `button` of the sources `device` reads (as [`Controller::menu`]).
+    pub(crate) fn tap(
+        &mut self,
+        device: &Device,
+        taken: &[Entity],
+        control: Control,
+        button: GamepadButton,
+    ) {
+        let keys = match device {
+            Device::Primary => self.config.controls.keys(control),
+            Device::Keys(controls) => controls.keys(control),
+            Device::Pad(_) => &[],
+        };
+        for &key in keys {
+            self.keys.clear_just_pressed(key);
+        }
+        for (entity, mut pad) in &mut self.pads {
+            let ours = match device {
+                Device::Primary => !taken.contains(&entity),
+                Device::Keys(_) => false,
+                Device::Pad(wanted) => entity == *wanted,
+            };
+            if ours {
+                pad.digital_mut().clear_just_pressed(button);
+            }
+        }
+    }
+
+    pub(crate) fn key(&mut self, key: KeyCode) {
+        self.keys.clear_just_pressed(key);
+    }
+}
+
 /// What a local player drives with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Device {
@@ -173,7 +216,8 @@ pub(crate) struct MenuTaps {
     pub back: bool,
     /// The racer menu's key, or Select: opens it and closes it.
     pub toggle: bool,
-    /// The speedometer's key, or Triangle: quick play's ready (`quick_ready.rs`).
+    /// The speedometer's key, or Triangle: quick play's ready (`quick_ready.rs`), the racer
+    /// menu's back. Whoever takes it [`Consume`]s it, or the speedometer swaps too.
     pub triangle: bool,
 }
 

@@ -7,7 +7,7 @@ use bevy::prelude::*;
 
 use crate::command::Action;
 use crate::controls::Control;
-use crate::drive::{Controller, Device, Drive};
+use crate::drive::{Consume, Controller, Device, Drive};
 use crate::lobby::Lobby;
 use crate::race_on::RaceOn;
 
@@ -33,7 +33,7 @@ impl Plugin for QuickReadyPlugin {
 #[allow(clippy::too_many_arguments)]
 fn input(
     // The controller reads the keys and the pads, which the Triangle taken is then cleared from.
-    mut input: ParamSet<(Controller, ResMut<ButtonInput<KeyCode>>, Query<&mut Gamepad>)>,
+    mut input: ParamSet<(Controller, Consume)>,
     drive: Option<Res<Drive>>,
     config: Res<crate::config::Config>,
     lobby: Res<Lobby>,
@@ -77,11 +77,5 @@ fn input(
     if let Some(sounds) = &sounds {
         sounds.menu(crate::sound::MENU_TAKE_SFX);
     }
-    // (Not the speedometer's too.)
-    for &k in config.controls.keys(Control::Speedometer) {
-        input.p1().clear_just_pressed(k);
-    }
-    for mut p in &mut input.p2() {
-        p.digital_mut().clear_just_pressed(GamepadButton::North);
-    }
+    input.p1().tap(&view.device, &others, Control::Speedometer, GamepadButton::North);
 }

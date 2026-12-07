@@ -49,7 +49,7 @@ pub(crate) use follow::push_buffer_view;
 pub use chooser::Chosen;
 pub use practice::PracticeAsk;
 pub(crate) use practice::{Practice, RunUpKart};
-pub(crate) use input::{Controller, Device, MENU_STICK, Pads};
+pub(crate) use input::{Consume, Controller, Device, MENU_STICK, Pads};
 pub(crate) use local::LocalView;
 pub(crate) use split::{HudCamera, UnderCamera, window_rect};
 pub(crate) use overlay::spawn_hud;
@@ -159,6 +159,7 @@ impl Plugin for DrivePlugin {
                 (chooser::ask, chooser::input, chooser::sync, chooser::show)
                     .chain()
                     .before(crate::command::open)
+                    .before(crate::speedometer::toggle)
                     .run_if(driving),
             )
             .insert_resource(crate::exhaust::Particles::new())

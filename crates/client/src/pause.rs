@@ -1380,9 +1380,10 @@ pub(crate) fn input(
             menu.grid_cursor = 0;
         }
         test_sound(&menu, &race_on, &config, &time, sounds.as_deref());
-        // Leaving the pause cuts the sound of what left it, but a leaderboard's: it goes up over
-        // the race, and taking it is not a way out of the pause.
-        if offline && !menu.open && matches!(taken_item, Some(Item::Leaderboard(_))) {
+        // Leaving the pause cuts the sound of what left it, but a leaderboard's (it goes up over
+        // the race, and taking it is not a way out of the pause) and a solo run's (it starts one).
+        let heard = matches!(taken_item, Some(Item::Leaderboard(_) | Item::Solo(_)));
+        if offline && !menu.open && heard {
             hold_sound.write(HoldSound(MENU_TAKE_SFX));
         }
     }

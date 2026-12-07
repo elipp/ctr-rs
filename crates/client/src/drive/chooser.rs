@@ -20,7 +20,7 @@ use race::KartSpec;
 use render::font::{Font, Gradient};
 use vehicle::stats::{CHARACTER_ENGINES, Stats};
 
-use super::input::Controller;
+use super::input::{Consume, Controller};
 use super::Drive;
 use crate::command::Action;
 use crate::font::{CtrText, Fonts, TexelSize};
@@ -147,8 +147,9 @@ pub(super) fn ask(mut actions: MessageReader<Action>, mut asked: ResMut<RacerMen
 /// Opens and closes the menus, moves the picks, and takes them.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn input(
-    // The controller reads the keys, which a pick's Enter is then cleared from.
-    mut input: ParamSet<(Controller, ResMut<ButtonInput<KeyCode>>)>,
+    // The controller reads the keys, which a pick's Enter and a back's Triangle are then
+    // cleared from.
+    mut input: ParamSet<(Controller, Consume)>,
     mut drive: ResMut<Drive>,
     mut sim: ResMut<Sim>,
     mut chosen: ResMut<Chosen>,
@@ -190,6 +191,7 @@ pub(super) fn input(
     };
     let mut picked = Vec::new();
     let mut entered = false;
+    let mut backed = Vec::new();
     let controller = input.p0();
     for view in 0..drive.views.len() {
         let device = drive.views[view].device.clone();
@@ -233,15 +235,21 @@ pub(super) fn input(
             chooser.open = false;
             picked.push((view, chooser.pick));
             hold_sound(MENU_TAKE_SFX);
-        } else if taps.back || toggle {
+        } else if taps.back || taps.triangle || toggle {
+            if taps.triangle {
+                backed.push(device);
+            }
             chooser.open = false;
             hold_sound(MENU_BACK_SFX);
         }
     }
     // (Or the command line opens too: `command::open`.)
     if entered {
-        input.p1().clear_just_pressed(KeyCode::Enter);
-        input.p1().clear_just_pressed(KeyCode::NumpadEnter);
+        input.p1().key(KeyCode::Enter);
+        input.p1().key(KeyCode::NumpadEnter);
+    }
+    for device in backed {
+        input.p1().tap(&device, &taken, crate::controls::Control::Speedometer, GamepadButton::North);
     }
     for (view, character) in picked {
         if view == 0 {
