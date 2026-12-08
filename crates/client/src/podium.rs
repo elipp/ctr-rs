@@ -3,7 +3,7 @@
 //! top three dancing on it and the trophy girl beside them, and the camera along the level's
 //! camera path (`CS_Camera_ThTick_Podium`), which then stays at its end.
 //!
-//! The dancers follow the scripts of overlay 233 (`cutscene`), ticked at the game's 30 Hz, and
+//! The characters follow the scripts of overlay 233 (`cutscene`), ticked at the game's 30 Hz, and
 //! play the sound effects those ask for. Confetti falls over it all (`confetti.rs`), and the
 //! winner's music plays (an XA track, as `CS_Podium_FullScene_Init` picks it).
 //!
@@ -16,7 +16,7 @@
 //! `toggle` and `from_lobby` make it ready (`prepare`) and set the mode, `enter` and `leave` change
 //! the scene.
 //!
-//! The dancers whose scripts set a particle id give off the particles of overlay 233's tables
+//! The characters whose scripts set a particle id give off the particles of overlay 233's tables
 //! (`CS_Thread_Particles`): N. Gin's sparks, Joe's and N. Tropy's.
 
 use bevy::asset::RenderAssetUsages;
@@ -57,17 +57,17 @@ const TICK_MS: i32 = 32;
 /// The most ticks one frame catches up on, after a stall.
 const MAX_TICKS_PER_FRAME: u32 = 30;
 
-/// `CS_Thread_Init` in an adventure hub: the dancers are drawn 4 slots of the ordering table nearer
+/// `CS_Thread_Init` in an adventure hub: the characters are drawn 4 slots of the ordering table nearer
 /// than their origin (`depthBiasNormal -= 4`), over the podium's walls that they reach into.
-const DANCER_DEPTH_BIAS: i32 = -4;
+const FIGURE_DEPTH_BIAS: i32 = -4;
 
-/// Where the dancers' particles' generator starts (any start will do).
+/// Where the characters' particles' generator starts (any start will do).
 const PARTICLE_SEED: u32 = 0x2545_f491;
 
 /// Most particles one mesh of them draws.
 const MAX_PARTICLES: usize = 256;
 
-/// How far over where a dancer stands its name floats, in game units: over its head, at the
+/// How far over where a character stands its name floats, in game units: over its head, at the
 /// podium's scale (`cutscene::PODIUM_SCALE`), and the hops of its dance. And how tall the name is
 /// (`names::on_window`).
 const NAME_LIFT: f32 = 130.0;
@@ -160,12 +160,12 @@ impl Place {
 /// What a particle id makes each tick (`struct CsParticleConfig`, read).
 struct Spawn {
     set: Vec<Entry>,
-    /// The vertex of the dancer's pose they come from.
+    /// The vertex of the character's pose they come from.
     vertex: usize,
     count: u8,
 }
 
-/// A dancer on the podium: its script, its model, and the meshes of the pose it shows.
+/// A character on the podium: its script, its model, and the meshes of the pose it shows.
 struct Figure {
     place: Place,
     /// The name over it (none for the trophy girl).
@@ -184,7 +184,7 @@ struct Figure {
     poses: [Option<Pose>; 2],
 }
 
-/// A dancer's pose at a tick: what its script has it show, and its vertices for that.
+/// A character's pose at a tick: what its script has it show, and its vertices for that.
 #[derive(Clone)]
 struct Pose {
     lod: usize,
@@ -195,7 +195,7 @@ struct Pose {
     positions: Option<[Vec<[f32; 3]>; PARTS]>,
 }
 
-/// How far a dancer may turn in a tick and be turned smoothly between: a script that turns it
+/// How far a character may turn in a tick and be turned smoothly between: a script that turns it
 /// round at once (a range of another heading) is not swung through the turn.
 const MOST_TURN_BLENDED: i32 = 0x100;
 
@@ -226,7 +226,7 @@ pub(crate) struct Podium {
     /// How long the camera has been on its path, in seconds of the game's time (which stops while
     /// the level loads).
     elapsed: f32,
-    /// The ticks the dancers have danced.
+    /// The ticks the characters' scripts have run.
     ticks: u32,
     /// What each particle id of the scripts makes, and the particles there are.
     spawns: Vec<Vec<Spawn>>,
@@ -413,7 +413,7 @@ fn spawns(scripts: &Scripts, id: i32) -> Vec<Spawn> {
 }
 
 /// `CS_Thread_Particles`: the particles of `figure`'s particle id, from its pose's vertex
-/// (`CS_Instance_GetFrameData`: scaled as the model is, turned as the dancer is, at where it
+/// (`CS_Instance_GetFrameData`: scaled as the model is, turned as the character is, at where it
 /// stands), in 1/256 game units.
 fn emit(figure: &Figure, tilt: SVec3, spawns: &[Spawn], rng: &mut Rng, out: &mut Vec<Particle>) {
     let Some(header) = figure.model.headers.first() else {
@@ -751,19 +751,19 @@ fn spawn_prompt(mut commands: Commands) {
     ));
 }
 
-/// The name over a dancer: the [`Figure`] of the podium's it is over.
+/// The name over a character: the [`Figure`] of the podium's it is over.
 #[derive(Component)]
-struct DancerName(usize);
+struct PodiumName(usize);
 
 fn spawn_names(podium: Res<Podium>, mut commands: Commands) {
     for (i, figure) in podium.figures.iter().enumerate() {
         if figure.name.as_deref().is_some_and(|name| !name.is_empty()) {
-            crate::names::spawn_plate(&mut commands, DancerName(i), NAME_COLOR);
+            crate::names::spawn_plate(&mut commands, PodiumName(i), NAME_COLOR);
         }
     }
 }
 
-/// Puts each dancer's name over it, while it is drawn.
+/// Puts each character's name over it, while it is drawn.
 fn names(
     podium: Res<Podium>,
     screen: Res<crate::pixel::RenderSize>,
@@ -771,7 +771,7 @@ fn names(
     cameras: Query<(&Camera, &Transform), With<PodiumCamera>>,
     mut plates: Query<
         (
-            &DancerName,
+            &PodiumName,
             Option<&Children>,
             &mut UiTransform,
             &mut Node,
@@ -786,7 +786,7 @@ fn names(
     };
     let global = GlobalTransform::from(*camera_transform);
     let camera_frame = podium.camera_frame();
-    for (DancerName(i), children, mut transform, mut node, mut visibility) in &mut plates {
+    for (PodiumName(i), children, mut transform, mut node, mut visibility) in &mut plates {
         let shown = podium.figures.get(*i).and_then(|figure| {
             if hidden(figure, camera_frame) {
                 return None;
@@ -818,7 +818,7 @@ fn prompt(podium: Res<Podium>, mut prompts: Query<&mut Visibility, With<Prompt>>
     }
 }
 
-/// A dancer not drawn: its script ended, or the camera is passing it (`CS_Thread_UseOpcode`).
+/// A character not drawn: its script ended, or the camera is passing it (`CS_Thread_UseOpcode`).
 fn hidden(figure: &Figure, camera_frame: i32) -> bool {
     figure.dancer.ended
         || match figure.place {
@@ -828,7 +828,7 @@ fn hidden(figure: &Figure, camera_frame: i32) -> bool {
         }
 }
 
-/// The mesh of the dancers' particles of one way of blending, put up the first time.
+/// The mesh of the characters' particles of one way of blending, put up the first time.
 #[derive(Component)]
 struct Sparks {
     mode: DrawMode,
@@ -836,7 +836,7 @@ struct Sparks {
     height: i32,
 }
 
-/// Lays the dancers' particles out as quads that face the view, between their last two ticks.
+/// Lays the characters' particles out as quads that face the view, between their last two ticks.
 #[allow(clippy::too_many_arguments)]
 fn particles(
     podium: Res<Podium>,
@@ -1005,7 +1005,7 @@ fn follow_path(
     }
 }
 
-/// What a dancer's model has, that its script goes by.
+/// What a character's model has, that its script goes by.
 struct Frames<'a>(&'a Model);
 
 impl cutscene::Frames for Frames<'_> {
@@ -1022,7 +1022,7 @@ impl cutscene::Frames for Frames<'_> {
     }
 }
 
-/// Runs the dancers' scripts for the ticks that have passed (`CS_Thread_ThTick`), plays the
+/// Runs the characters' scripts for the ticks that have passed (`CS_Thread_ThTick`), plays the
 /// sounds they ask for, and shows each in its pose: turned as its script turns it, and hidden
 /// once its script ended or while the camera passes it (`CS_Thread_UseOpcode`).
 #[allow(clippy::too_many_arguments)]
@@ -1124,7 +1124,7 @@ fn dance(
                     Transform::from_translation(figure.at),
                     Visibility::Hidden,
                     crate::ordered::OrderedAsOne {
-                        bias: DANCER_DEPTH_BIAS,
+                        bias: FIGURE_DEPTH_BIAS,
                     },
                 ))
                 .id();

@@ -1,6 +1,6 @@
 //! The names over the other players' karts (OnlineCTR's `DrawOverheadNames`) and over a solo
 //! run's ghosts, and the label of the kart the camera follows when it is not ours. `podium.rs`
-//! puts the same plates over its dancers.
+//! puts the same plates over its characters.
 
 use bevy::prelude::*;
 use render::font::{Font, Gradient};
