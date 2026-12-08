@@ -234,7 +234,7 @@ fn spawn_cameras(
             },
             projection.clone(),
             Transform::default(),
-            RenderLayers::layer(player_layer(view)),
+            crate::overlay_layers(view),
         ));
 }
 

@@ -608,11 +608,10 @@ impl KartBuilder<'_, '_> {
         layer: usize,
         sim: Option<(usize, &race::Kart)>,
     ) -> Entity {
-        let vram = &self.textures.vram;
-        let (kart, ..) = spawn_body(
+        let (kart, parts, base) = spawn_body(
             &kit.model,
             Self::wheels(&self.parts, kit),
-            vram,
+            &self.textures.vram,
             placement,
             layer,
             sim.map(|(_, kart)| KartMotion::new(kart)),
@@ -628,6 +627,8 @@ impl KartBuilder<'_, '_> {
             character: kit.character,
             layer,
         });
+        self.occluders(kart, layer, &parts, base);
+        let vram = &self.textures.vram;
         if ours {
             self.commands.entity(kart).insert(Kart);
         }
@@ -716,9 +717,23 @@ impl KartBuilder<'_, '_> {
             &mut self.wheel_materials,
         );
         // (Add and subtract parts are glows: they stay see-through to the rest of the ghost.)
+        self.depth_twins(root, &parts, base, AlphaMode::Mask(0.5), RenderLayers::layer(0));
+        root
+    }
+
+    /// Depth-only twins of the solid parts of the body on `root`, in `layers`. They share the
+    /// parts' meshes, so [`follow_racer`] takes them for parts and replaces them with the body.
+    fn depth_twins(
+        &mut self,
+        root: Entity,
+        parts: &[Option<Handle<Mesh>>; PARTS],
+        base: StandardMaterial,
+        alpha_mode: AlphaMode,
+        layers: RenderLayers,
+    ) {
         let material = self.depth_materials.add(crate::ghost::DepthOnlyMaterial {
             base: StandardMaterial {
-                alpha_mode: AlphaMode::Mask(0.5),
+                alpha_mode,
                 ..base
             },
             extension: crate::ghost::DepthOnly {},
@@ -729,12 +744,29 @@ impl KartBuilder<'_, '_> {
                     Mesh3d(handle.clone()),
                     MeshMaterial3d(material.clone()),
                     Transform::default(),
-                    RenderLayers::layer(0),
+                    layers.clone(),
                     ChildOf(root),
                 ));
             }
         }
-        root
+    }
+
+    /// The twins of a body in `layer` that hide the local players' karts it is in front of: on
+    /// the overlay camera of every local player but the one whose kart it is. Opaque, not masked
+    /// like the bodies: a phase is binned by pipeline, not sorted by depth, so a masked twin could
+    /// come after the body it should hide, which it cannot unpaint. The opaque phase goes first.
+    fn occluders(
+        &mut self,
+        root: Entity,
+        layer: usize,
+        parts: &[Option<Handle<Mesh>>; PARTS],
+        base: StandardMaterial,
+    ) {
+        let layers: Vec<usize> = (0..crate::drive::MAX_PLAYERS)
+            .filter(|&view| crate::player_layer(view) != layer)
+            .map(crate::occluder_layer)
+            .collect();
+        self.depth_twins(root, parts, base, AlphaMode::Opaque, RenderLayers::from_layers(&layers));
     }
 
     /// Puts `kit`'s body on the kart `root` in place of its own, `old` (the model's parts and
@@ -743,7 +775,7 @@ impl KartBuilder<'_, '_> {
         for entity in old {
             self.commands.entity(entity).try_despawn();
         }
-        spawn_body_on(
+        let (parts, base) = spawn_body_on(
             root,
             &kit.model,
             Self::wheels(&self.parts, kit),
@@ -762,6 +794,7 @@ impl KartBuilder<'_, '_> {
             character: kit.character,
             layer,
         });
+        self.occluders(root, layer, &parts, base);
     }
 }
 

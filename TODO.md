@@ -66,6 +66,7 @@ Why the fruit and weapon crates (and wumpa fruit) stay in the level's BSP, and w
 # Bugs
 
 ## Confirmed
+- player's own kart gets drawn on top of a peer's kart
 
 ## Not a bug?
 - /race restart doesn't include any pending clients. Instead, one must /race stop and /race start
