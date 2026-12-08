@@ -13,7 +13,11 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::asset::embedded_asset;
 use bevy::render::render_resource::{AsBindGroup, ShaderType, TextureFormat};
+use bevy::render::render_resource::PipelineCache;
+use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::shader::ShaderRef;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use race::relic::Tier;
 use race::solo::Kind;
 use race::trial::Ghost;
@@ -31,8 +35,20 @@ const RELIC_PIXELS: u32 = 64;
 const RELIC_TEXELS: usize = 16;
 const STAR_GAP: usize = 1;
 
-/// Frames the relics' camera draws before it goes: their meshes and textures have to be up first.
+/// Frames the relics' camera draws at least: their meshes and textures have to be up first, and
+/// their pipelines queued.
 const SETTLE_FRAMES: u32 = 4;
+
+/// Set by the render world: no pipeline is compiling. Native compiles them in the background, and a
+/// mesh without its pipeline is skipped, so the camera draws until then (a phone takes many
+/// frames: the picture was the gem alone).
+#[derive(Resource, Clone, Default)]
+struct PipelinesReady(Arc<AtomicBool>);
+
+fn note_pipelines(cache: Res<PipelineCache>, ready: Res<PipelinesReady>) {
+    let none = cache.waiting_pipelines().next().is_none();
+    ready.0.store(none, Ordering::Relaxed);
+}
 
 const TIERS: [Tier; 3] = [Tier::Sapphire, Tier::Gold, Tier::Platinum];
 
@@ -122,7 +138,14 @@ pub struct TrackBadgesPlugin;
 impl Plugin for TrackBadgesPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "badge.wgsl");
-        app.add_plugins(UiMaterialPlugin::<BadgeMaterial>::default())
+        let ready = PipelinesReady::default();
+        if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
+            render_app
+                .insert_resource(ready.clone())
+                .add_systems(Render, note_pipelines.in_set(RenderSystems::Cleanup));
+        }
+        app.insert_resource(ready)
+            .add_plugins(UiMaterialPlugin::<BadgeMaterial>::default())
             .add_systems(Update, (build, capture).chain());
     }
 }
@@ -182,6 +205,7 @@ fn capture(
     model: Res<crate::solo_end::RelicModel>,
     textures: Res<crate::Textures>,
     stages: Query<()>,
+    ready: Res<PipelinesReady>,
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -198,7 +222,7 @@ fn capture(
         && stages.contains(taking.stage)
     {
         taking.frames += 1;
-        if taking.frames >= SETTLE_FRAMES {
+        if taking.frames >= SETTLE_FRAMES && ready.0.load(Ordering::Relaxed) {
             commands.entity(taking.stage).despawn();
             commands.remove_resource::<RelicCapture>();
             *done = true;
