@@ -74,6 +74,8 @@ pub enum Action {
     /// Watch instead of driving, or drive again, in the lobby we are in (a guest's).
     ToggleSpectator,
     CloseLobby,
+    /// Put the address of our lobby (the host's) on the clipboard, as the command that joins it.
+    CopyLobbyAddress,
     /// Hand the lobby over to the player called that (a nickname or the short key): they host it
     /// from now on, and we are a guest of theirs (the host only, between races).
     Promote(String),
@@ -182,6 +184,8 @@ pub enum Action {
     DebugFx(crate::fx::Fx),
     /// (Debug) Draw the bot paths in the race too, not only in the viewer (`nav.rs`). A toggle.
     DebugNavPaths,
+    /// Temporary: the console's lines onto the clipboard (`/debug log`, Android only).
+    DebugCopyLog,
     /// Toast how each peer is connected: direct or by relay, the round trip time, losses.
     NetInfo,
     /// Set how the drawing eases the karts of the others after a rollback.
@@ -278,7 +282,7 @@ fn pool(text: &str) -> Result<u16, String> {
         })
 }
 
-const LOBBY_USAGE: &str = "Usage: /lobby create [private | public [name]] | join <address> | spectate [address] | close";
+const LOBBY_USAGE: &str = "Usage: /lobby create [private | public [name]] | join <address> | spectate [address] | address | close";
 const CONFIG_USAGE: &str = "Usage: /config set <setting> <value>, like /config set nick Penta";
 const PROMOTE_USAGE: &str = "Usage: /promote <player>, to make them the host of the lobby";
 const TRACK_USAGE: &str = "Usage: /track <name> | list";
@@ -411,6 +415,7 @@ impl Action {
                 .map(Action::SpectateLobby)
                 .map_err(|e| format!("Not a lobby address: {e}")),
             "close" => Ok(Action::CloseLobby),
+            "address" => Ok(Action::CopyLobbyAddress),
             "" => Err(LOBBY_USAGE.into()),
             _ => Err(format!("Unknown command: /lobby {sub}\n{LOBBY_USAGE}")),
         }
@@ -831,6 +836,7 @@ impl Action {
             "level" => Action::level(rest),
             "fx" => Action::fx(rest).map(Action::DebugFx),
             "navpaths" => Ok(Action::DebugNavPaths),
+            "log" if cfg!(target_os = "android") => Ok(Action::DebugCopyLog),
             "crate" => {
                 const USAGE: &str = "Usage: /debug crate bias [number]";
                 let (what, value) = word(rest);

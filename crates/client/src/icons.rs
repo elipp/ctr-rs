@@ -40,6 +40,9 @@ pub const TERMINAL: char = '\u{E47E}';
 #[expect(dead_code)]
 pub const X: char = '\u{E4F6}';
 
+// Regular.
+pub const COPY: char = '\u{E1CA}';
+
 /// Puts the weights' fonts in the font assets.
 pub fn register(fonts: &mut Assets<Font>) {
     let weights: [(Weight, &[u8]); 3] = [

@@ -71,6 +71,8 @@ const FADE_SECONDS: f32 = 1.0;
 pub const ERROR_COLOR: Color = Color::srgb(1.0, 0.4, 0.4);
 pub const WARN_COLOR: Color = Color::srgb(1.0, 0.8, 0.3);
 pub const DIM_COLOR: Color = Color::srgb(0.6, 0.6, 0.6);
+/// tracing's colour for `INFO`.
+const INFO_COLOR: Color = Color::srgb(0.4, 0.9, 0.4);
 
 /// A piece of a line, in one colour.
 #[derive(Clone, Debug)]
@@ -121,6 +123,13 @@ impl Log {
     /// An error: a line in red.
     pub fn error(text: impl Into<String>) -> Log {
         Log::colored(text, ERROR_COLOR)
+    }
+
+    /// A line as tracing writes one: `INFO source: text`.
+    pub fn info(source: &str, text: impl Into<String>) -> Log {
+        Log::colored("INFO ", INFO_COLOR)
+            .then(format!("{source}: "), DIM_COLOR)
+            .then(text, Color::WHITE)
     }
 
     /// Puts the portrait of that character before the line.
@@ -283,7 +292,7 @@ impl Plugin for ConsolePlugin {
         #[cfg(target_arch = "wasm32")]
         app.add_systems(Update, (sync_with_page, report_exit));
         #[cfg(target_os = "android")]
-        app.add_systems(Update, keep_above_keyboard);
+        app.add_systems(Update, (keep_above_keyboard, copy_log));
     }
 }
 
@@ -394,6 +403,26 @@ fn keep_above_keyboard(
 fn clear(mut actions: MessageReader<Action>, mut console: ResMut<Console>) {
     if actions.read().any(|action| matches!(action, Action::Clear)) {
         console.clear();
+    }
+}
+
+/// `/debug log`, temporary: for reading the log off a phone.
+#[cfg(target_os = "android")]
+fn copy_log(mut actions: MessageReader<Action>, console: Res<Console>) {
+    if !actions.read().any(|action| matches!(action, Action::DebugCopyLog)) {
+        return;
+    }
+    let mut text = String::new();
+    for line in &console.lines {
+        let _ = write!(text, "[{:.1}] ", line.at);
+        for piece in &line.pieces {
+            text.push_str(&piece.text);
+        }
+        text.push('\n');
+    }
+    match crate::android_clipboard::copy(&text) {
+        Ok(()) => console!("Copied {} lines", console.lines.len()),
+        Err(e) => error!("could not copy the log: {e}"),
     }
 }
 

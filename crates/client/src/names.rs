@@ -1,5 +1,6 @@
 //! The names over the other players' karts (OnlineCTR's `DrawOverheadNames`) and over a solo
-//! run's ghosts, and the label of the kart the camera follows when it is not ours.
+//! run's ghosts, and the label of the kart the camera follows when it is not ours. `podium.rs`
+//! puts the same plates over its dancers.
 
 use bevy::prelude::*;
 use render::font::{Font, Gradient};
@@ -30,8 +31,12 @@ impl Plate {
     }
 }
 
-/// The box of the name over a kart. Its children are the name's text: the [`NameOutline`]s
-/// first, under the [`NameText`].
+/// The box of a name over something in the scene ([`spawn_plate`]). Its children are the name's
+/// text: the [`NameOutline`]s first, under the [`NameText`].
+#[derive(Component)]
+pub(crate) struct NameBox;
+
+/// A [`NameBox`] over a kart or a ghost.
 #[derive(Component)]
 pub(crate) struct OverheadName(Plate);
 
@@ -114,7 +119,7 @@ pub(crate) fn overhead(
     karts: Query<(&KartSlot, &Transform), Without<ChaseCamera>>,
     ghosts: Query<
         (&GhostKart, &Transform, &Visibility),
-        (Without<ChaseCamera>, Without<OverheadName>, Without<WatchingLabel>),
+        (Without<ChaseCamera>, Without<NameBox>, Without<WatchingLabel>),
     >,
     mut labels: Query<
         (
@@ -125,12 +130,9 @@ pub(crate) fn overhead(
             &mut Node,
             &mut Visibility,
         ),
-        Without<WatchingLabel>,
+        (With<NameBox>, Without<WatchingLabel>),
     >,
-    mut texts: Query<
-        (&mut Text, Option<&NameOutline>, &mut Node),
-        Without<OverheadName>,
-    >,
+    mut texts: NameTexts,
     mut watching: Query<(Entity, &mut Visibility), With<WatchingLabel>>,
     mut watching_lines: Query<(&WatchingLine, &mut CtrText)>,
     last: Res<crate::last_input::LastInput>,
@@ -152,44 +154,7 @@ pub(crate) fn overhead(
     );
     for plate in plates {
         if labels.iter().all(|(_, label, ..)| label.0 != plate) {
-            let font = crate::font::bold(TextFont::from_font_size(MAX_SIZE));
-            commands
-                .spawn((
-                    OverheadName(plate),
-                    // Centered over the point, with its bottom edge on it.
-                    UiTransform::from_translation(Val2::percent(-50.0, -100.0)),
-                    Visibility::Hidden,
-                    Node {
-                        position_type: PositionType::Absolute,
-                        padding: UiRect::axes(Val::Px(PADDING.x), Val::Px(PADDING.y)),
-                        ..default()
-                    },
-                    Pickable::IGNORE,
-                ))
-                .with_children(|label| {
-                    // (Drawn in this order: the outline under the name.)
-                    for direction in OUTLINE_DIRECTIONS {
-                        label.spawn((
-                            NameOutline(direction),
-                            Text::new(""),
-                            font.clone(),
-                            TextColor(OUTLINE_COLOR),
-                            // Over the name, out of the layout: the name sizes the box.
-                            Node {
-                                position_type: PositionType::Absolute,
-                                ..default()
-                            },
-                            Pickable::IGNORE,
-                        ));
-                    }
-                    label.spawn((
-                        NameText,
-                        Text::new(""),
-                        font,
-                        TextColor(plate.color()),
-                        Pickable::IGNORE,
-                    ));
-                });
+            spawn_plate(&mut commands, OverheadName(plate), plate.color());
         }
     }
     if watching.is_empty() {
@@ -242,15 +207,6 @@ pub(crate) fn overhead(
     };
     let global = GlobalTransform::from(*camera_transform);
     let forward = camera_transform.forward();
-    let up = camera_transform.up();
-    // Where a point of the scene is on the window (the camera draws into the picture of the
-    // scene, which may be smaller than the window).
-    let on_window = |at: Vec3| {
-        camera
-            .world_to_viewport(&global, at)
-            .ok()
-            .map(|at| screen.to_window(at))
-    };
     // (A ghost is drawn only if it is picked, `kart::show`, which runs before this.)
     let ghost_at = |source: Source| {
         ghosts
@@ -281,7 +237,6 @@ pub(crate) fn overhead(
                 ghost_at(Source::World),
             ),
         };
-        let name = name.as_str();
         let at = at.map(|at| at + Vec3::Y * LIFT * SCALE);
         let drawn = (|| {
             let at = at?;
@@ -289,38 +244,129 @@ pub(crate) fn overhead(
             if name.is_empty() || !(TOO_CLOSE..TOO_FAR).contains(&depth) {
                 return None;
             }
-            let top = on_window(at + *up * NAME_HEIGHT * SCALE)?;
-            let at = on_window(at)?;
-            Some((at, at.distance(top).clamp(MIN_SIZE, MAX_SIZE)))
+            on_window(camera, &global, &screen, at, NAME_HEIGHT)
         })();
-        match drawn {
-            Some((at, size)) => {
-                let scale = size / MAX_SIZE;
-                for &child in children.into_iter().flatten() {
-                    let Ok((mut text, outline, mut node)) = texts.get_mut(child) else {
-                        continue;
-                    };
-                    if text.0 != name {
-                        text.0 = name.to_string();
-                    }
-                    // On the name, where the box's padding puts it, moved the outline's width
-                    // (in the window's pixels: undone by the box's scale) its way.
-                    if let Some(NameOutline(direction)) = outline {
-                        let offset = PADDING + *direction * OUTLINE_WIDTH / scale;
-                        node.left = Val::Px(offset.x);
-                        node.top = Val::Px(offset.y);
-                    }
-                }
-                // The box is scaled about its middle: the bottom edge is kept on the point by
-                // moving it down by the half of its height it lost. Sized and put in the window's
-                // pixels, which the node's lengths are `UiScale` of (`font::texel_size`).
-                transform.scale = Vec2::splat(scale / ui.0);
-                transform.translation = Val2::percent(-50.0, -100.0 + (1.0 - scale / ui.0) * 50.0);
-                node.left = Val::Px(at.x / ui.0);
-                node.top = Val::Px((at.y - GAP) / ui.0);
-                *visibility = Visibility::Inherited;
+        let mut plate = PlateMut {
+            children,
+            transform: &mut transform,
+            node: &mut node,
+            visibility: &mut visibility,
+        };
+        plate.show(drawn.map(|(at, size)| (name.as_str(), at, size)), &mut texts, &ui);
+    }
+}
+
+/// The texts of the [`NameBox`]es.
+pub(crate) type NameTexts<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut Text, Option<&'static NameOutline>, &'static mut Node),
+    Without<NameBox>,
+>;
+
+/// A [`NameBox`] with `marker`, in `color`, hidden until [`PlateMut::show`] puts it somewhere.
+pub(crate) fn spawn_plate(commands: &mut Commands, marker: impl Bundle, color: Color) {
+    let font = crate::font::bold(TextFont::from_font_size(MAX_SIZE));
+    commands
+        .spawn((
+            NameBox,
+            marker,
+            // Centered over the point, with its bottom edge on it.
+            UiTransform::from_translation(Val2::percent(-50.0, -100.0)),
+            Visibility::Hidden,
+            Node {
+                position_type: PositionType::Absolute,
+                padding: UiRect::axes(Val::Px(PADDING.x), Val::Px(PADDING.y)),
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .with_children(|label| {
+            // (Drawn in this order: the outline under the name.)
+            for direction in OUTLINE_DIRECTIONS {
+                label.spawn((
+                    NameOutline(direction),
+                    Text::new(""),
+                    font.clone(),
+                    TextColor(OUTLINE_COLOR),
+                    // Over the name, out of the layout: the name sizes the box.
+                    Node {
+                        position_type: PositionType::Absolute,
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                ));
             }
-            None => *visibility = Visibility::Hidden,
+            label.spawn((
+                NameText,
+                Text::new(""),
+                font,
+                TextColor(color),
+                Pickable::IGNORE,
+            ));
+        });
+}
+
+/// Where `at` in the scene is on the window, and how many pixels tall a name `height` game units
+/// tall there is drawn ([`MIN_SIZE`] to [`MAX_SIZE`]). (The camera draws into the picture of the
+/// scene, which may be smaller than the window.)
+pub(crate) fn on_window(
+    camera: &Camera,
+    camera_at: &GlobalTransform,
+    screen: &crate::pixel::RenderSize,
+    at: Vec3,
+    height: f32,
+) -> Option<(Vec2, f32)> {
+    let window = |at: Vec3| {
+        camera
+            .world_to_viewport(camera_at, at)
+            .ok()
+            .map(|at| screen.to_window(at))
+    };
+    let top = window(at + camera_at.up() * height * SCALE)?;
+    let at = window(at)?;
+    Some((at, at.distance(top).clamp(MIN_SIZE, MAX_SIZE)))
+}
+
+/// A [`NameBox`]'s parts that [`PlateMut::show`] sets.
+pub(crate) struct PlateMut<'a> {
+    pub children: Option<&'a Children>,
+    pub transform: &'a mut UiTransform,
+    pub node: &'a mut Node,
+    pub visibility: &'a mut Visibility,
+}
+
+impl PlateMut<'_> {
+    /// Shows `name` with its bottom edge [`GAP`] over a point of the window, this many pixels
+    /// tall ([`on_window`]), or hides the plate.
+    pub(crate) fn show(&mut self, shown: Option<(&str, Vec2, f32)>, texts: &mut NameTexts, ui: &UiScale) {
+        let Some((name, at, size)) = shown else {
+            *self.visibility = Visibility::Hidden;
+            return;
+        };
+        let scale = size / MAX_SIZE;
+        for &child in self.children.into_iter().flatten() {
+            let Ok((mut text, outline, mut node)) = texts.get_mut(child) else {
+                continue;
+            };
+            if text.0 != name {
+                text.0 = name.to_string();
+            }
+            // On the name, where the box's padding puts it, moved the outline's width
+            // (in the window's pixels: undone by the box's scale) its way.
+            if let Some(NameOutline(direction)) = outline {
+                let offset = PADDING + *direction * OUTLINE_WIDTH / scale;
+                node.left = Val::Px(offset.x);
+                node.top = Val::Px(offset.y);
+            }
         }
+        // The box is scaled about its middle: the bottom edge is kept on the point by
+        // moving it down by the half of its height it lost. Sized and put in the window's
+        // pixels, which the node's lengths are `UiScale` of (`font::texel_size`).
+        self.transform.scale = Vec2::splat(scale / ui.0);
+        self.transform.translation = Val2::percent(-50.0, -100.0 + (1.0 - scale / ui.0) * 50.0);
+        self.node.left = Val::Px(at.x / ui.0);
+        self.node.top = Val::Px((at.y - GAP) / ui.0);
+        *self.visibility = Visibility::Inherited;
     }
 }

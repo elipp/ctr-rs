@@ -1,7 +1,7 @@
 # The icons `src/icons.rs` uses, cut out of Phosphor's weights (`fonts/src`): one code point per
 # constant there, in the list of each weight it is drawn in. Run again after adding one.
 icons_fill := "U+E4DA,U+E616,U+E184,U+EBA6,U+E182,U+E186,U+E51A,U+E52C,U+E47E,U+E4F6"
-icons_line := "U+E4F6"
+icons_line := "U+E4F6,U+E1CA"
 
 icons:
     uv run --with fonttools pyftsubset fonts/src/Phosphor-Fill.ttf --unicodes={{icons_fill}} --output-file=fonts/Phosphor-Fill-subset.ttf

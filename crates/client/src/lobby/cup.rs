@@ -361,11 +361,14 @@ impl Series {
 /// Who stands on the podium of a cup that ended: the three with the most points, the most first
 /// (`UI_CupStandings` ranks the cup's drivers so, and `Podium_InitModels` takes the top three).
 /// None for a cup that goes on, one the host stopped, or one where no one scored.
-pub fn podium(standings: &net::Standings) -> Option<[Option<u8>; 3]> {
+pub fn podium(standings: &net::Standings) -> Option<[Option<crate::podium::Step>; 3]> {
     if standings.stopped || standings.next.is_some() || standings.totals.is_empty() {
         return None;
     }
-    let mut top = standings.totals.iter().map(|score| score.character);
+    let mut top = standings.totals.iter().map(|score| crate::podium::Step {
+        character: score.character,
+        name: score.name.clone(),
+    });
     Some([top.next(), top.next(), top.next()])
 }
 
@@ -449,6 +452,9 @@ mod tests {
 
     #[test]
     fn the_top_three_of_a_finished_cup_go_on_the_podium() {
+        let podium = |standings: &net::Standings| {
+            podium(standings).map(|steps| steps.map(|step| step.map(|step| step.character)))
+        };
         let def = CupDef {
             name: "c".into(),
             tracks: vec!["1".into()],

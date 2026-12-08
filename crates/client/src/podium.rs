@@ -67,6 +67,13 @@ const PARTICLE_SEED: u32 = 0x2545_f491;
 /// Most particles one mesh of them draws.
 const MAX_PARTICLES: usize = 256;
 
+/// How far over where a dancer stands its name floats, in game units: over its head, at the
+/// podium's scale (`cutscene::PODIUM_SCALE`), and the hops of its dance. And how tall the name is
+/// (`names::on_window`).
+const NAME_LIFT: f32 = 130.0;
+const NAME_HEIGHT: f32 = 30.0;
+const NAME_COLOR: Color = Color::WHITE;
+
 /// The character with no dance for the top step.
 const NITROS_OXIDE: u8 = 15;
 
@@ -114,11 +121,18 @@ impl Plugin for PodiumPlugin {
         .add_systems(OnExit(Mode::Podium), leave)
         .add_systems(
             Update,
-            (follow_path, dance, prompt, confetti, particles)
+            (follow_path, dance, names, prompt, confetti, particles)
                 .chain()
                 .run_if(in_state(Mode::Podium)),
         );
     }
+}
+
+/// Who stands on a step: the character it dances as, and its name over it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    pub character: u8,
+    pub name: String,
 }
 
 /// Who stands where: the top step, the two lower ones, and the trophy girl.
@@ -154,6 +168,8 @@ struct Spawn {
 /// A dancer on the podium: its script, its model, and the meshes of the pose it shows.
 struct Figure {
     place: Place,
+    /// The name over it (none for the trophy girl).
+    name: Option<String>,
     model: Model,
     dancer: Dancer,
     /// Where it stands (`Instance::matrix.t`), in game units.
@@ -298,10 +314,18 @@ fn toggle(
             // Us on top and the next two characters, where none are named.
             let racer = world.resource::<Options>().racer as u8;
             let n = crate::CHARACTERS.len() as u8;
-            let mut places = [Some(racer), Some((racer + 1) % n), Some((racer + 2) % n)];
+            let mut characters = [Some(racer), Some((racer + 1) % n), Some((racer + 2) % n)];
             if !named.is_empty() {
-                places = [0, 1, 2].map(|i| named.get(i).copied());
+                characters = [0, 1, 2].map(|i| named.get(i).copied());
             }
+            let places = characters.map(|character| {
+                character.map(|character| Step {
+                    character,
+                    name: crate::CHARACTERS
+                        .get(character as usize)
+                        .map_or_else(String::new, |name| name.to_string()),
+                })
+            });
             show(world, places);
         });
     }
@@ -353,7 +377,7 @@ fn from_lobby(world: &mut World) {
 }
 
 /// Makes the podium ready and goes to it, or says why it cannot be shown.
-fn show(world: &mut World, places: [Option<u8>; 3]) {
+fn show(world: &mut World, places: [Option<Step>; 3]) {
     match prepare(world, places) {
         Ok(coming) => {
             world.insert_resource(coming);
@@ -460,7 +484,7 @@ fn model(source: &Source, need: Need) -> Result<Model, String> {
 }
 
 /// Loads the podium with `places` on its steps, top first (none for an empty step).
-fn prepare(world: &World, places: [Option<u8>; 3]) -> Result<Coming, String> {
+fn prepare(world: &World, places: [Option<Step>; 3]) -> Result<Coming, String> {
     if crate::maps::get(LEVEL.0).is_none() {
         return Err("Gem Stone Valley has not been made from the disc".into());
     }
@@ -494,7 +518,11 @@ fn prepare(world: &World, places: [Option<u8>; 3]) -> Result<Coming, String> {
     let mut rng = RANDOM_START;
     let [first, second, third] = places;
     let mut figures = Vec::new();
-    let mut add = |place: Place, need: Need, script: usize| -> Result<(), String> {
+    let mut add = |place: Place,
+                   name: Option<String>,
+                   need: Need,
+                   script: usize|
+     -> Result<(), String> {
         let model = model(&source, need)?;
         let (spot, yaw) = place.spot();
         let dancer = Dancer::new(&scripts, script, stand_at.rot.y + yaw, &mut rng)
@@ -513,6 +541,7 @@ fn prepare(world: &World, places: [Option<u8>; 3]) -> Result<Coming, String> {
         ];
         figures.push(Figure {
             place,
+            name,
             model,
             dancer,
             origin,
@@ -534,18 +563,24 @@ fn prepare(world: &World, places: [Option<u8>; 3]) -> Result<Coming, String> {
             .map_err(|e| e.to_string())?;
         Ok((need, script))
     };
-    for (place, character) in [(Place::Third, third), (Place::Second, second)] {
-        if let Some(character) = character {
+    let winner = first.as_ref().map(|step| step.character);
+    for (place, step) in [(Place::Third, third), (Place::Second, second)] {
+        if let Some(Step { character, name }) = step {
             let (need, script) = dance(character, false)?;
-            add(place, need, script)?;
+            add(place, Some(name), need, script)?;
         }
     }
     // (Oxide has no dance for the top step: retail puts no one there.)
-    if let Some(character) = first.filter(|&c| c != NITROS_OXIDE) {
+    if let Some(Step { character, name }) = first.filter(|step| step.character != NITROS_OXIDE) {
         let (need, script) = dance(character, true)?;
-        add(Place::First, need, script)?;
+        add(Place::First, Some(name), need, script)?;
     }
-    add(Place::Tawna, Need::Tawna(tawna_for(first)), scripts.tawna())?;
+    add(
+        Place::Tawna,
+        None,
+        Need::Tawna(tawna_for(winner)),
+        scripts.tawna(),
+    )?;
     level.instances.clear();
 
     let spawns = (0..cutscene::PARTICLE_IDS as i32)
@@ -570,7 +605,7 @@ fn prepare(world: &World, places: [Option<u8>; 3]) -> Result<Coming, String> {
     Ok(Coming {
         podium,
         level: LevelData { level, dram, vram },
-        music: music_for(first),
+        music: music_for(winner),
     })
 }
 
@@ -592,6 +627,9 @@ fn enter(world: &mut World) {
         .expect("the podium's system runs");
     world
         .run_system_cached(spawn_prompt)
+        .expect("the podium's system runs");
+    world
+        .run_system_cached(spawn_names)
         .expect("the podium's system runs");
     world.resource::<crate::sound::Sounds>().podium(music);
     // The kart stays where the level put it, hidden (`CS_Podium_FullScene_Init`), and its
@@ -711,6 +749,61 @@ fn spawn_prompt(mut commands: Commands) {
         Visibility::Hidden,
         crate::bands::line(crate::bands::Band::PodiumContinue, text.fixed(crate::hud::PIXEL)),
     ));
+}
+
+/// The name over a dancer: the [`Figure`] of the podium's it is over.
+#[derive(Component)]
+struct DancerName(usize);
+
+fn spawn_names(podium: Res<Podium>, mut commands: Commands) {
+    for (i, figure) in podium.figures.iter().enumerate() {
+        if figure.name.as_deref().is_some_and(|name| !name.is_empty()) {
+            crate::names::spawn_plate(&mut commands, DancerName(i), NAME_COLOR);
+        }
+    }
+}
+
+/// Puts each dancer's name over it, while it is drawn.
+fn names(
+    podium: Res<Podium>,
+    screen: Res<crate::pixel::RenderSize>,
+    ui: Res<UiScale>,
+    cameras: Query<(&Camera, &Transform), With<PodiumCamera>>,
+    mut plates: Query<
+        (
+            &DancerName,
+            Option<&Children>,
+            &mut UiTransform,
+            &mut Node,
+            &mut Visibility,
+        ),
+        With<crate::names::NameBox>,
+    >,
+    mut texts: crate::names::NameTexts,
+) {
+    let Ok((camera, camera_transform)) = cameras.single() else {
+        return;
+    };
+    let global = GlobalTransform::from(*camera_transform);
+    let camera_frame = podium.camera_frame();
+    for (DancerName(i), children, mut transform, mut node, mut visibility) in &mut plates {
+        let shown = podium.figures.get(*i).and_then(|figure| {
+            if hidden(figure, camera_frame) {
+                return None;
+            }
+            let name = figure.name.as_deref()?;
+            let at = figure.at + Vec3::Y * NAME_LIFT * SCALE;
+            let (at, size) = crate::names::on_window(camera, &global, &screen, at, NAME_HEIGHT)?;
+            Some((name, at, size))
+        });
+        let mut plate = crate::names::PlateMut {
+            children,
+            transform: &mut transform,
+            node: &mut node,
+            visibility: &mut visibility,
+        };
+        plate.show(shown, &mut texts, &ui);
+    }
 }
 
 /// Shows the prompt once the camera is at the end of its path (`CS_WAIT_INPUT`).

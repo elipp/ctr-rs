@@ -3,12 +3,12 @@
 use super::countdown::Then;
 use super::cup::{CupDef, Finisher, Series};
 use super::{ANNOUNCE_COLOR, BotKind, Lobby};
-use crate::ghost::Source;
-use crate::race_on::{CurrentRace, RaceOn};
 use crate::command::{Action, PolicyChoice};
 use crate::console::{Log, console};
 use crate::controls::Control;
+use crate::ghost::Source;
 use crate::maps;
+use crate::race_on::{CurrentRace, RaceOn};
 use crate::toast::Toast;
 use bevy::prelude::*;
 
@@ -41,23 +41,30 @@ pub(super) fn copy_to_clipboard(text: String) {
     crate::web::copy(&text);
 }
 
-// TODO(android): see `command::paste`.
 #[cfg(target_os = "android")]
-pub(super) fn copy_to_clipboard(_: String) {
-    warn!("no clipboard on Android yet");
+pub(super) fn copy_to_clipboard(text: String) {
+    if let Err(e) = crate::android_clipboard::copy(&text) {
+        warn!("could not copy to the clipboard: {e}");
+    }
 }
 
 /// Why `action` cannot be done now, if it cannot.
 pub(crate) fn refusal(action: &Action, lobby: &Lobby, race_on: &RaceOn) -> Option<&'static str> {
     let racing = race_on.is_on();
     Some(match action {
-        Action::CreateLobby { .. } | Action::JoinLobby(_) | Action::SpectateLobby(_) | Action::QuickPlay { .. }
+        Action::CreateLobby { .. }
+        | Action::JoinLobby(_)
+        | Action::SpectateLobby(_)
+        | Action::QuickPlay { .. }
             if lobby.is_open() =>
         {
             "Close the lobby first (/lobby close)"
         }
         // (A race alone has no session to carry over into the lobby.)
-        Action::CreateLobby { .. } | Action::JoinLobby(_) | Action::SpectateLobby(_) | Action::QuickPlay { .. }
+        Action::CreateLobby { .. }
+        | Action::JoinLobby(_)
+        | Action::SpectateLobby(_)
+        | Action::QuickPlay { .. }
             if racing =>
         {
             "Stop the race first (/race stop)"
@@ -67,6 +74,9 @@ pub(crate) fn refusal(action: &Action, lobby: &Lobby, race_on: &RaceOn) -> Optio
         }
         Action::ToggleSpectator if racing => net::NOT_NOW,
         Action::CloseLobby if !lobby.is_open() => "No lobby to close",
+        Action::CopyLobbyAddress if lobby.address().is_none() => {
+            "Only the host of a lobby has its address to copy"
+        }
         Action::AnswerMatch(_) if lobby.unanswered().is_none() => "No match to answer",
         Action::QuickPlay { rejoin: true } if lobby.last_match.is_none() => "No match to rejoin",
         Action::QuickReady | Action::QuickUnready | Action::VoteTrack(_)
@@ -78,13 +88,13 @@ pub(crate) fn refusal(action: &Action, lobby: &Lobby, race_on: &RaceOn) -> Optio
         Action::QuickUnready if !lobby.again => "You are not ready yet",
         // (The countdown has told its track and its start.)
         Action::QuickUnready if lobby.starting.is_some() => net::NOT_NOW,
-        Action::VoteTrack(track) if *track >= race::RACING_TRACKS => "Vote for one of the game's tracks",
+        Action::VoteTrack(track) if *track >= race::RACING_TRACKS => {
+            "Vote for one of the game's tracks"
+        }
         Action::Promote(_) if !lobby.is_open() || lobby.joined => {
             "Only the host of a lobby can do that"
         }
-        Action::Promote(_)
-            if racing || lobby.series.is_some() || lobby.countdown.is_some() =>
-        {
+        Action::Promote(_) if racing || lobby.series.is_some() || lobby.countdown.is_some() => {
             net::NOT_NOW
         }
         Action::Players(Some(_)) if lobby.is_open() => {
@@ -101,21 +111,27 @@ pub(crate) fn refusal(action: &Action, lobby: &Lobby, race_on: &RaceOn) -> Optio
         Action::StartRace | Action::RestartRace if lobby.joined => {
             "Only the host of a lobby can do that"
         }
-        Action::StartRace | Action::StartSolo(_) if racing => "The race has started (/race restart)",
-        Action::StartSolo(_) if lobby.is_open() => "A solo run is alone: close the lobby first (/lobby close)",
+        Action::StartRace | Action::StartSolo(_) if racing => {
+            "The race has started (/race restart)"
+        }
+        Action::StartSolo(_) if lobby.is_open() => {
+            "A solo run is alone: close the lobby first (/lobby close)"
+        }
         Action::RestartRace if !racing => "No race to restart (/race start)",
-        Action::Watch(_) if lobby.is_open() => "A replay is alone: close the lobby first (/lobby close)",
+        Action::Watch(_) if lobby.is_open() => {
+            "A replay is alone: close the lobby first (/lobby close)"
+        }
         Action::Watch(_) if race_on.get().is_none_or(|race| race.solo.is_none()) => {
             "Only in a solo race"
         }
         Action::DebugRanking if !lobby.is_open() || lobby.joined || !racing => {
             "Only the host of a lobby can do that, in a race"
         }
-        Action::StopRace if lobby.joined => {
-            "Only the host of a lobby can do that"
-        }
+        Action::StopRace if lobby.joined => "Only the host of a lobby can do that",
         Action::StopRace if !racing && lobby.series.is_none() => "No race to stop",
-        Action::CupStart(_) | Action::CupRandom { .. } | Action::CupDrive { .. } if !lobby.is_open() || lobby.joined => {
+        Action::CupStart(_) | Action::CupRandom { .. } | Action::CupDrive { .. }
+            if !lobby.is_open() || lobby.joined =>
+        {
             "Only the host of a lobby can do that"
         }
         Action::CupStart(_) | Action::CupRandom { .. } | Action::CupDrive { .. }
@@ -152,7 +168,11 @@ pub(crate) fn refusal(action: &Action, lobby: &Lobby, race_on: &RaceOn) -> Optio
             "This is the cup's first track"
         }
         Action::CupResume if !lobby.is_paused(race_on) => "Not paused (/cup pause)",
-        Action::StartRace | Action::RestartRace | Action::CupStart(_) | Action::CupRandom { .. } | Action::CupDrive { .. }
+        Action::StartRace
+        | Action::RestartRace
+        | Action::CupStart(_)
+        | Action::CupRandom { .. }
+        | Action::CupDrive { .. }
             if lobby.countdown.is_some() =>
         {
             net::NOT_NOW
@@ -262,7 +282,12 @@ pub(super) fn run(
         let now = time.elapsed_secs();
         let say = match action {
             Action::CreateLobby { public } => {
-                lobby.host(character as u8, &extras, &config.nickname, public.as_deref());
+                lobby.host(
+                    character as u8,
+                    &extras,
+                    &config.nickname,
+                    public.as_deref(),
+                );
                 if public.is_some() {
                     "Creating public lobby..."
                 } else {
@@ -277,7 +302,14 @@ pub(super) fn run(
                 let rejoin = lobby.last_match.filter(|_| *rejoin);
                 let queued = crate::player::key().map(|key| {
                     let server = net::default_realm();
-                    lobby.quick_play(key, server, character as u8, &extras, &config.nickname, rejoin);
+                    lobby.quick_play(
+                        key,
+                        server,
+                        character as u8,
+                        &extras,
+                        &config.nickname,
+                        rejoin,
+                    );
                 });
                 match queued {
                     Ok(()) if rejoin.is_some() => "Rejoining the match...",
@@ -327,6 +359,16 @@ pub(super) fn run(
                 } else {
                     "You will drive in the next race"
                 }
+            }
+            Action::CopyLobbyAddress => {
+                if let Some(ticket) = lobby.address() {
+                    copy_to_clipboard(format!("/lobby join {ticket}"));
+                    logs.write(Log::info(
+                        "lobby",
+                        "The lobby address was copied to the clipboard!",
+                    ));
+                }
+                continue;
             }
             Action::CloseLobby => {
                 lobby.close(&mut race_on);
@@ -410,7 +452,14 @@ pub(super) fn run(
                 let characters = vec![character as u8];
                 let rules = super::rules(race::DEFAULT_LAPS, &config, now);
                 let solo = Some(*kind);
-                lobby.race_alone(&mut race_on, characters, &config.nickname, track.1.0, rules, solo);
+                lobby.race_alone(
+                    &mut race_on,
+                    characters,
+                    &config.nickname,
+                    track.1.0,
+                    rules,
+                    solo,
+                );
                 continue;
             }
             Action::Bots {
@@ -541,7 +590,11 @@ pub(super) fn run(
                 };
                 console!(
                     "Cup {name} {}: {} tracks, {laps} laps each",
-                    if config.cups.set(cup) { "replaced" } else { "created" },
+                    if config.cups.set(cup) {
+                        "replaced"
+                    } else {
+                        "created"
+                    },
                     tracks.len()
                 );
                 // (It holds for this session even if the file cannot be written.)
@@ -661,8 +714,9 @@ pub(super) fn run(
             Action::DebugRanking => {
                 // The others are told the race stopped; the host scores it like a finished one.
                 let Some(race) = race_on.get() else { continue };
-                let mut finishers: Vec<Finisher> =
-                    (0..race.karts()).filter_map(|slot| race.finisher(slot)).collect();
+                let mut finishers: Vec<Finisher> = (0..race.karts())
+                    .filter_map(|slot| race.finisher(slot))
+                    .collect();
                 shuffle(&mut finishers);
                 let players = finishers.len();
                 if let Some(session) = &lobby.session {
@@ -693,6 +747,7 @@ pub(super) fn run(
             | Action::DebugCrateBias(_)
             | Action::DebugFx(_)
             | Action::DebugNavPaths
+            | Action::DebugCopyLog
             | Action::SetConfig(_)
             | Action::Character(_)
             | Action::RacerMenu
@@ -736,7 +791,14 @@ pub(super) fn run(
                     };
                     let (track, solo) = (race.track, race.solo);
                     let rules = super::rules(race.rules.laps, &config, now);
-                    lobby.race_alone(&mut race_on, characters, &config.nickname, track, rules, solo);
+                    lobby.race_alone(
+                        &mut race_on,
+                        characters,
+                        &config.nickname,
+                        track,
+                        rules,
+                        solo,
+                    );
                 }
                 continue;
             }
