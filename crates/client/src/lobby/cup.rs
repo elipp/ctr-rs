@@ -295,14 +295,9 @@ impl Series {
 
     /// Adds the points of a race in which `players` drove and `finishers` crossed the line, in
     /// that order (with bots, every kart of the race is one, in the order of the race). Returns
-    /// what each of the first got.
+    /// what each got, in that order.
     pub fn score(&mut self, players: usize, finishers: &[Finisher]) -> Vec<Score> {
         let bots = self.has_bots();
-        let shown = if bots {
-            POINTS_WITH_BOTS.len()
-        } else {
-            places_waited_for(players)
-        };
         let mut gained = Vec::new();
         for (place, finisher) in finishers.iter().enumerate() {
             self.drivers.insert(finisher.who, finisher.clone());
@@ -315,15 +310,13 @@ impl Series {
                 Some((_, total)) => *total += won,
                 None => self.points.push((finisher.who, won)),
             }
-            if place < shown {
-                gained.push(Score {
-                    id: finisher.who.id(),
-                    seat: finisher.who.seat(),
-                    name: finisher.name.clone(),
-                    character: finisher.character,
-                    points: won,
-                });
-            }
+            gained.push(Score {
+                id: finisher.who.id(),
+                seat: finisher.who.seat(),
+                name: finisher.name.clone(),
+                character: finisher.character,
+                points: won,
+            });
         }
         gained
     }
