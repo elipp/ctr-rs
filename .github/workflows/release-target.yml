@@ -57,9 +57,11 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then
               # On Windows the files go at the top of the zip, as "Extract All" makes the folder.
               (cd "$name" && 7z a "../dist/$name.zip" .)
-          else
-              tar czf "dist/$name.tar.gz" "$name"
+          elif [ "$RUNNER_OS" = macOS ]; then
+              # Not a tarball: recomplauncher takes only a .zip or .dmg on macOS.
+              ditto -c -k --norsrc --noextattr --keepParent "$name" "dist/$name.zip"
           fi
+          # Linux ships only the AppImage, below.
       - name: AppImage
         if: runner.os == 'Linux'
         run: |
