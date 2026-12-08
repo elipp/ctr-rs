@@ -563,8 +563,9 @@ fn items(
     if !race_on.is_on() && !lobby.characters_locked() {
         items.push(entry(Item::CharSelect, "Character select"));
     }
-    // (A race on refuses `/race relic|time-trial`: the buttons would only toast why.)
-    if !lobby.is_open() && !race_on.is_on() {
+    // (A race on, or a split screen, refuses `/race relic|time-trial`: the buttons would only
+    // toast why.)
+    if !lobby.is_open() && !race_on.is_on() && players == 1 {
         items.push(entry(Item::PlaySolo, "Play solo"));
     }
     // (Bots only race in a lobby's series: offline there's nothing for them to fill.)
