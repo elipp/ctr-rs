@@ -36,9 +36,12 @@ pub const CHECK_SQUARE: char = '\u{E186}';
 pub const ARROW_FAT_LEFT: char = '\u{E51A}';
 pub const ARROW_FAT_RIGHT: char = '\u{E52C}';
 #[cfg_attr(not(target_os = "android"), expect(dead_code))]
-pub const CHAT: char = '\u{E168}';
+pub const TERMINAL: char = '\u{E47E}';
 #[expect(dead_code)]
 pub const X: char = '\u{E4F6}';
+
+// Regular.
+pub const COPY: char = '\u{E1CA}';
 
 /// Puts the weights' fonts in the font assets.
 pub fn register(fonts: &mut Assets<Font>) {

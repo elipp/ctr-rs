@@ -1,13 +1,17 @@
 //! The lobby's scoreboard: a table in the middle of the screen while [`Control::Scoreboard`] (Tab
-//! by default) is held, and for [`STANDINGS_SECONDS`] after a cup's standings come in. A row
+//! by default) is held, and after a cup's standings come in: until the countdown to the next race
+//! (shown in the table) runs out, or for [`STANDINGS_SECONDS`] without one. A row
 //! for each kart of the race (or each player of the lobby between races) and each driver the cup
-//! has scored who is gone since: the place, the character's portrait, the name, the points of
-//! the last race and of the cup, and the ping ("BOT" for a bot; with the debug HUD, the way to
-//! the player after it: a green "D" for direct, a yellow "R" for a relay). In a cup the rows go by points.
+//! has scored who is gone since: the place, the character's portrait, the name, and in a cup the
+//! points of the last race and of the cup, else the ping ("BOT" for a bot; with the debug HUD,
+//! the way to the player after it: a green "D" for direct, a yellow "R" for a relay). A cup's
+//! standings come in in the order of the race just run, the totals before it with its points
+//! beside them ("14 +9"); then the points count in and the rows slide to their places by the
+//! totals, as the race's ranking does (`leaderboard.rs`).
 //! (Not retail.)
 //!
 //! A score server board (`/score top`, [`TopBoard`]) goes up in the same table: while it loads,
-//! then for [`TOP_SECONDS`] or until Back dismisses it. The last one comes back while the key is
+//! then for [`TOP_SECONDS`] or until it is dismissed. The last one comes back while the key is
 //! held outside a lobby.
 
 use bevy::prelude::*;
@@ -19,18 +23,50 @@ use crate::font::CtrText;
 use crate::lobby::Lobby;
 use crate::lobby::cup::Who;
 use crate::portrait_row::{DIRECT, HIGHLIGHT, Portraits, portrait_rect, portraits};
+use crate::tint::Tint;
 
-/// How long the scoreboard shows by itself when a cup's standings come in.
+/// How long the scoreboard shows by itself when a cup's standings come in, if no countdown to its
+/// next race keeps it up instead (the final standings; a paused cup).
 const STANDINGS_SECONDS: f32 = 10.0;
+
+/// The pad's [`Control::Scoreboard`], in a lobby only: outside one it is the practice's run-up
+/// (`drive/practice.rs`).
+const SCOREBOARD_BUTTON: GamepadButton = GamepadButton::RightThumb;
 
 /// The sizes of the title and of the rest.
 const TITLE_SIZE: f32 = 24.0;
 const FONT_SIZE: f32 = 18.0;
-const HINT_SIZE: f32 = FONT_SIZE - 2.0;
+
+/// The space over the title (the table's edge) and under it, in pixels.
+const TITLE_ABOVE: f32 = 8.0;
+const TITLE_BELOW: f32 = 12.0;
+
+/// How long a cup's standings show the race's points beside the totals before it, and then the new
+/// totals before the rows slide.
+const POINTS_HOLD_SECONDS: f32 = 4.0;
+const REORDER_DELAY_SECONDS: f32 = 0.3;
+
+/// As `leaderboard.rs`'s, a bit slower: how fast a line closes in on its place (per second), how
+/// far one that gained places sticks out at first (in pixels), and how fast that goes (per second).
+const SLIDE_RATE: f32 = 8.0;
+const POP_DISTANCE: f32 = 16.0;
+const POP_DECAY: f32 = 1.75;
+
+/// The height of a line (the portrait's) and the gap between two: fixed, as a sliding line moves
+/// by whole lines.
+const LINE_HEIGHT: f32 =
+    PORTRAIT_WIDTH * HEIGHT as f32 * crate::hud::PIXEL.y / (WIDTH as f32 * crate::hud::PIXEL.x);
+const LINE_GAP: f32 = 4.0;
+
+/// The size of a texel of the points, in logical pixels: three quarters of the HUD's.
+const POINTS_TEXEL: Vec2 = Vec2::new(crate::hud::PIXEL.x * 0.75, crate::hud::PIXEL.y * 0.75);
+
+/// The width of a [`POINTS`] cell's total, right-aligned in it so the race's "+N" all line up.
+const TOTAL_WIDTH: f32 = 64.0;
 
 /// The first of `dismiss`'s keys and buttons.
 const DISMISS: crate::prompt::Prompt =
-    crate::prompt::Prompt::new(crate::pad_glyph::PadGlyph::Circle, KeyCode::Escape, "dismiss");
+    crate::prompt::Prompt::new(crate::pad_glyph::PadGlyph::Triangle, KeyCode::Space, "dismiss");
 
 /// How long a board from the score server shows by itself when it comes in.
 const TOP_SECONDS: f32 = 15.0;
@@ -39,44 +75,34 @@ const TOP_SECONDS: f32 = 15.0;
 const PLACE_WIDTH: f32 = 32.0;
 const PORTRAIT_WIDTH: f32 = 48.0;
 
-/// The columns after the portrait, with their widths in pixels.
+/// The columns after the portrait, with their widths in pixels. A column is told by its value
+/// (`*column == POINTS`): no two can be alike.
 const NAME: Column = Column {
-    heading: "NAME",
     width: 240.0,
     dim: false,
 };
-const RACE: Column = Column {
-    heading: "RACE",
-    width: 56.0,
-    dim: true,
-};
 const POINTS: Column = Column {
-    heading: "POINTS",
-    width: 64.0,
+    width: 112.0,
     dim: false,
 };
 const PING: Column = Column {
-    heading: "PING",
     width: 72.0,
     dim: true,
 };
 const TIME: Column = Column {
-    heading: "TIME",
     width: 96.0,
     dim: false,
 };
 const DATE: Column = Column {
-    heading: "DATE",
     width: 112.0,
     dim: true,
 };
 const NOTE: Column = Column {
-    heading: "",
     width: 80.0,
     dim: true,
 };
 
-/// The colour of the headings, the points of the last race, the pings and the footer.
+/// The colour of the dim columns, the footer and the hint.
 const DIM: Color = Color::srgb(0.6, 0.6, 0.6);
 
 /// What the table is on: nearly opaque, as the race and the HUDs of a split screen are under it.
@@ -94,13 +120,14 @@ struct Table {
     lines: Vec<Line>,
     /// Under the table.
     footer: Option<String>,
+    /// The countdown to the cup's next race, over the table in the footer's stead (`lobby::spawn_starting`).
+    countdown: bool,
     /// How to take it down, in the bottom right corner.
     hint: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 struct Column {
-    heading: &'static str,
     width: f32,
     /// Grey rather than white (or [`HIGHLIGHT`] on our line).
     dim: bool,
@@ -115,7 +142,64 @@ struct Line {
     cells: Vec<String>,
     /// After the [`PING`] cell: whether the way to the player is a relay (see the module's).
     route: Option<bool>,
+    /// In the [`POINTS`] cell (`count_points`).
+    points: Option<Points>,
+    /// The line it slides to once the race's points are in; its own if it stays.
+    to: usize,
     you: bool,
+}
+
+/// A driver's points in a cup: the total, of which the last race's, and when (`Time<Real>`) the
+/// standings with them came in.
+#[derive(Clone, Copy, PartialEq)]
+struct Points {
+    total: u32,
+    gained: u32,
+    at: f32,
+}
+
+impl Points {
+    fn texts(self, now: f32) -> (String, Option<String>) {
+        if now >= counted_at(self.at) || self.gained == 0 {
+            (self.total.to_string(), None)
+        } else {
+            let before = self.total.saturating_sub(self.gained);
+            (before.to_string(), Some(format!("+{}", self.gained)))
+        }
+    }
+}
+
+/// When the race's points of standings that came in at `arrived` count in.
+fn counted_at(arrived: f32) -> f32 {
+    arrived + POINTS_HOLD_SECONDS
+}
+
+/// What of a line moves (all but its place) from line `from` to `to` at `at`.
+#[derive(Component)]
+struct Slide {
+    from: usize,
+    to: usize,
+    at: f32,
+    /// Where it is, in lines.
+    y: f32,
+    /// 1 right as it gained places, down to 0: how far it sticks out.
+    pop: f32,
+    moved: bool,
+}
+
+/// A place's number, in the colour of the line on it before and after the [`Slide`]s.
+#[derive(Component)]
+struct PlaceColor {
+    before: Color,
+    after: Color,
+    at: f32,
+}
+
+/// The two texts of a [`POINTS`] cell.
+#[derive(Component)]
+enum PointsText {
+    Total(Points),
+    Gained(Points),
 }
 
 /// The last board of the score server (`/score top`), and until when it is up by itself.
@@ -133,6 +217,7 @@ impl TopBoard {
             columns: Vec::new(),
             lines: Vec::new(),
             footer: Some("Loading leaderboard...".into()),
+            countdown: false,
             hint: None,
         });
         self.until = f32::INFINITY;
@@ -178,7 +263,10 @@ impl Plugin for ScoreboardPlugin {
                     .before(crate::pause::input)
                     .run_if(crate::drive::driving),
             )
-            .add_systems(Update, show.run_if(crate::drive::driving));
+            .add_systems(
+                Update,
+                (show, count_points, slide).chain().run_if(crate::drive::driving),
+            );
     }
 }
 
@@ -188,11 +276,15 @@ struct Shown {
     table: Option<Table>,
     /// The standings last seen, and until when they keep the table up.
     standings: Option<net::Standings>,
+    /// When they came in.
+    arrived: f32,
     until: f32,
+    /// Whether the countdown to the cup's next race was on: its end takes the standings down.
+    counting: bool,
 }
 
-/// Back (Escape, Backspace, Circle or Triangle) takes a board that is up down, and is used up:
-/// it doesn't open the menu or fire an item too.
+/// Space or Back (Escape, Backspace; Triangle or Circle) takes a board that is up down, and is used
+/// up: it doesn't open the menu, hop or fire an item too.
 fn dismiss(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut pads: Query<&mut Gamepad>,
@@ -201,8 +293,8 @@ fn dismiss(
     sounds: Option<Res<crate::sound::Sounds>>,
     mut top: ResMut<TopBoard>,
 ) {
-    const KEYS: [KeyCode; 2] = [KeyCode::Escape, KeyCode::Backspace];
-    const BUTTONS: [GamepadButton; 2] = [GamepadButton::East, GamepadButton::North];
+    const KEYS: [KeyCode; 3] = [KeyCode::Space, KeyCode::Escape, KeyCode::Backspace];
+    const BUTTONS: [GamepadButton; 2] = [GamepadButton::North, GamepadButton::East];
     if menu.open || !top.up(time.elapsed_secs()) {
         return;
     }
@@ -229,6 +321,7 @@ fn dismiss(
 fn show(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
+    pads: Query<&Gamepad>,
     config: Res<crate::config::Config>,
     menu: Res<crate::pause::PauseMenu>,
     top: Res<TopBoard>,
@@ -245,22 +338,29 @@ fn show(
     let now = time.elapsed_secs();
     if lobby.standings != shown.standings {
         shown.standings = lobby.standings.clone();
+        shown.arrived = now;
         if shown.standings.is_some() {
             shown.until = now + STANDINGS_SECONDS;
         }
     }
-    let held = config.controls.held(Control::Scoreboard, &keys);
+    let counting = counting_to_next(&lobby, now);
+    if shown.counting && !counting {
+        shown.until = 0.0;
+    }
+    shown.counting = counting;
+    let held = config.controls.held(Control::Scoreboard, &keys)
+        || (lobby.is_open() && pads.iter().any(|p| p.pressed(SCOREBOARD_BUTTON)));
     // Holding the key in a lobby asks for the lobby's table, so it wins over a board.
     let table = if menu.open {
         None
     } else if held && lobby.is_open() {
-        Some(table(&lobby, &race_on, config.debug_hud))
+        Some(table(&lobby, &race_on, config.debug_hud, counting, shown.arrived))
     } else if held || top.up(now) {
         // Back only dismisses a board that is up by itself.
         let hint = top.up(now).then(|| DISMISS.text(last.pad()));
         (top.table.clone()).map(|table| Table { hint, ..table })
-    } else if now < shown.until && lobby.is_open() {
-        Some(table(&lobby, &race_on, config.debug_hud))
+    } else if (counting || now < shown.until) && lobby.is_open() {
+        Some(table(&lobby, &race_on, config.debug_hud, counting, shown.arrived))
     } else {
         None
     };
@@ -277,13 +377,28 @@ fn show(
             &textures.vram,
             &mut images,
         );
-        spawn(&mut commands, table, &image);
+        spawn(&mut commands, table, &image, now);
     }
     shown.table = table;
 }
 
-/// What the table shows now.
-fn table(lobby: &Lobby, race_on: &crate::race_on::RaceOn, routes: bool) -> Table {
+/// Whether the countdown the lobby shows is to the next race of its cup's standings.
+fn counting_to_next(lobby: &Lobby, now: f32) -> bool {
+    let next = (lobby.standings.as_ref()).and_then(|s| s.next.as_ref()).map(|&(track, _)| track);
+    lobby
+        .starting
+        .is_some_and(|s| !s.restart && Some(s.track) == next && s.at > now)
+}
+
+/// What the table shows; with the countdown to the cup's next race if `countdown`. The standings
+/// came in at `arrived`.
+fn table(
+    lobby: &Lobby,
+    race_on: &crate::race_on::RaceOn,
+    routes: bool,
+    countdown: bool,
+    arrived: f32,
+) -> Table {
     let drivers = drivers(lobby, race_on);
     let standings = lobby.standings.as_ref();
     let ping = |driver: &Driver| match &driver.key {
@@ -301,6 +416,7 @@ fn table(lobby: &Lobby, race_on: &crate::race_on::RaceOn, routes: bool) -> Table
             character: driver.character,
             name: driver.name.clone(),
             gained: standings.and_then(|s| score(&s.gained, &driver.who)),
+            finish: standings.and_then(|s| s.gained.iter().position(|g| driver.who.matches(g))),
             points: standings
                 .and_then(|s| score(&s.totals, &driver.who))
                 .unwrap_or(0),
@@ -314,13 +430,15 @@ fn table(lobby: &Lobby, race_on: &crate::race_on::RaceOn, routes: bool) -> Table
     // The ones the cup scored who are not in the race or the lobby any more.
     for total in standings.map_or(&[][..], |s| &s.totals) {
         if drivers.iter().all(|d| !d.who.matches(total)) {
-            let gained = (standings.into_iter())
-                .flat_map(|s| &s.gained)
-                .find(|g| (g.id, g.seat) == (total.id, total.seat));
+            let finish = (standings.into_iter())
+                .flat_map(|s| s.gained.iter().position(|g| (g.id, g.seat) == (total.id, total.seat)))
+                .next();
+            let gained = finish.and_then(|i| standings.map(|s| &s.gained[i]));
             lines.push(Driven {
                 character: total.character,
                 name: total.name.clone(),
                 gained: gained.map(|g| g.points),
+                finish,
                 points: total.points,
                 // (Between races only the players are listed: a bot is still in the cup.)
                 ping: if Who::is_bot_id(&total.id) {
@@ -335,39 +453,55 @@ fn table(lobby: &Lobby, race_on: &crate::race_on::RaceOn, routes: bool) -> Table
         }
     }
     let cup = standings.is_some() || race_on.get().is_some_and(|race| race.retail.cup);
+    // In a cup, by the race's order, and each slides to its place by the totals (`slide`); at a
+    // tie, the one ahead stays ahead.
+    let before = |line: &Driven| line.points.saturating_sub(line.gained.unwrap_or(0));
+    let mut after: Vec<usize> = (0..lines.len()).collect();
     if cup {
-        lines.sort_by_key(|line| std::cmp::Reverse(line.points));
+        // Those who didn't finish it go after, by the points before it.
+        lines.sort_by_key(|line| {
+            let finish = line.finish.unwrap_or(usize::MAX);
+            (finish, std::cmp::Reverse((before(line), line.points)))
+        });
+        after.sort_by_key(|&i| std::cmp::Reverse((lines[i].points, before(&lines[i]))));
     }
     let (title, footer) = match standings {
         Some(s) if s.stopped || s.next.is_none() => {
             (format!("Cup '{}': Final standings", s.cup), None)
         }
         Some(s) => (
-            format!("{}: race {} of {}", s.cup, s.race as usize + 1, s.races),
-            s.next.as_ref().map(|(_, track)| format!("Next: {track}")),
+            format!("Cup '{}': race {}/{}", s.cup, s.race as usize + 1, s.races),
+            (s.next.as_ref())
+                .filter(|_| !countdown)
+                .map(|(_, track)| format!("Next: {track}")),
         ),
         None if cup => ("Cup".into(), None),
         None => ("Lobby".into(), None),
     };
+    // (A cup's is about the points: the ping only shows outside one.)
     let columns = if cup {
-        vec![NAME, RACE, POINTS, PING]
+        vec![NAME, POINTS]
     } else {
         vec![NAME, PING]
     };
     let lines = (lines.into_iter().enumerate())
         .map(|(place, line)| {
-            let gained = line
-                .gained
-                .map_or(String::new(), |points| format!("+{points}"));
+            let points = cup.then(|| Points {
+                total: line.points,
+                gained: line.gained.unwrap_or(0),
+                at: arrived,
+            });
             Line {
                 place: place as u32 + 1,
                 character: Some(line.character),
+                to: after.iter().position(|&i| i == place).unwrap_or(place),
                 cells: if cup {
-                    vec![line.name, gained, line.points.to_string(), line.ping]
+                    vec![line.name, String::new()]
                 } else {
                     vec![line.name, line.ping]
                 },
                 route: line.route,
+                points,
                 you: line.you,
             }
         })
@@ -377,6 +511,7 @@ fn table(lobby: &Lobby, race_on: &crate::race_on::RaceOn, routes: bool) -> Table
         columns,
         lines,
         footer,
+        countdown,
         hint: None,
     }
 }
@@ -387,6 +522,8 @@ struct Driven {
     name: String,
     /// The points of the last race, if it gave any.
     gained: Option<u32>,
+    /// Its place in the last race, if it finished it.
+    finish: Option<usize>,
     points: u32,
     ping: String,
     route: Option<bool>,
@@ -395,8 +532,8 @@ struct Driven {
 
 /// A board of the score server as a table: its own ranks, as the server ranks.
 fn top_table(title: String, entries: &[score::Entry]) -> Table {
-    let lines = (entries.iter())
-        .map(|entry| {
+    let lines = (entries.iter().enumerate())
+        .map(|(i, entry)| {
             let note = match (entry.perfect, entry.suspect) {
                 (_, true) => "suspect",
                 (true, false) => "perfect",
@@ -412,6 +549,8 @@ fn top_table(title: String, entries: &[score::Entry]) -> Table {
                     note.to_string(),
                 ],
                 route: None,
+                points: None,
+                to: i,
                 you: crate::world_record::is_ours(entry),
             }
         })
@@ -423,6 +562,7 @@ fn top_table(title: String, entries: &[score::Entry]) -> Table {
         footer: entries
             .is_empty()
             .then(|| "Nobody on the board yet".to_string()),
+        countdown: false,
         hint: None,
     }
 }
@@ -456,79 +596,102 @@ fn drivers(lobby: &Lobby, race_on: &crate::race_on::RaceOn) -> Vec<Driver> {
         .collect()
 }
 
-fn spawn(commands: &mut Commands, table: &Table, image: &Handle<Image>) {
-    let root = commands
+fn spawn(commands: &mut Commands, table: &Table, image: &Handle<Image>, now: f32) {
+    // The countdown over the table, the two centered as one, whatever their size.
+    let outer = commands
         .spawn((
             Scoreboard,
-            // Centered, whatever its size.
             UiTransform::from_translation(Val2::percent(-50.0, -50.0)),
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Percent(50.0),
                 top: Val::Percent(50.0),
                 flex_direction: FlexDirection::Column,
-                padding: UiRect::all(Val::Px(16.0)),
-                row_gap: Val::Px(4.0),
+                align_items: AlignItems::Center,
                 ..default()
             },
-            BackgroundColor(BACKGROUND),
             // Over the console, as the pause menu: never up with the menu (`show`), it can share
             // its layer.
             GlobalZIndex(i32::MAX),
             Pickable::IGNORE,
         ))
         .id();
-    text(commands, root, &table.title, TITLE_SIZE, Color::WHITE, None);
-    let row = |commands: &mut Commands| {
-        commands
-            .spawn((
-                Node {
-                    align_items: AlignItems::Center,
-                    column_gap: Val::Px(8.0),
-                    ..default()
-                },
-                Pickable::IGNORE,
-                ChildOf(root),
-            ))
-            .id()
-    };
-    // (Headings over nothing would only say what is missing.)
-    if !table.lines.is_empty() {
-        let heading = row(commands);
-        text(commands, heading, "#", FONT_SIZE, DIM, Some(PLACE_WIDTH));
-        text(commands, heading, "", FONT_SIZE, DIM, Some(PORTRAIT_WIDTH));
-        for column in &table.columns {
-            text(
-                commands,
-                heading,
-                column.heading,
-                FONT_SIZE,
-                DIM,
-                Some(column.width),
-            );
-        }
+    if table.countdown {
+        crate::lobby::spawn_starting(commands, Some(outer));
     }
-    for line in &table.lines {
-        let parent = row(commands);
-        let color = match line.character {
-            None => DIM,
-            Some(_) if line.you => HIGHLIGHT,
-            Some(_) => Color::WHITE,
-        };
-        text(
+    let root = commands
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                padding: UiRect {
+                    top: Val::Px(TITLE_ABOVE),
+                    ..UiRect::all(Val::Px(16.0))
+                },
+                row_gap: Val::Px(LINE_GAP),
+                ..default()
+            },
+            BackgroundColor(BACKGROUND),
+            Pickable::IGNORE,
+            ChildOf(outer),
+        ))
+        .id();
+    let title = text(commands, root, &table.title, TITLE_SIZE, Color::WHITE, None);
+    commands.entity(title).entry::<Node>().and_modify(|mut node| {
+        node.margin.bottom = Val::Px(TITLE_BELOW);
+    });
+    let line_node = || Node {
+        height: Val::Px(LINE_HEIGHT),
+        align_items: AlignItems::Center,
+        column_gap: Val::Px(8.0),
+        ..default()
+    };
+    let color_of = |line: &Line| match line.character {
+        None => DIM,
+        Some(_) if line.you => HIGHLIGHT,
+        Some(_) => Color::WHITE,
+    };
+    // The cup's points all count in at once (`Points::texts`), and then the lines slide.
+    let reorder_at = (table.lines.iter())
+        .find_map(|line| line.points)
+        .map_or(f32::NEG_INFINITY, |points| {
+            counted_at(points.at) + REORDER_DELAY_SECONDS
+        });
+    for (i, line) in table.lines.iter().enumerate() {
+        let row = commands
+            .spawn((line_node(), Pickable::IGNORE, ChildOf(root)))
+            .id();
+        let color = color_of(line);
+        let after = (table.lines.iter()).find(|l| l.to == i).map_or(color, color_of);
+        let place = text(
             commands,
-            parent,
+            row,
             &line.place.to_string(),
             FONT_SIZE,
-            color,
+            if now >= reorder_at { after } else { color },
             Some(PLACE_WIDTH),
         );
+        commands.entity(place).insert(PlaceColor {
+            before: color,
+            after,
+            at: reorder_at,
+        });
+        let parent = commands
+            .spawn((line_node(), Pickable::IGNORE, ChildOf(row)))
+            .id();
+        if line.to != i {
+            let moved = now >= reorder_at;
+            commands.entity(parent).insert(Slide {
+                from: i,
+                to: line.to,
+                at: reorder_at,
+                y: if moved { line.to } else { i } as f32,
+                pop: 0.0,
+                moved,
+            });
+        }
         let portrait = Node {
             width: Val::Px(PORTRAIT_WIDTH),
-            height: Val::Px(
-                PORTRAIT_WIDTH * HEIGHT as f32 * crate::hud::PIXEL.y
-                    / (WIDTH as f32 * crate::hud::PIXEL.x),
-            ),
+            height: Val::Px(LINE_HEIGHT),
             ..default()
         };
         match line.character {
@@ -546,6 +709,10 @@ fn spawn(commands: &mut Commands, table: &Table, image: &Handle<Image>) {
         };
         for (column, cell) in table.columns.iter().zip(&line.cells) {
             let color = if column.dim { DIM } else { color };
+            if let Some(points) = line.points.filter(|_| *column == POINTS) {
+                spawn_points(commands, parent, points, color, now);
+                continue;
+            }
             let cell = text(commands, parent, cell, FONT_SIZE, color, Some(column.width));
             if let Some(relayed) = line.route.filter(|_| *column == PING) {
                 let (route, tint) = if relayed { (" R", HIGHLIGHT) } else { (" D", DIRECT) };
@@ -575,10 +742,98 @@ fn spawn(commands: &mut Commands, table: &Table, image: &Handle<Image>) {
             .id();
         commands.spawn((
             CtrText::new(hint, Font::Middle, crate::toast::gradient(DIM))
-                .fixed(crate::toast::texel_size(HINT_SIZE)),
+                .fixed(crate::toast::texel_size(FONT_SIZE)),
             Pickable::IGNORE,
             ChildOf(corner),
         ));
+    }
+}
+
+/// A [`POINTS`] cell in `parent`: the total in `color`, the race's points still to count in gold
+/// after it.
+fn spawn_points(commands: &mut Commands, parent: Entity, points: Points, color: Color, now: f32) {
+    let (total, gained) = points.texts(now);
+    let cell = commands
+        .spawn((
+            Node {
+                width: Val::Px(POINTS.width),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(parent),
+        ))
+        .id();
+    let total_box = commands
+        .spawn((
+            Node {
+                width: Val::Px(TOTAL_WIDTH),
+                justify_content: JustifyContent::FlexEnd,
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(cell),
+        ))
+        .id();
+    commands.spawn((
+        PointsText::Total(points),
+        CtrText::new(total, Font::Large, crate::toast::gradient(color)).fixed(POINTS_TEXEL),
+        Pickable::IGNORE,
+        ChildOf(total_box),
+    ));
+    commands.spawn((
+        PointsText::Gained(points),
+        CtrText::new(gained.unwrap_or_default(), Font::Large, Tint::Gold.gradient())
+            .fixed(POINTS_TEXEL),
+        Pickable::IGNORE,
+        ChildOf(cell),
+    ));
+}
+
+/// Counts the race's points into the totals of the standings up, all at once.
+fn count_points(time: Res<Time<Real>>, mut texts: Query<(&PointsText, &mut CtrText)>) {
+    let now = time.elapsed_secs();
+    for (part, mut text) in &mut texts {
+        let wanted = match *part {
+            PointsText::Total(points) => points.texts(now).0,
+            PointsText::Gained(points) => points.texts(now).1.unwrap_or_default(),
+        };
+        if text.text != wanted {
+            text.text = wanted;
+        }
+    }
+}
+
+/// Slides the lines of the standings to their places once the race's points are in, and colours
+/// the places by who is on them.
+fn slide(
+    time: Res<Time<Real>>,
+    mut slides: Query<(&mut Slide, &mut Node)>,
+    mut places: Query<(&PlaceColor, &mut TextColor)>,
+) {
+    let now = time.elapsed_secs();
+    let dt = time.delta_secs();
+    let follow = 1.0 - (-SLIDE_RATE * dt).exp();
+    for (mut slide, mut node) in &mut slides {
+        if !slide.moved && now >= slide.at {
+            slide.moved = true;
+            if slide.to < slide.from {
+                slide.pop = 1.0;
+            }
+        }
+        let target = if slide.moved { slide.to } else { slide.from } as f32;
+        slide.y += (target - slide.y) * follow;
+        slide.pop = (slide.pop - POP_DECAY * dt).max(0.0);
+        let top = Val::Px((slide.y - slide.from as f32) * (LINE_HEIGHT + LINE_GAP));
+        let left = Val::Px(slide.pop * POP_DISTANCE);
+        if node.top != top || node.left != left {
+            node.top = top;
+            node.left = left;
+        }
+    }
+    for (place, mut color) in &mut places {
+        let wanted = if now >= place.at { place.after } else { place.before };
+        color.set_if_neq(TextColor(wanted));
     }
 }
 

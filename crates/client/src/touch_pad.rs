@@ -1,9 +1,10 @@
 //! On-screen pad buttons on Android, drawn with the button glyphs (`pad_glyph.rs`). They are a pad
 //! of their own (Bevy's `Gamepad`), so the kart and the menus read them as any other pad, and hide
-//! while a real pad is connected, one by one so that the chat button keeps its place between
-//! Select and Start. It stays: a pad has no Return to open the line.
+//! while a real pad is connected. The chat button stays, moved to the top-right corner: a pad has
+//! no Return to open the line.
 //! Tapping the console does nothing, unlike in a browser (`web/play.html`): with the buttons over
-//! it, every steer would bring up the keyboard.
+//! it, every steer would bring up the keyboard. While the line is open the buttons hide, and a
+//! drag on the console scrolls it (`console::scroll`).
 
 use bevy::input::ButtonState;
 use bevy::input::InputSystems;
@@ -49,6 +50,7 @@ struct TouchButton {
 /// Sizes in `vh`, so that a landscape phone of any size has room: the top row and the shoulders
 /// clear the clusters.
 const SMALL: f32 = 18.0;
+const CHAT: f32 = 13.0;
 /// The glyph's share of a button's diameter.
 const GLYPH: f32 = 0.5;
 const MARGIN: f32 = 4.0;
@@ -152,6 +154,7 @@ fn spawn(
                 width: Val::Percent(100.0),
                 top: Val::Vh(MARGIN),
                 justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
                 column_gap: Val::Vh(GAP),
                 ..default()
             },
@@ -165,16 +168,16 @@ fn spawn(
     ));
     commands.spawn((
         ChatButton { held: false },
-        round(SMALL, Node::default()),
+        chat_node(false),
         BackgroundColor(IDLE),
         BorderColor::all(RING),
         Pickable::IGNORE,
         ChildOf(top),
         children![(
-            Text::new(crate::icons::CHAT),
+            Text::new(crate::icons::TERMINAL),
             TextFont {
                 font: crate::icons::Weight::Fill.font().into(),
-                font_size: bevy::text::FontSize::Vh(SMALL * GLYPH * 0.8),
+                font_size: bevy::text::FontSize::Vh(CHAT * GLYPH),
                 ..default()
             },
             TextColor(GLYPH_IDLE),
@@ -185,6 +188,22 @@ fn spawn(
         touch_button(PadGlyph::Start, GamepadButton::Start, SMALL, 1.0, Node::default()),
         ChildOf(top),
     ));
+}
+
+/// Between Select and Start, or `docked` in R1's corner while those three are hidden. Hidden
+/// buttons still take their room in the row, so docking doesn't move the others.
+fn chat_node(docked: bool) -> Node {
+    let at = if docked {
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::ZERO,
+            right: Val::Vh(MARGIN),
+            ..default()
+        }
+    } else {
+        Node::default()
+    };
+    round(CHAT, at)
 }
 
 /// Four buttons around a middle.
@@ -342,17 +361,25 @@ fn chat(
     }
 }
 
+/// Also hidden while the command line is open: the keyboard is up, and a drag on the console
+/// (which is over the d-pad) scrolls it rather than steers.
 fn hide_for_pads(
     touch: Res<TouchPad>,
     pads: Query<Entity, With<Gamepad>>,
+    line: Res<CommandLine>,
     mut buttons: Query<&mut Visibility, With<TouchButton>>,
+    mut chat: Query<&mut Node, With<ChatButton>>,
 ) {
-    let shown = if pads.iter().any(|pad| pad != touch.0) {
+    let real = pads.iter().any(|pad| pad != touch.0);
+    let shown = if real || line.is_open() {
         Visibility::Hidden
     } else {
         Visibility::Inherited
     };
     for mut visibility in &mut buttons {
         visibility.set_if_neq(shown);
+    }
+    for mut node in &mut chat {
+        node.set_if_neq(chat_node(real));
     }
 }

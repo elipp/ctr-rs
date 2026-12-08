@@ -406,6 +406,18 @@ pub(crate) fn player_layer(slot: usize) -> usize {
     if slot == 0 { KART_LAYER } else { 20 + slot }
 }
 
+/// The layer of the depth-only twins of the karts not in [`player_layer`]`(slot)` (`kart.rs`),
+/// which only the camera over that player's picture draws: its depth buffer is fresh, and
+/// without them that player's kart drew over a kart in front of it.
+pub(crate) fn occluder_layer(slot: usize) -> usize {
+    40 + slot
+}
+
+/// The layers of the camera over local player `slot`'s picture.
+pub(crate) fn overlay_layers(slot: usize) -> RenderLayers {
+    RenderLayers::from_layers(&[player_layer(slot), occluder_layer(slot)])
+}
+
 /// The cameras that draw over the picture of the main one: the one for [`KART_LAYER`], and the
 /// HUD's (`wumpa_icon` and `tracker`), and the cameras of the local players after the first. The
 /// systems that follow "the camera" (the wheels' view, the smoke, the skid marks) look for the
@@ -661,7 +673,7 @@ pub(crate) fn setup(
     });
 
     stage("setup: props");
-    let objects = instance::Objects::new(level, &textures.dram);
+    let objects = instance::Objects::new(level, &textures.dram, track.2);
     props::spawn(
         level,
         &objects,
@@ -756,7 +768,7 @@ pub(crate) fn setup(
                 projection,
                 Transform::default(),
                 drive::ViewOf(0),
-                RenderLayers::layer(KART_LAYER),
+                overlay_layers(0),
                 // The clock's trail is over the world and our kart, which this camera draws last.
                 crate::clock::ClockTrail::default(),
             ))

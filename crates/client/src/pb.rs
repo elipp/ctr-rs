@@ -248,7 +248,7 @@ fn stored_on(id: u32, kind: Kind, laps: u8) -> Option<(Vec<u8>, Timed)> {
     stored(kind, hash, laps, |run| {
         let map = crate::maps::get(id)?;
         let (level, dram, _) = crate::assets::sim_level(map, id, kind.lev_mode());
-        let objects = instance::Objects::new(&level, dram);
+        let objects = instance::Objects::new(&level, dram, kind.lev_mode());
         run.replay(&level, objects, racer_spec(run.demo.character))
     })
 }

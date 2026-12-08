@@ -8,9 +8,11 @@
 //! open and cleared when it has closed. The hitbox of the instance (`RB_Teeth_LInC`) stops the
 //! weapons until the door is fully open. Both are [`coll::doors`]'s.
 //!
-//! Not ported: the relic race, which leaves the door open from the start.
+//! A relic race has it open from the start, for good (`RB_Teeth_LInB`), and hidden: with no
+//! weapons the shortcut would be shut for the whole run.
 
 use coll::doors::{Door, TEETH_ACCESS};
+use crate::lev_init::LevMode;
 use loader::lev::InstDef;
 use vehicle::rotmat::rot_to_matrix;
 use vehicle::{Matrix, Sound3D, actions};
@@ -58,19 +60,23 @@ pub struct Teeth {
     access: bool,
     /// `PlaySound3D` of `RB_Teeth_OpenDoor`, played by the next tick of the thread.
     open_sound: bool,
+    /// The relic race's: the instance is hidden (`flags |= 0x80`), the quad blocks passable.
+    gone: bool,
 }
 
 impl Teeth {
-    /// The door as the level places it, shut.
-    pub fn new(def: &InstDef) -> Teeth {
+    /// `RB_Teeth_LInB`: the door as the level places it, shut, but gone in a relic race.
+    pub fn new(def: &InstDef, mode: LevMode) -> Teeth {
+        let gone = mode == LevMode::Relic;
         Teeth {
             pos: [def.pos.x as i32, def.pos.y as i32, def.pos.z as i32],
             matrix: rot_to_matrix(def.rot),
             direction: Direction::Idle,
             time_open: 0,
             anim_frame: 0,
-            access: false,
+            access: gone,
             open_sound: false,
+            gone,
         }
     }
 
@@ -184,7 +190,7 @@ impl Instance for Teeth {
             matrix: self.matrix,
             animation: (0, self.anim_frame),
             // Only the fully open door is hidden.
-            hidden: self.time_open != 0,
+            hidden: self.gone || self.time_open != 0,
         })
     }
 }
@@ -195,7 +201,12 @@ mod tests {
     use loader::lev::SVec3;
 
     fn teeth() -> Teeth {
-        Teeth::new(&InstDef {
+        teeth_in(LevMode::Arcade)
+    }
+
+    fn teeth_in(mode: LevMode) -> Teeth {
+        Teeth::new(
+            &InstDef {
             name: "teeth".into(),
             model: 0,
             model_name: "teeth".into(),
@@ -209,7 +220,9 @@ mod tests {
             },
             rot: SVec3::default(),
             model_id: 0x70,
-        })
+        },
+            mode,
+        )
     }
 
     fn run(t: &mut Teeth, ticks: usize, blockers: &[Blocker]) -> Tick {
@@ -218,6 +231,16 @@ mod tests {
             t.tick(4, blockers, &mut out);
         }
         out
+    }
+
+    #[test]
+    fn a_relic_race_has_it_gone_for_good() {
+        let mut t = teeth_in(LevMode::Relic);
+        assert_eq!(t.access_flags(), TEETH_ACCESS);
+        run(&mut t, 200, &[]);
+        assert_eq!(t.access_flags(), TEETH_ACCESS);
+        assert!(t.pose().unwrap().hidden);
+        assert_eq!(teeth_in(LevMode::TimeTrial).access_flags(), 0);
     }
 
     #[test]

@@ -28,8 +28,9 @@ pub use race::MAX_LAPS;
 /// first four of the race get points).
 pub const SCORED_PLACES: usize = 4;
 
-/// The pause between the end of a race of a cup and the start of the next.
-pub const BETWEEN_RACES_SECONDS: u32 = 5;
+/// The pause between the end of a race of a cup and the start of the next: the standings, with
+/// the countdown over them.
+pub const BETWEEN_RACES_SECONDS: u32 = 9;
 
 /// Whether a cup can be called that: `/cup start` reads its name as one word.
 pub fn valid_name(name: &str) -> bool {
@@ -294,14 +295,9 @@ impl Series {
 
     /// Adds the points of a race in which `players` drove and `finishers` crossed the line, in
     /// that order (with bots, every kart of the race is one, in the order of the race). Returns
-    /// what each of the first got.
+    /// what each got, in that order.
     pub fn score(&mut self, players: usize, finishers: &[Finisher]) -> Vec<Score> {
         let bots = self.has_bots();
-        let shown = if bots {
-            POINTS_WITH_BOTS.len()
-        } else {
-            places_waited_for(players)
-        };
         let mut gained = Vec::new();
         for (place, finisher) in finishers.iter().enumerate() {
             self.drivers.insert(finisher.who, finisher.clone());
@@ -314,15 +310,13 @@ impl Series {
                 Some((_, total)) => *total += won,
                 None => self.points.push((finisher.who, won)),
             }
-            if place < shown {
-                gained.push(Score {
-                    id: finisher.who.id(),
-                    seat: finisher.who.seat(),
-                    name: finisher.name.clone(),
-                    character: finisher.character,
-                    points: won,
-                });
-            }
+            gained.push(Score {
+                id: finisher.who.id(),
+                seat: finisher.who.seat(),
+                name: finisher.name.clone(),
+                character: finisher.character,
+                points: won,
+            });
         }
         gained
     }
@@ -367,11 +361,14 @@ impl Series {
 /// Who stands on the podium of a cup that ended: the three with the most points, the most first
 /// (`UI_CupStandings` ranks the cup's drivers so, and `Podium_InitModels` takes the top three).
 /// None for a cup that goes on, one the host stopped, or one where no one scored.
-pub fn podium(standings: &net::Standings) -> Option<[Option<u8>; 3]> {
+pub fn podium(standings: &net::Standings) -> Option<[Option<crate::podium::Step>; 3]> {
     if standings.stopped || standings.next.is_some() || standings.totals.is_empty() {
         return None;
     }
-    let mut top = standings.totals.iter().map(|score| score.character);
+    let mut top = standings.totals.iter().map(|score| crate::podium::Step {
+        character: score.character,
+        name: score.name.clone(),
+    });
     Some([top.next(), top.next(), top.next()])
 }
 
@@ -455,6 +452,9 @@ mod tests {
 
     #[test]
     fn the_top_three_of_a_finished_cup_go_on_the_podium() {
+        let podium = |standings: &net::Standings| {
+            podium(standings).map(|steps| steps.map(|step| step.map(|step| step.character)))
+        };
         let def = CupDef {
             name: "c".into(),
             tracks: vec!["1".into()],

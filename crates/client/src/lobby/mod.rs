@@ -51,8 +51,9 @@ use crate::race_on::{CurrentRace, RaceOn};
 
 use commands::{pause_key, run, say};
 use countdown::{COUNTDOWN_SECONDS, Countdown, Then, countdown};
-use cup::{BETWEEN_RACES_SECONDS, Finisher, Series};
+use cup::{BETWEEN_RACES_SECONDS, Finisher, Series, Who};
 pub use hud::spawn_waiting;
+pub(crate) use hud::spawn_starting;
 use hud::waiting;
 pub(crate) use progress::SPECTATE_BUFFER;
 use placing::placing;
@@ -128,11 +129,13 @@ pub struct Lobby {
     pub(crate) standings: Option<net::Standings>,
     /// Who stands on the podium of the cup that just ended (`podium.rs`), until it is shown: once
     /// our race is over.
-    pub(crate) podium: Option<[Option<u8>; 3]>,
+    pub(crate) podium: Option<[Option<crate::podium::Step>; 3]>,
     /// Quick play: where we are in the queue, until the match's lobby is up.
     pub(crate) queue: Option<Queue>,
     /// The session is quick play's: its lobby has a host only the session knows of.
     pub(crate) quick_play: bool,
+    /// Our lobby's address, once it is up, when we host it (`/lobby address` copies it).
+    address: Option<Ticket>,
     /// Quick play: we said we are ready for the next race (`/quick ready`), since the last
     /// started.
     pub(crate) again: bool,
@@ -398,6 +401,7 @@ impl Lobby {
     /// The name is the lobby's, not ours: it stays as it is when we change nickname.
     pub fn host(&mut self, character: u8, extras: &[u8], nick: &str, public: Option<&str>) {
         self.session = Some(net::host(character, extras, nick, race::SIM_VERSION));
+        self.address = None;
         self.bots_told = None;
         self.public = public.map(|name| {
             Some(name)
@@ -410,9 +414,8 @@ impl Lobby {
         self.roster_seen = false;
     }
 
-    /// Starts counting `then` down from [`COUNTDOWN_SECONDS`].
+    /// Starts counting `then` down from `seconds`, which everyone sees all of.
     fn count_down(&mut self, then: Then, now: f32, seconds: u32) {
-        // (A long wait is announced by whoever starts it; `countdown` tells the last seconds.)
         self.countdown = Some(Countdown {
             then,
             left: seconds,
@@ -493,6 +496,50 @@ impl Lobby {
             self.series = Some(series);
             self.count_down(Then::Start { track, laps }, now, BETWEEN_RACES_SECONDS);
         }
+    }
+
+    /// `/debug standings`: made-up standings after race 2 of 4, the players and bots to a full
+    /// grid, and the countdown to the next race, here only.
+    fn spoof_standings(&mut self, now: f32) {
+        let seed = cup::random_seed(now);
+        let rows = self.rows();
+        let taken: Vec<u8> = rows.iter().map(|row| row.character).collect();
+        let free = (0..crate::CHARACTERS.len() as u8).filter(|c| !taken.contains(c));
+        let bots = (0..race::MAX_KARTS.saturating_sub(rows.len()) as u8)
+            .zip(free)
+            .map(|(bot, character)| (Who::Bot(bot), format!("Bot {}", bot + 1), character));
+        let mut totals: Vec<net::Score> = (rows.into_iter())
+            .map(|row| (Who::Player(row.id, row.seat), row.name, row.character))
+            .chain(bots)
+            .enumerate()
+            .map(|(i, (who, name, character))| net::Score {
+                id: who.id(),
+                seat: who.seat(),
+                name,
+                character,
+                points: (seed >> (i * 4)) as u32 % 16,
+            })
+            .collect();
+        totals.sort_by_key(|s| std::cmp::Reverse(s.points));
+        let gained = (totals.iter().zip([9, 6, 3, 1].into_iter().chain(std::iter::repeat(0))))
+            .map(|(s, points)| net::Score { points, ..s.clone() })
+            .collect();
+        let tracks = maps::cycle();
+        let track = tracks[(seed % tracks.len() as u64) as usize];
+        self.standings = Some(net::Standings {
+            cup: "Spoof".into(),
+            race: 1,
+            races: 4,
+            gained,
+            totals,
+            next: Some((track, maps::name(track))),
+            stopped: false,
+        });
+        self.starting = Some(Starting {
+            track,
+            restart: false,
+            at: now + BETWEEN_RACES_SECONDS as f32,
+        });
     }
 
     /// Whether `/cup pause` is in effect, in a race or between the races of a cup.
@@ -644,6 +691,7 @@ impl Lobby {
     pub fn join(&mut self, ticket: Ticket, character: u8, extras: &[u8], nick: &str) {
         debug!("joining {ticket}");
         self.session = Some(net::join(ticket, character, extras, nick, race::SIM_VERSION));
+        self.address = None;
         self.joined = true;
         self.spectator = false;
         self.roster.clear();
@@ -654,6 +702,7 @@ impl Lobby {
     pub fn spectate(&mut self, ticket: Ticket, nick: &str) {
         debug!("joining {ticket} to watch");
         self.session = Some(net::spectate(ticket, nick, race::SIM_VERSION));
+        self.address = None;
         self.joined = true;
         self.spectator = true;
         self.roster.clear();
@@ -884,6 +933,11 @@ impl Lobby {
     /// Whether we host the lobby we are in.
     pub fn is_host(&self) -> bool {
         self.session.is_some() && !self.joined
+    }
+
+    /// The address to invite others to our lobby with: the host's, not quick play's.
+    pub(crate) fn address(&self) -> Option<&Ticket> {
+        self.address.as_ref().filter(|_| self.is_host() && !self.quick_play)
     }
 
     /// The races we, the host, are running, if any.

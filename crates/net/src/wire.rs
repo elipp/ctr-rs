@@ -82,7 +82,7 @@ pub struct Standings {
     /// The race just run, from 0, out of `races`.
     pub race: u8,
     pub races: u8,
-    /// The places of that race that scored, in order, and what each got.
+    /// Everyone over the line in that race, in order, and what each got (0 past the scoring places).
     pub gained: Vec<Score>,
     /// Everyone with points so far, the most first (the ones tied in the order they first
     /// scored).

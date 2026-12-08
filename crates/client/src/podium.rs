@@ -3,7 +3,7 @@
 //! top three dancing on it and the trophy girl beside them, and the camera along the level's
 //! camera path (`CS_Camera_ThTick_Podium`), which then stays at its end.
 //!
-//! The dancers follow the scripts of overlay 233 (`cutscene`), ticked at the game's 30 Hz, and
+//! The characters follow the scripts of overlay 233 (`cutscene`), ticked at the game's 30 Hz, and
 //! play the sound effects those ask for. Confetti falls over it all (`confetti.rs`), and the
 //! winner's music plays (an XA track, as `CS_Podium_FullScene_Init` picks it).
 //!
@@ -16,7 +16,7 @@
 //! `toggle` and `from_lobby` make it ready (`prepare`) and set the mode, `enter` and `leave` change
 //! the scene.
 //!
-//! The dancers whose scripts set a particle id give off the particles of overlay 233's tables
+//! The characters whose scripts set a particle id give off the particles of overlay 233's tables
 //! (`CS_Thread_Particles`): N. Gin's sparks, Joe's and N. Tropy's.
 
 use bevy::asset::RenderAssetUsages;
@@ -57,15 +57,22 @@ const TICK_MS: i32 = 32;
 /// The most ticks one frame catches up on, after a stall.
 const MAX_TICKS_PER_FRAME: u32 = 30;
 
-/// `CS_Thread_Init` in an adventure hub: the dancers are drawn 4 slots of the ordering table nearer
+/// `CS_Thread_Init` in an adventure hub: the characters are drawn 4 slots of the ordering table nearer
 /// than their origin (`depthBiasNormal -= 4`), over the podium's walls that they reach into.
-const DANCER_DEPTH_BIAS: i32 = -4;
+const FIGURE_DEPTH_BIAS: i32 = -4;
 
-/// Where the dancers' particles' generator starts (any start will do).
+/// Where the characters' particles' generator starts (any start will do).
 const PARTICLE_SEED: u32 = 0x2545_f491;
 
 /// Most particles one mesh of them draws.
 const MAX_PARTICLES: usize = 256;
+
+/// How far over where a character stands its name floats, in game units: over its head, at the
+/// podium's scale (`cutscene::PODIUM_SCALE`), and the hops of its dance. And how tall the name is
+/// (`names::on_window`).
+const NAME_LIFT: f32 = 130.0;
+const NAME_HEIGHT: f32 = 30.0;
+const NAME_COLOR: Color = Color::WHITE;
 
 /// The character with no dance for the top step.
 const NITROS_OXIDE: u8 = 15;
@@ -114,11 +121,18 @@ impl Plugin for PodiumPlugin {
         .add_systems(OnExit(Mode::Podium), leave)
         .add_systems(
             Update,
-            (follow_path, dance, prompt, confetti, particles)
+            (follow_path, dance, names, prompt, confetti, particles)
                 .chain()
                 .run_if(in_state(Mode::Podium)),
         );
     }
+}
+
+/// Who stands on a step: the character it dances as, and its name over it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    pub character: u8,
+    pub name: String,
 }
 
 /// Who stands where: the top step, the two lower ones, and the trophy girl.
@@ -146,14 +160,16 @@ impl Place {
 /// What a particle id makes each tick (`struct CsParticleConfig`, read).
 struct Spawn {
     set: Vec<Entry>,
-    /// The vertex of the dancer's pose they come from.
+    /// The vertex of the character's pose they come from.
     vertex: usize,
     count: u8,
 }
 
-/// A dancer on the podium: its script, its model, and the meshes of the pose it shows.
+/// A character on the podium: its script, its model, and the meshes of the pose it shows.
 struct Figure {
     place: Place,
+    /// The name over it (none for the trophy girl).
+    name: Option<String>,
     model: Model,
     dancer: Dancer,
     /// Where it stands (`Instance::matrix.t`), in game units.
@@ -168,7 +184,7 @@ struct Figure {
     poses: [Option<Pose>; 2],
 }
 
-/// A dancer's pose at a tick: what its script has it show, and its vertices for that.
+/// A character's pose at a tick: what its script has it show, and its vertices for that.
 #[derive(Clone)]
 struct Pose {
     lod: usize,
@@ -179,7 +195,7 @@ struct Pose {
     positions: Option<[Vec<[f32; 3]>; PARTS]>,
 }
 
-/// How far a dancer may turn in a tick and be turned smoothly between: a script that turns it
+/// How far a character may turn in a tick and be turned smoothly between: a script that turns it
 /// round at once (a range of another heading) is not swung through the turn.
 const MOST_TURN_BLENDED: i32 = 0x100;
 
@@ -210,7 +226,7 @@ pub(crate) struct Podium {
     /// How long the camera has been on its path, in seconds of the game's time (which stops while
     /// the level loads).
     elapsed: f32,
-    /// The ticks the dancers have danced.
+    /// The ticks the characters' scripts have run.
     ticks: u32,
     /// What each particle id of the scripts makes, and the particles there are.
     spawns: Vec<Vec<Spawn>>,
@@ -298,10 +314,18 @@ fn toggle(
             // Us on top and the next two characters, where none are named.
             let racer = world.resource::<Options>().racer as u8;
             let n = crate::CHARACTERS.len() as u8;
-            let mut places = [Some(racer), Some((racer + 1) % n), Some((racer + 2) % n)];
+            let mut characters = [Some(racer), Some((racer + 1) % n), Some((racer + 2) % n)];
             if !named.is_empty() {
-                places = [0, 1, 2].map(|i| named.get(i).copied());
+                characters = [0, 1, 2].map(|i| named.get(i).copied());
             }
+            let places = characters.map(|character| {
+                character.map(|character| Step {
+                    character,
+                    name: crate::CHARACTERS
+                        .get(character as usize)
+                        .map_or_else(String::new, |name| name.to_string()),
+                })
+            });
             show(world, places);
         });
     }
@@ -353,7 +377,7 @@ fn from_lobby(world: &mut World) {
 }
 
 /// Makes the podium ready and goes to it, or says why it cannot be shown.
-fn show(world: &mut World, places: [Option<u8>; 3]) {
+fn show(world: &mut World, places: [Option<Step>; 3]) {
     match prepare(world, places) {
         Ok(coming) => {
             world.insert_resource(coming);
@@ -389,7 +413,7 @@ fn spawns(scripts: &Scripts, id: i32) -> Vec<Spawn> {
 }
 
 /// `CS_Thread_Particles`: the particles of `figure`'s particle id, from its pose's vertex
-/// (`CS_Instance_GetFrameData`: scaled as the model is, turned as the dancer is, at where it
+/// (`CS_Instance_GetFrameData`: scaled as the model is, turned as the character is, at where it
 /// stands), in 1/256 game units.
 fn emit(figure: &Figure, tilt: SVec3, spawns: &[Spawn], rng: &mut Rng, out: &mut Vec<Particle>) {
     let Some(header) = figure.model.headers.first() else {
@@ -460,7 +484,7 @@ fn model(source: &Source, need: Need) -> Result<Model, String> {
 }
 
 /// Loads the podium with `places` on its steps, top first (none for an empty step).
-fn prepare(world: &World, places: [Option<u8>; 3]) -> Result<Coming, String> {
+fn prepare(world: &World, places: [Option<Step>; 3]) -> Result<Coming, String> {
     if crate::maps::get(LEVEL.0).is_none() {
         return Err("Gem Stone Valley has not been made from the disc".into());
     }
@@ -494,7 +518,11 @@ fn prepare(world: &World, places: [Option<u8>; 3]) -> Result<Coming, String> {
     let mut rng = RANDOM_START;
     let [first, second, third] = places;
     let mut figures = Vec::new();
-    let mut add = |place: Place, need: Need, script: usize| -> Result<(), String> {
+    let mut add = |place: Place,
+                   name: Option<String>,
+                   need: Need,
+                   script: usize|
+     -> Result<(), String> {
         let model = model(&source, need)?;
         let (spot, yaw) = place.spot();
         let dancer = Dancer::new(&scripts, script, stand_at.rot.y + yaw, &mut rng)
@@ -513,6 +541,7 @@ fn prepare(world: &World, places: [Option<u8>; 3]) -> Result<Coming, String> {
         ];
         figures.push(Figure {
             place,
+            name,
             model,
             dancer,
             origin,
@@ -534,18 +563,24 @@ fn prepare(world: &World, places: [Option<u8>; 3]) -> Result<Coming, String> {
             .map_err(|e| e.to_string())?;
         Ok((need, script))
     };
-    for (place, character) in [(Place::Third, third), (Place::Second, second)] {
-        if let Some(character) = character {
+    let winner = first.as_ref().map(|step| step.character);
+    for (place, step) in [(Place::Third, third), (Place::Second, second)] {
+        if let Some(Step { character, name }) = step {
             let (need, script) = dance(character, false)?;
-            add(place, need, script)?;
+            add(place, Some(name), need, script)?;
         }
     }
     // (Oxide has no dance for the top step: retail puts no one there.)
-    if let Some(character) = first.filter(|&c| c != NITROS_OXIDE) {
+    if let Some(Step { character, name }) = first.filter(|step| step.character != NITROS_OXIDE) {
         let (need, script) = dance(character, true)?;
-        add(Place::First, need, script)?;
+        add(Place::First, Some(name), need, script)?;
     }
-    add(Place::Tawna, Need::Tawna(tawna_for(first)), scripts.tawna())?;
+    add(
+        Place::Tawna,
+        None,
+        Need::Tawna(tawna_for(winner)),
+        scripts.tawna(),
+    )?;
     level.instances.clear();
 
     let spawns = (0..cutscene::PARTICLE_IDS as i32)
@@ -570,7 +605,7 @@ fn prepare(world: &World, places: [Option<u8>; 3]) -> Result<Coming, String> {
     Ok(Coming {
         podium,
         level: LevelData { level, dram, vram },
-        music: music_for(first),
+        music: music_for(winner),
     })
 }
 
@@ -592,6 +627,9 @@ fn enter(world: &mut World) {
         .expect("the podium's system runs");
     world
         .run_system_cached(spawn_prompt)
+        .expect("the podium's system runs");
+    world
+        .run_system_cached(spawn_names)
         .expect("the podium's system runs");
     world.resource::<crate::sound::Sounds>().podium(music);
     // The kart stays where the level put it, hidden (`CS_Podium_FullScene_Init`), and its
@@ -713,6 +751,61 @@ fn spawn_prompt(mut commands: Commands) {
     ));
 }
 
+/// The name over a character: the [`Figure`] of the podium's it is over.
+#[derive(Component)]
+struct PodiumName(usize);
+
+fn spawn_names(podium: Res<Podium>, mut commands: Commands) {
+    for (i, figure) in podium.figures.iter().enumerate() {
+        if figure.name.as_deref().is_some_and(|name| !name.is_empty()) {
+            crate::names::spawn_plate(&mut commands, PodiumName(i), NAME_COLOR);
+        }
+    }
+}
+
+/// Puts each character's name over it, while it is drawn.
+fn names(
+    podium: Res<Podium>,
+    screen: Res<crate::pixel::RenderSize>,
+    ui: Res<UiScale>,
+    cameras: Query<(&Camera, &Transform), With<PodiumCamera>>,
+    mut plates: Query<
+        (
+            &PodiumName,
+            Option<&Children>,
+            &mut UiTransform,
+            &mut Node,
+            &mut Visibility,
+        ),
+        With<crate::names::NameBox>,
+    >,
+    mut texts: crate::names::NameTexts,
+) {
+    let Ok((camera, camera_transform)) = cameras.single() else {
+        return;
+    };
+    let global = GlobalTransform::from(*camera_transform);
+    let camera_frame = podium.camera_frame();
+    for (PodiumName(i), children, mut transform, mut node, mut visibility) in &mut plates {
+        let shown = podium.figures.get(*i).and_then(|figure| {
+            if hidden(figure, camera_frame) {
+                return None;
+            }
+            let name = figure.name.as_deref()?;
+            let at = figure.at + Vec3::Y * NAME_LIFT * SCALE;
+            let (at, size) = crate::names::on_window(camera, &global, &screen, at, NAME_HEIGHT)?;
+            Some((name, at, size))
+        });
+        let mut plate = crate::names::PlateMut {
+            children,
+            transform: &mut transform,
+            node: &mut node,
+            visibility: &mut visibility,
+        };
+        plate.show(shown, &mut texts, &ui);
+    }
+}
+
 /// Shows the prompt once the camera is at the end of its path (`CS_WAIT_INPUT`).
 fn prompt(podium: Res<Podium>, mut prompts: Query<&mut Visibility, With<Prompt>>) {
     let stopped = podium.elapsed * PATH_POINTS_PER_SECOND >= podium.path.num_points() as f32 - 1.0;
@@ -725,7 +818,7 @@ fn prompt(podium: Res<Podium>, mut prompts: Query<&mut Visibility, With<Prompt>>
     }
 }
 
-/// A dancer not drawn: its script ended, or the camera is passing it (`CS_Thread_UseOpcode`).
+/// A character not drawn: its script ended, or the camera is passing it (`CS_Thread_UseOpcode`).
 fn hidden(figure: &Figure, camera_frame: i32) -> bool {
     figure.dancer.ended
         || match figure.place {
@@ -735,7 +828,7 @@ fn hidden(figure: &Figure, camera_frame: i32) -> bool {
         }
 }
 
-/// The mesh of the dancers' particles of one way of blending, put up the first time.
+/// The mesh of the characters' particles of one way of blending, put up the first time.
 #[derive(Component)]
 struct Sparks {
     mode: DrawMode,
@@ -743,7 +836,7 @@ struct Sparks {
     height: i32,
 }
 
-/// Lays the dancers' particles out as quads that face the view, between their last two ticks.
+/// Lays the characters' particles out as quads that face the view, between their last two ticks.
 #[allow(clippy::too_many_arguments)]
 fn particles(
     podium: Res<Podium>,
@@ -912,7 +1005,7 @@ fn follow_path(
     }
 }
 
-/// What a dancer's model has, that its script goes by.
+/// What a character's model has, that its script goes by.
 struct Frames<'a>(&'a Model);
 
 impl cutscene::Frames for Frames<'_> {
@@ -929,7 +1022,7 @@ impl cutscene::Frames for Frames<'_> {
     }
 }
 
-/// Runs the dancers' scripts for the ticks that have passed (`CS_Thread_ThTick`), plays the
+/// Runs the characters' scripts for the ticks that have passed (`CS_Thread_ThTick`), plays the
 /// sounds they ask for, and shows each in its pose: turned as its script turns it, and hidden
 /// once its script ended or while the camera passes it (`CS_Thread_UseOpcode`).
 #[allow(clippy::too_many_arguments)]
@@ -1031,7 +1124,7 @@ fn dance(
                     Transform::from_translation(figure.at),
                     Visibility::Hidden,
                     crate::ordered::OrderedAsOne {
-                        bias: DANCER_DEPTH_BIAS,
+                        bias: FIGURE_DEPTH_BIAS,
                     },
                 ))
                 .id();

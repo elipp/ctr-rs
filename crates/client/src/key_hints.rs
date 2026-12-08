@@ -1,5 +1,6 @@
 //! The legend of the keys worth knowing while no race is on (a free drive, or a lobby between
-//! races), at the bottom right under the speedometer and the minimap: the racer menu and the menu.
+//! races), at the bottom right under the speedometer and the minimap: the scoreboard in a lobby,
+//! the racer menu and the menu.
 //! Only for our first player, whose keys those are. (Not retail.)
 
 use bevy::prelude::*;
@@ -35,13 +36,17 @@ impl Plugin for KeyHintsPlugin {
 
 /// What to press, and what it does.
 /// `character`: the racer menu opens (not while a lobby's cup locks the characters).
-fn legend(controls: &Controls, pad: bool, character: bool) -> String {
-    let menu = Prompt::new(PadGlyph::Start, KeyCode::Escape, "menu").text(pad);
-    if !character {
-        return menu;
-    }
+/// `lobby`: the scoreboard is there.
+fn legend(controls: &Controls, pad: bool, character: bool, lobby: bool) -> String {
+    let scoreboard = Prompt::bound(PadGlyph::R3, controls.keys(Control::Scoreboard), "scoreboard");
     let racer_menu = Prompt::bound(PadGlyph::Select, controls.keys(Control::RacerMenu), "character");
-    format!("{}{ENTRY_GAP}{menu}", racer_menu.text(pad))
+    let menu = Prompt::new(PadGlyph::Start, KeyCode::Escape, "menu");
+    (lobby.then_some(scoreboard).into_iter())
+        .chain(character.then_some(racer_menu))
+        .chain([menu])
+        .map(|prompt| prompt.text(pad))
+        .collect::<Vec<_>>()
+        .join(ENTRY_GAP)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -98,8 +103,9 @@ fn show(
         Device::Keys(controls) => controls,
         _ => &config.controls,
     };
-    let character = !lobby.is_some_and(|l| l.characters_locked());
-    let wanted = legend(controls, last.pad_of(&view.device), character);
+    let character = !lobby.as_ref().is_some_and(|l| l.characters_locked());
+    let in_lobby = lobby.is_some_and(|l| l.is_open());
+    let wanted = legend(controls, last.pad_of(&view.device), character, in_lobby);
     for mut text in &mut texts {
         if text.text != wanted {
             text.text = wanted.clone();

@@ -15,7 +15,14 @@ const OPEN: &str = "Open";
 
 /// Everything the column was built from: any change rebuilds it.
 #[derive(Component)]
-struct List(Vec<Row>, Vec<(String, String)>, (usize, String), Option<String>, usize);
+struct List(Vec<Row>, Vec<(String, String)>, (usize, String), Option<String>, usize, bool);
+
+/// The button that copies the lobby's address (`/lobby address`), after the host's crown on our row.
+#[derive(Component)]
+struct CopyAddress;
+
+const COPY_SIZE: f32 = 16.0;
+const COPY_TEXT: &str = "Copy lobby address";
 
 /// Clear of the toasts at the top.
 const TABLE_Y: f32 = 12.0;
@@ -48,6 +55,7 @@ pub struct LobbyListPlugin;
 impl Plugin for LobbyListPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Update, build.run_if(crate::drive::driving));
+        app.add_observer(copy_address);
     }
 }
 
@@ -86,6 +94,7 @@ fn build(
     } else {
         (lobby.next_bots(), lobby.next_bots_kind())
     };
+    let invite = !players.is_empty() && lobby.address().is_some();
     // Quick play: the free places stand for the bots, as anyone the queue sends takes one.
     let open_bot = format!("{OPEN} (bot)");
     for (entity, list) in &lists {
@@ -94,6 +103,7 @@ fn build(
             && list.2 == bots
             && list.3 == hint.0
             && list.4 == free
+            && list.5 == invite
         {
             return;
         }
@@ -138,13 +148,14 @@ fn build(
         let portrait = spawn_portrait(&mut commands, column, &image, row.character, at, SCALE);
         let hint = hint.0.as_deref().filter(|_| ours == Some(n));
         let color = if row.you { HIGHLIGHT } else { Color::WHITE };
-        spawn_beside(&mut commands, portrait, &row.name, color, row.host, row.ready, hint);
+        let copy = invite && ours == Some(n);
+        spawn_beside(&mut commands, portrait, &row.name, color, row.host, row.ready, copy, hint);
     }
     for n in 0..free {
         let y = FIRST_Y + (players.len() + n) as f32 * SLOT;
         let place = spawn_empty_portrait(&mut commands, column, Vec2::new(X, y), SCALE);
         let text = if n < bots.0 { &open_bot } else { OPEN };
-        spawn_beside(&mut commands, place, text, DIM, false, false, None);
+        spawn_beside(&mut commands, place, text, DIM, false, false, false, None);
     }
     let mut below = FIRST_Y + (players.len() + free) as f32 * SLOT + WATCHER_GAP;
     if bots.0 > 0 && free == 0 {
@@ -181,9 +192,22 @@ fn build(
             ChildOf(column),
         ));
     }
-    commands.entity(column).insert(List(players, watchers, bots, hint.0.clone(), free));
+    commands
+        .entity(column)
+        .insert(List(players, watchers, bots, hint.0.clone(), free, invite));
 }
 
+fn copy_address(
+    click: On<bevy::picking::events::PointerClick>,
+    buttons: Query<(), With<CopyAddress>>,
+    mut actions: MessageWriter<crate::command::Action>,
+) {
+    if click.button == bevy::picking::pointer::PointerButton::Primary && buttons.contains(click.event_target()) {
+        actions.write(crate::command::Action::CopyLobbyAddress);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn spawn_beside(
     commands: &mut Commands,
     portrait: Entity,
@@ -191,6 +215,7 @@ fn spawn_beside(
     color: Color,
     host: bool,
     ready: bool,
+    copy: bool,
     hint: Option<&str>,
 ) {
     let line = commands
@@ -231,6 +256,33 @@ fn spawn_beside(
             crate::icons::outlined(icon, BADGE_SIZE, tint, Node::default()),
             Pickable::IGNORE,
             ChildOf(line),
+        ));
+    }
+    // (In a tag's box, not outlined: the outline's copies don't overlap on its thin lines.)
+    if copy {
+        use crate::icons::{BUTTON_COLOR, COPY, Face, Hover, Weight, icon};
+        commands.spawn((
+            CopyAddress,
+            Hover,
+            Node {
+                padding: TAG_PADDING,
+                column_gap: Val::Px(4.0),
+                align_items: AlignItems::Center,
+                border_radius: BorderRadius::all(Val::Px(4.0)),
+                ..default()
+            },
+            BackgroundColor(BACKGROUND),
+            ChildOf(line),
+            children![
+                (Face, icon(Weight::Regular, COPY, COPY_SIZE, BUTTON_COLOR), Pickable::IGNORE),
+                (
+                    Text::new(COPY_TEXT),
+                    TextFont::from_font_size(PING_FONT_SIZE),
+                    TextColor(DIM),
+                    TextLayout::linebreak(LineBreak::NoWrap),
+                    Pickable::IGNORE,
+                ),
+            ],
         ));
     }
     if let Some(hint) = hint {

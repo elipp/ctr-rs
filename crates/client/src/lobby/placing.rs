@@ -12,7 +12,7 @@ pub(super) struct Placing;
 
 /// How often the place changes colour, a second: slower than the countdown's, as it stays up
 /// (10 hurt the eyes).
-const FLASH_HZ: f32 = 4.0;
+const FLASH_HZ: f32 = 5.0;
 
 /// Shows our place from the moment our kart crosses the line, and takes it away with the race.
 pub(super) fn placing(

@@ -1,6 +1,6 @@
 //! What the session reports (`net::Event`), taken in once a frame.
 
-use super::commands::{copy_to_clipboard, net_info_text};
+use super::commands::net_info_text;
 use super::{ANNOUNCE_COLOR, Lobby, Member, Queue};
 use crate::console::{Log, console};
 use crate::maps;
@@ -55,14 +55,9 @@ pub(super) fn report(
     for event in session.poll() {
         match event {
             Event::Open(ticket) => {
-                copy_to_clipboard(format!("/lobby join {ticket}"));
+                lobby.address = Some(ticket);
                 lobby.list("");
-                toasts.write(
-                    Toast::success(
-                        "Lobby created!\nJoin command copied to clipboard".to_string(),
-                        3000,
-                    ),
-                );
+                toasts.write(Toast::success("Lobby created!".to_string(), 3000));
             }
             Event::Promoted { ticket, public } => promoted = Some((ticket, public)),
             Event::Searching { players, waited } => {
@@ -80,12 +75,25 @@ pub(super) fn report(
                     accepted: true,
                 });
             }
-            Event::Next { track, left, votes, ready } => {
+            Event::Next {
+                track,
+                left,
+                votes,
+                ready,
+            } => {
                 let at = time.elapsed_secs() + left.as_secs_f32();
-                lobby.next = Some(super::NextRace { track, at, votes, ready });
+                lobby.next = Some(super::NextRace {
+                    track,
+                    at,
+                    votes,
+                    ready,
+                });
             }
             Event::Requeued => {
-                lobby.queue = Some(Queue::Searching { players: 0, waited: 0 });
+                lobby.queue = Some(Queue::Searching {
+                    players: 0,
+                    waited: 0,
+                });
                 toasts.write(Toast::new("Someone declined: back in the queue", 3000));
             }
             Event::PeerJoined(id) => debug!("{} joined", id.fmt_short()),
@@ -178,7 +186,15 @@ pub(super) fn report(
                 lobby.starting = None;
                 let net = NetRace::new(players, slot);
                 started = Some(CurrentRace::new(
-                    slot, locals, characters, bots, track, hash, rules, retail, Some(net),
+                    slot,
+                    locals,
+                    characters,
+                    bots,
+                    track,
+                    hash,
+                    rules,
+                    retail,
+                    Some(net),
                 ));
             }
             Event::Go => go = true,
@@ -260,14 +276,9 @@ pub(super) fn report(
         // (The lobby shows the bots of ours now.)
         lobby.bots_told = None;
         lobby.public = public.map(|public| public.name);
-        copy_to_clipboard(format!("/lobby join {ticket}"));
+        lobby.address = Some(ticket);
         lobby.list("");
-        toasts.write(
-            Toast::success(
-                "You are now the host!\nJoin command copied to clipboard".to_string(),
-                4000,
-            ),
-        );
+        toasts.write(Toast::success("You are now the host!".to_string(), 4000));
     }
     for (key, rtt, relay) in rtts {
         lobby
@@ -298,9 +309,10 @@ pub(super) fn report(
         }
         Some(Err(why)) => {
             warn!("could not list the lobby in the realm: {why}");
-            toasts.write(
-                Toast::error(format!("Could not list the lobby: {why}"), 4000),
-            );
+            toasts.write(Toast::error(
+                format!("Could not list the lobby: {why}"),
+                4000,
+            ));
         }
         None => {}
     }
@@ -361,9 +373,10 @@ pub(super) fn report(
         if lobby.fetching == Some(track) {
             lobby.fetching = None;
         }
-        toasts.write(
-            Toast::success(format!("Got the track {}", maps::name(track)), 2500),
-        );
+        toasts.write(Toast::success(
+            format!("Got the track {}", maps::name(track)),
+            2500,
+        ));
     }
     if let Some(why) = map_failed {
         warn!("{why}");
@@ -436,9 +449,7 @@ pub(super) fn report(
             }
             for was in &lobby.roster {
                 if members.iter().all(|now| now.key != was.key) {
-                    toasts.write(
-                        Toast::warning(format!("{} left", was.label), 3000),
-                    );
+                    toasts.write(Toast::warning(format!("{} left", was.label), 3000));
                 }
             }
         }
@@ -510,12 +521,10 @@ pub(super) fn report(
                 race.characters,
                 net.names,
             );
-            toasts.write(
-                Toast::error(
-                    format!("Out of sync with player {} (tick {})", d.slot, d.tick),
-                    8000,
-                ),
-            );
+            toasts.write(Toast::error(
+                format!("Out of sync with player {} (tick {})", d.slot, d.tick),
+                8000,
+            ));
         }
     }
     for slot in answers {
@@ -524,9 +533,7 @@ pub(super) fn report(
     if let Some(why) = failed {
         // Back to where we started: no lobby, no race.
         lobby.close(&mut race_on);
-        toasts.write(
-            Toast::error(format!("Left the lobby: {why}"), 5000),
-        );
+        toasts.write(Toast::error(format!("Left the lobby: {why}"), 5000));
     }
 }
 
@@ -536,6 +543,12 @@ pub(super) const PING_SMOOTHING: f32 = 0.4;
 /// Toasts what the host told everyone. (A cup's standings are several lines, which take longer
 /// to read.)
 fn announce(toasts: &mut MessageWriter<Toast>, text: String) {
-    let ms = 3000 + 1500 * text.lines().filter(|l| !l.is_empty()).count().saturating_sub(1) as u64;
+    let ms = 3000
+        + 1500
+            * text
+                .lines()
+                .filter(|l| !l.is_empty())
+                .count()
+                .saturating_sub(1) as u64;
     toasts.write(Toast::new(text, ms).color(ANNOUNCE_COLOR));
 }

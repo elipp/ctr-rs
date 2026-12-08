@@ -226,14 +226,15 @@ impl Sounds {
     /// track `id` plays.
     pub fn podium(&self, id: u16) {
         let mut sounds = self.lock();
-        silence(&mut sounds);
+        silence(&mut sounds, true);
         sounds.play_xa(loader::xa::Category::Music, id);
     }
 
-    /// The loading screen comes in before a race: the music and the sounds of what was shown stop.
-    /// (The race starts its own again at its go, as at any start.)
+    /// The loading screen comes in before a race: the music and the sounds of what was shown stop,
+    /// but the menu's, whose take may have started the race. (The race starts its own again at
+    /// its go, as at any start.)
     pub fn silence(&self) {
-        silence(&mut self.lock());
+        silence(&mut self.lock(), false);
     }
 
     /// The podium is over: its music stops. (A race starts its own again, as at its start.)
@@ -248,9 +249,10 @@ impl Sounds {
     }
 }
 
-/// Every sound, the songs and the XA stop, and the music's state is forgotten.
-fn silence(sounds: &mut Howl) {
-    sounds.stop_all(true, true, true);
+/// Every sound (the menu's too with `menu`), the songs and the XA stop, and the music's state is
+/// forgotten.
+fn silence(sounds: &mut Howl, menu: bool) {
+    sounds.stop_all(true, true, menu);
     sounds.stop_xa();
     sounds.clear_voicelines();
     sounds.clear_state();

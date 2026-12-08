@@ -511,11 +511,20 @@ impl Plugin for ConfigPlugin {
         app.add_systems(Startup, (no_gpu_clustering, recommended_relays))
             .add_systems(
                 Update,
-                (apply, present_mode, window_mode, net_transport, msaa),
+                (apply, present_mode, net_transport, msaa),
             )
+            // Before `pixel::Follow` in the same frame: a size the app sets sends no
+            // `WindowResized`, so only `follow` makes every camera on the window measure it
+            // again. A frame in between lets some cameras (any whose projection changed) see the
+            // new size and others the old, and Bevy sizes a target's colour and depth textures
+            // by whichever camera comes first, mismatched.
+            .add_systems(PreUpdate, window_mode.before(crate::pixel::Follow))
             .add_observer(new_camera_defaults);
         #[cfg(not(target_arch = "wasm32"))]
-        app.add_systems(Update, (fullscreen_key, window_size.after(window_mode)));
+        app.add_systems(Update, fullscreen_key).add_systems(
+            PreUpdate,
+            window_size.after(window_mode).before(crate::pixel::Follow),
+        );
     }
 }
 

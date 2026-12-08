@@ -24,7 +24,7 @@ fn race_on(id: LevelId, players: usize, patch: impl FnOnce(&mut Level)) -> Optio
     let dram = DramFile::parse(&b.big.read(&mut b.disc, idx.get()).unwrap()).unwrap();
     let mut level = Level::parse(&dram).unwrap();
     patch(&mut level);
-    let objects = Objects::new(&level, &dram);
+    let objects = Objects::new(&level, &dram, Default::default());
     let specs: Vec<KartSpec> = (0..players)
         .map(|slot| KartSpec {
             character: slot,

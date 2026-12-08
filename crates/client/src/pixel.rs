@@ -82,6 +82,10 @@ pub const HUD_ORDER: isize = PRESENT_ORDER + 20;
 /// the toasts): over every player's HUD, which has cameras of their own.
 pub const UI_ORDER: isize = PRESENT_ORDER + 50;
 
+/// Where every camera measures its target again: what changes the window's size goes before it.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Follow;
+
 /// The image that the scene's cameras draw into, while the scale is not 1.
 #[derive(Resource, Default)]
 struct Target(Option<Handle<Image>>);
@@ -98,7 +102,7 @@ impl Plugin for PixelPlugin {
         });
         // (The browser has no pixel scale, the page's `render-scale` sizes the canvas instead: the
         // scale is 1 there, and the picture is only for a split screen.)
-        app.init_resource::<Target>().add_systems(PreUpdate, follow);
+        app.init_resource::<Target>().add_systems(PreUpdate, follow.in_set(Follow));
     }
 }
 
@@ -205,7 +209,7 @@ fn follow(
     mut commands: Commands,
     default_ui: Query<Entity, With<IsDefaultUiCamera>>,
     drive: Option<Res<crate::drive::Drive>>,
-    mut last: Local<Option<(UVec2, u32, f32, bool)>>,
+    mut last: Local<Option<(UVec2, UVec2, u32, f32, bool)>>,
 ) {
     let Ok(window) = windows.single() else {
         return;
@@ -220,7 +224,9 @@ fn follow(
     // that they do not share.
     let split = drive.is_some_and(|d| d.views().len() > 1);
     let on = scale > 1 || split;
-    let key = (wanted.physical, scale, window.scale_factor(), on);
+    // The window's own size too: at a scale, a new one can leave the picture's as it was, and the
+    // cameras on the window must still measure it again.
+    let key = (window.physical_size(), wanted.physical, scale, window.scale_factor(), on);
     let moved = *last != Some(key);
     *last = Some(key);
 

@@ -24,7 +24,7 @@ pub(super) struct Countdown {
     pub(super) at: f32,
 }
 
-/// The counted part of a countdown, as the lobby was told it: what it ends in, and when
+/// A countdown as the lobby was told it: what it ends in, and when
 /// (`Time<Real>` seconds). Whatever drops [`Lobby::countdown`] calls it off for everyone here.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Told {
@@ -59,7 +59,7 @@ pub(super) fn countdown(mut lobby: ResMut<Lobby>, config: Res<Config>, time: Res
         }
         lobby.countdown = Some(c);
     }
-    let wanted = lobby.countdown.as_ref().filter(|c| c.left <= COUNTDOWN_SECONDS).map(|c| {
+    let wanted = lobby.countdown.as_ref().map(|c| {
         let (track, restart) = match c.then {
             Then::Start { track, .. } => (track, false),
             Then::Restart { track, .. } => (track, true),

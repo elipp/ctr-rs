@@ -155,7 +155,7 @@ impl Plugin for SpeedometerPlugin {
     }
 }
 
-fn toggle(
+pub(crate) fn toggle(
     keys: Res<ButtonInput<KeyCode>>,
     pads: crate::drive::Pads,
     config: Res<Config>,
