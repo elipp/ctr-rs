@@ -51,7 +51,7 @@ use crate::race_on::{CurrentRace, RaceOn};
 
 use commands::{pause_key, run, say};
 use countdown::{COUNTDOWN_SECONDS, Countdown, Then, countdown};
-use cup::{BETWEEN_RACES_SECONDS, Finisher, Series};
+use cup::{BETWEEN_RACES_SECONDS, Finisher, Series, Who};
 pub use hud::spawn_waiting;
 pub(crate) use hud::spawn_starting;
 use hud::waiting;
@@ -493,6 +493,50 @@ impl Lobby {
             self.series = Some(series);
             self.count_down(Then::Start { track, laps }, now, BETWEEN_RACES_SECONDS);
         }
+    }
+
+    /// `/debug standings`: made-up standings after race 2 of 4, the players and bots to a full
+    /// grid, and the countdown to the next race, here only.
+    fn spoof_standings(&mut self, now: f32) {
+        let seed = cup::random_seed(now);
+        let rows = self.rows();
+        let taken: Vec<u8> = rows.iter().map(|row| row.character).collect();
+        let free = (0..crate::CHARACTERS.len() as u8).filter(|c| !taken.contains(c));
+        let bots = (0..race::MAX_KARTS.saturating_sub(rows.len()) as u8)
+            .zip(free)
+            .map(|(bot, character)| (Who::Bot(bot), format!("Bot {}", bot + 1), character));
+        let mut totals: Vec<net::Score> = (rows.into_iter())
+            .map(|row| (Who::Player(row.id, row.seat), row.name, row.character))
+            .chain(bots)
+            .enumerate()
+            .map(|(i, (who, name, character))| net::Score {
+                id: who.id(),
+                seat: who.seat(),
+                name,
+                character,
+                points: (seed >> (i * 4)) as u32 % 16,
+            })
+            .collect();
+        totals.sort_by_key(|s| std::cmp::Reverse(s.points));
+        let gained = (totals.iter().zip([9, 6, 3, 1].into_iter().chain(std::iter::repeat(0))))
+            .map(|(s, points)| net::Score { points, ..s.clone() })
+            .collect();
+        let tracks = maps::cycle();
+        let track = tracks[(seed % tracks.len() as u64) as usize];
+        self.standings = Some(net::Standings {
+            cup: "Spoof".into(),
+            race: 1,
+            races: 4,
+            gained,
+            totals,
+            next: Some((track, maps::name(track))),
+            stopped: false,
+        });
+        self.starting = Some(Starting {
+            track,
+            restart: false,
+            at: now + BETWEEN_RACES_SECONDS as f32,
+        });
     }
 
     /// Whether `/cup pause` is in effect, in a race or between the races of a cup.

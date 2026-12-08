@@ -161,6 +161,8 @@ pub enum Action {
     /// (Debug) End the race now, as if the karts had finished in a random order (the host's;
     /// a cup scores it).
     DebugRanking,
+    /// (Debug) Show made-up standings of a cup, with the countdown to its next race, here only.
+    DebugStandings,
     /// (Debug) Switch between the race and the fly-through viewer with the collision probe
     /// (`main.rs`).
     DebugViewer,
@@ -817,6 +819,7 @@ impl Action {
             "viewer" => Ok(Action::DebugViewer),
             "podium" => Action::podium(rest),
             "ranking" => Ok(Action::DebugRanking),
+            "standings" => Ok(Action::DebugStandings),
             "hud" => match rest {
                 "" => Ok(Action::DebugHud(None)),
                 "on" => Ok(Action::DebugHud(Some(true))),

@@ -673,6 +673,14 @@ pub(super) fn run(
                 lobby.race_over(players, &finishers, now);
                 continue;
             }
+            Action::DebugStandings => {
+                if lobby.is_open() {
+                    lobby.spoof_standings(now);
+                } else {
+                    logs.write(Log::error("Not in a lobby"));
+                }
+                continue;
+            }
             Action::Practice(_)
             | Action::DebugAddWeapon(_)
             | Action::DebugSetWumpa(_)
