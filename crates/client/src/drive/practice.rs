@@ -148,6 +148,7 @@ pub(super) fn input(
     menu: Res<crate::pause::PauseMenu>,
     mut actions: MessageReader<crate::command::Action>,
     mut practice: ResMut<Practice>,
+    lobby: Option<Res<crate::lobby::Lobby>>,
 ) {
     for action in actions.read() {
         if let crate::command::Action::Practice(ask) = action {
@@ -163,7 +164,12 @@ pub(super) fn input(
     if pressed(Control::SetPoint, GamepadButton::LeftThumb) {
         practice.wants = Some(PracticeAsk::SetPoint);
     }
-    if pressed(Control::RunUp, GamepadButton::RightThumb) {
+    // (In a lobby, which has no practice, the button is the scoreboard's.)
+    let run_up = match lobby.is_some_and(|l| l.is_open()) {
+        true => config.controls.just_pressed(Control::RunUp, &keys),
+        false => pressed(Control::RunUp, GamepadButton::RightThumb),
+    };
+    if run_up {
         practice.wants = Some(PracticeAsk::RunUp);
     }
 }

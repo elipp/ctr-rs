@@ -28,8 +28,9 @@ pub use race::MAX_LAPS;
 /// first four of the race get points).
 pub const SCORED_PLACES: usize = 4;
 
-/// The pause between the end of a race of a cup and the start of the next.
-pub const BETWEEN_RACES_SECONDS: u32 = 5;
+/// The pause between the end of a race of a cup and the start of the next: the standings, with
+/// the countdown over them.
+pub const BETWEEN_RACES_SECONDS: u32 = 9;
 
 /// Whether a cup can be called that: `/cup start` reads its name as one word.
 pub fn valid_name(name: &str) -> bool {

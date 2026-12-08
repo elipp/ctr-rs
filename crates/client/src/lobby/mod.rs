@@ -53,6 +53,7 @@ use commands::{pause_key, run, say};
 use countdown::{COUNTDOWN_SECONDS, Countdown, Then, countdown};
 use cup::{BETWEEN_RACES_SECONDS, Finisher, Series};
 pub use hud::spawn_waiting;
+pub(crate) use hud::spawn_starting;
 use hud::waiting;
 pub(crate) use progress::SPECTATE_BUFFER;
 use placing::placing;
@@ -410,9 +411,8 @@ impl Lobby {
         self.roster_seen = false;
     }
 
-    /// Starts counting `then` down from [`COUNTDOWN_SECONDS`].
+    /// Starts counting `then` down from `seconds`, which everyone sees all of.
     fn count_down(&mut self, then: Then, now: f32, seconds: u32) {
-        // (A long wait is announced by whoever starts it; `countdown` tells the last seconds.)
         self.countdown = Some(Countdown {
             then,
             left: seconds,

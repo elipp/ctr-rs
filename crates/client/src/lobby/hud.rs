@@ -32,9 +32,12 @@ const ENDING_FLASH_SECONDS: u32 = 10;
 /// How often the label blinks: a second on, a second off.
 pub(super) const BLINK_SECONDS: f32 = 1.0;
 
-/// The countdown to a race of the lobby ([`Lobby::starting`]), in the searching label's place.
+/// The countdown to a race of the lobby ([`Lobby::starting`]), in the searching label's place,
+/// or over the cup's standings (`scoreboard.rs`), which hide the one in its band while they show it.
 #[derive(Component)]
-pub(super) struct StartingHud;
+pub(crate) struct StartingHud {
+    in_table: bool,
+}
 
 /// Its lines: the seconds, then the track.
 #[derive(Component)]
@@ -58,45 +61,62 @@ pub fn spawn_waiting(mut commands: Commands) {
         ],
     ));
     spawn_label(&mut commands, EndingHud, "");
-    commands.spawn((
-        StartingHud,
-        Visibility::Hidden,
-        Node {
-            row_gap: Val::Px(8.0),
-            ..Band::Countdown.node()
+    spawn_starting(&mut commands, None);
+}
+
+/// The countdown's label: in its band, or first in `table` (the standings' node).
+pub(crate) fn spawn_starting(commands: &mut Commands, table: Option<Entity>) {
+    let node = match table {
+        None => Band::Countdown.node(),
+        Some(_) => Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            padding: UiRect::bottom(Val::Px(12.0)),
+            ..default()
         },
-        Pickable::IGNORE,
-        children![
-            (
-                StartingLine::Seconds,
-                CtrText::new("", Font::Large, Gradient::ORANGE).fixed(hud::PIXEL),
-                Pickable::IGNORE,
-            ),
-            (
-                StartingLine::Track,
-                CtrText::new("", Font::Middle, Gradient::WHITE).fixed(hud::PIXEL),
-                Pickable::IGNORE,
-            ),
-        ],
-    ));
+    };
+    let label = commands
+        .spawn((
+            StartingHud { in_table: table.is_some() },
+            Visibility::Hidden,
+            Node { row_gap: Val::Px(8.0), ..node },
+            Pickable::IGNORE,
+            children![
+                (
+                    StartingLine::Seconds,
+                    CtrText::new("", Font::Large, Gradient::ORANGE).fixed(hud::PIXEL),
+                    Pickable::IGNORE,
+                ),
+                (
+                    StartingLine::Track,
+                    CtrText::new("", Font::Middle, Gradient::WHITE).fixed(hud::PIXEL),
+                    Pickable::IGNORE,
+                ),
+            ],
+        ))
+        .id();
+    if let Some(table) = table {
+        commands.entity(label).insert(ChildOf(table));
+    }
 }
 
 /// How often the countdown changes colour, a second: retail's 30 (every frame) looks off here.
-const FLASH_HZ: f32 = 10.0;
+const FLASH_HZ: f32 = 5.0;
 
 /// Shows the countdown to a race, flashing orange and white as retail's text does.
 pub(super) fn starting(
     lobby: Res<Lobby>,
     time: Res<Time<Real>>,
-    mut label: Query<&mut Visibility, With<StartingHud>>,
+    mut labels: Query<(&StartingHud, &mut Visibility)>,
     mut lines: Query<(&StartingLine, &mut CtrText)>,
 ) {
     let now = time.elapsed_secs();
     let left = lobby.starting.map(|s| (s, (s.at - now).ceil())).filter(|&(_, left)| left > 0.0);
-    for mut visibility in &mut label {
+    let in_table = labels.iter().any(|(label, _)| label.in_table);
+    for (label, mut visibility) in &mut labels {
         visibility.set_if_neq(match left {
-            Some(_) => Visibility::Inherited,
-            None => Visibility::Hidden,
+            Some(_) if label.in_table || !in_table => Visibility::Inherited,
+            _ => Visibility::Hidden,
         });
     }
     let Some((starting, left)) = left else {
