@@ -237,7 +237,10 @@ pub fn spawn<R: HasAccordion>(
     list: &Accordion,
     font_size: f32,
 ) -> Entity {
-    let font = TextFont::from_font_size(font_size);
+    let font = TextFont {
+        font: crate::font::MONO.into(),
+        ..TextFont::from_font_size(font_size)
+    };
     let line = font_size * LINE;
     let lines = commands
         .spawn((

@@ -750,6 +750,8 @@ const SHADOW: Color = Color::srgba(0.0, 0.0, 0.0, 0.5);
 struct Shown {
     items: Vec<Entry>,
     title: String,
+    /// Under the title, as the lobby's countdown has the track under it: Play solo's track.
+    subtitle: Option<String>,
 }
 
 /// The items, which scroll when they do not fit.
@@ -1669,7 +1671,7 @@ fn show(
     (lobby, race_on, players): (Res<Lobby>, Res<RaceOn>, Res<crate::drive::LocalPlayers>),
     public: Res<PublicLobbies>,
     (config, last): (Res<Config>, Res<crate::last_input::LastInput>),
-    (size, fonts): (Res<TexelSize>, Res<Fonts>),
+    (size, fonts, level): (Res<TexelSize>, Res<Fonts>, Res<LevelNumber>),
     mut art: Art,
     shown: Query<(Entity, &Shown)>,
     rows: Query<(&Row, &Children, &ComputedNode, &UiGlobalTransform)>,
@@ -1699,12 +1701,17 @@ fn show(
 ) {
     let wanted = menu.open.then(|| {
         let (title, items) = items(&lobby, &race_on, &menu, &public, &config, players.0);
-        Shown { items, title }
+        let subtitle =
+            (menu.view == View::PlaySolo).then(|| crate::maps::name(level.0).to_uppercase());
+        Shown { items, title, subtitle }
     });
     let current = shown.single().ok();
     let stale = match (&wanted, current) {
         (Some(wanted), Some((_, current))) => {
-            size.is_changed() || wanted.items != current.items || wanted.title != current.title
+            size.is_changed()
+                || wanted.items != current.items
+                || wanted.title != current.title
+                || wanted.subtitle != current.subtitle
         }
         (None, None) => false,
         _ => true,
@@ -1974,6 +1981,7 @@ fn spawn(
 ) {
     let items = shown.items.clone();
     let title = shown.title.clone();
+    let subtitle = shown.subtitle.clone();
     // The whole window, to put the panel in its middle. Over the console.
     let root = commands
         .spawn((
@@ -1990,6 +1998,16 @@ fn spawn(
         ))
         .id();
     let panel = spawn_panel(commands, root, size, &title);
+    if let Some(subtitle) = &subtitle {
+        commands.spawn((
+            ChildOf(panel),
+            CtrText::new(subtitle, Font::Middle, Gradient::WHITE),
+            Node {
+                margin: UiRect::bottom(size.y(TITLE_GAP)),
+                ..default()
+            },
+        ));
+    }
     if let Some(list) = about {
         spawn_about(commands, panel, list, size);
     }

@@ -19,7 +19,7 @@ use render::font::Font;
 use render::portraits::{HEIGHT, WIDTH};
 
 use crate::controls::Control;
-use crate::font::CtrText;
+use crate::font::{CtrText, TexelSize};
 use crate::lobby::Lobby;
 use crate::lobby::cup::Who;
 use crate::portrait_row::{DIRECT, HIGHLIGHT, Portraits, portrait_rect, portraits};
@@ -185,6 +185,8 @@ struct Slide {
     /// 1 right as it gained places, down to 0: how far it sticks out.
     pop: f32,
     moved: bool,
+    /// The table's [`scale`].
+    scale: f32,
 }
 
 /// A place's number, in the colour of the line on it before and after the [`Slide`]s.
@@ -281,6 +283,14 @@ struct Shown {
     until: f32,
     /// Whether the countdown to the cup's next race was on: its end takes the standings down.
     counting: bool,
+    /// The [`scale`] it was built at.
+    scale: f32,
+}
+
+/// How much bigger than its sizes in pixels the table is drawn: they are for a window whose 2D art
+/// has the HUD's texels ([`crate::hud::PIXEL`]), and it grows with the window as the menus do.
+fn scale(size: &TexelSize) -> f32 {
+    size.0.y / crate::hud::PIXEL.y
 }
 
 /// Space or Back (Escape, Backspace; Triangle or Circle) takes a board that is up down, and is used
@@ -332,6 +342,7 @@ fn show(
     textures: Res<crate::Textures>,
     mut images: ResMut<Assets<Image>>,
     loaded: Option<Res<Portraits>>,
+    size: Res<TexelSize>,
     boards: Query<Entity, With<Scoreboard>>,
     mut shown: Local<Shown>,
 ) {
@@ -364,7 +375,8 @@ fn show(
     } else {
         None
     };
-    if table == shown.table {
+    let k = scale(&size);
+    if table == shown.table && k == shown.scale {
         return;
     }
     for board in &boards {
@@ -377,9 +389,10 @@ fn show(
             &textures.vram,
             &mut images,
         );
-        spawn(&mut commands, table, &image, now);
+        spawn(&mut commands, table, &image, now, k);
     }
     shown.table = table;
+    shown.scale = k;
 }
 
 /// Whether the countdown the lobby shows is to the next race of its cup's standings.
@@ -596,7 +609,9 @@ fn drivers(lobby: &Lobby, race_on: &crate::race_on::RaceOn) -> Vec<Driver> {
         .collect()
 }
 
-fn spawn(commands: &mut Commands, table: &Table, image: &Handle<Image>, now: f32) {
+/// `k`: the [`scale`].
+fn spawn(commands: &mut Commands, table: &Table, image: &Handle<Image>, now: f32, k: f32) {
+    let px = move |v: f32| Val::Px(v * k);
     // The countdown over the table, the two centered as one, whatever their size.
     let outer = commands
         .spawn((
@@ -624,10 +639,10 @@ fn spawn(commands: &mut Commands, table: &Table, image: &Handle<Image>, now: f32
             Node {
                 flex_direction: FlexDirection::Column,
                 padding: UiRect {
-                    top: Val::Px(TITLE_ABOVE),
-                    ..UiRect::all(Val::Px(16.0))
+                    top: px(TITLE_ABOVE),
+                    ..UiRect::all(px(16.0))
                 },
-                row_gap: Val::Px(LINE_GAP),
+                row_gap: px(LINE_GAP),
                 ..default()
             },
             BackgroundColor(BACKGROUND),
@@ -635,14 +650,15 @@ fn spawn(commands: &mut Commands, table: &Table, image: &Handle<Image>, now: f32
             ChildOf(outer),
         ))
         .id();
-    let title = text(commands, root, &table.title, TITLE_SIZE, Color::WHITE, None);
-    commands.entity(title).entry::<Node>().and_modify(|mut node| {
-        node.margin.bottom = Val::Px(TITLE_BELOW);
+    let title = text(commands, root, &table.title, TITLE_SIZE * k, Color::WHITE, None);
+    let below = px(TITLE_BELOW);
+    commands.entity(title).entry::<Node>().and_modify(move |mut node| {
+        node.margin.bottom = below;
     });
     let line_node = || Node {
-        height: Val::Px(LINE_HEIGHT),
+        height: px(LINE_HEIGHT),
         align_items: AlignItems::Center,
-        column_gap: Val::Px(8.0),
+        column_gap: px(8.0),
         ..default()
     };
     let color_of = |line: &Line| match line.character {
@@ -666,9 +682,9 @@ fn spawn(commands: &mut Commands, table: &Table, image: &Handle<Image>, now: f32
             commands,
             row,
             &line.place.to_string(),
-            FONT_SIZE,
+            FONT_SIZE * k,
             if now >= reorder_at { after } else { color },
-            Some(PLACE_WIDTH),
+            Some(PLACE_WIDTH * k),
         );
         commands.entity(place).insert(PlaceColor {
             before: color,
@@ -687,11 +703,12 @@ fn spawn(commands: &mut Commands, table: &Table, image: &Handle<Image>, now: f32
                 y: if moved { line.to } else { i } as f32,
                 pop: 0.0,
                 moved,
+                scale: k,
             });
         }
         let portrait = Node {
-            width: Val::Px(PORTRAIT_WIDTH),
-            height: Val::Px(LINE_HEIGHT),
+            width: px(PORTRAIT_WIDTH),
+            height: px(LINE_HEIGHT),
             ..default()
         };
         match line.character {
@@ -710,15 +727,15 @@ fn spawn(commands: &mut Commands, table: &Table, image: &Handle<Image>, now: f32
         for (column, cell) in table.columns.iter().zip(&line.cells) {
             let color = if column.dim { DIM } else { color };
             if let Some(points) = line.points.filter(|_| *column == POINTS) {
-                spawn_points(commands, parent, points, color, now);
+                spawn_points(commands, parent, points, color, now, k);
                 continue;
             }
-            let cell = text(commands, parent, cell, FONT_SIZE, color, Some(column.width));
+            let cell = text(commands, parent, cell, FONT_SIZE * k, color, Some(column.width * k));
             if let Some(relayed) = line.route.filter(|_| *column == PING) {
                 let (route, tint) = if relayed { (" R", HIGHLIGHT) } else { (" D", DIRECT) };
                 commands.spawn((
                     TextSpan::new(route),
-                    TextFont::from_font_size(FONT_SIZE),
+                    TextFont::from_font_size(FONT_SIZE * k),
                     TextColor(tint),
                     ChildOf(cell),
                 ));
@@ -726,14 +743,14 @@ fn spawn(commands: &mut Commands, table: &Table, image: &Handle<Image>, now: f32
         }
     }
     if let Some(footer) = &table.footer {
-        text(commands, root, footer, FONT_SIZE, DIM, None);
+        text(commands, root, footer, FONT_SIZE * k, DIM, None);
     }
     if let Some(hint) = &table.hint {
         let corner = commands
             .spawn((
                 Node {
                     align_self: AlignSelf::FlexEnd,
-                    padding: UiRect::top(Val::Px(8.0)),
+                    padding: UiRect::top(px(8.0)),
                     ..default()
                 },
                 Pickable::IGNORE,
@@ -741,8 +758,7 @@ fn spawn(commands: &mut Commands, table: &Table, image: &Handle<Image>, now: f32
             ))
             .id();
         commands.spawn((
-            CtrText::new(hint, Font::Middle, crate::toast::gradient(DIM))
-                .fixed(crate::toast::texel_size(FONT_SIZE)),
+            CtrText::new(hint, Font::Middle, crate::toast::gradient(DIM)),
             Pickable::IGNORE,
             ChildOf(corner),
         ));
@@ -751,12 +767,19 @@ fn spawn(commands: &mut Commands, table: &Table, image: &Handle<Image>, now: f32
 
 /// A [`POINTS`] cell in `parent`: the total in `color`, the race's points still to count in gold
 /// after it.
-fn spawn_points(commands: &mut Commands, parent: Entity, points: Points, color: Color, now: f32) {
+fn spawn_points(
+    commands: &mut Commands,
+    parent: Entity,
+    points: Points,
+    color: Color,
+    now: f32,
+    k: f32,
+) {
     let (total, gained) = points.texts(now);
     let cell = commands
         .spawn((
             Node {
-                width: Val::Px(POINTS.width),
+                width: Val::Px(POINTS.width * k),
                 align_items: AlignItems::Center,
                 ..default()
             },
@@ -767,7 +790,7 @@ fn spawn_points(commands: &mut Commands, parent: Entity, points: Points, color: 
     let total_box = commands
         .spawn((
             Node {
-                width: Val::Px(TOTAL_WIDTH),
+                width: Val::Px(TOTAL_WIDTH * k),
                 justify_content: JustifyContent::FlexEnd,
                 ..default()
             },
@@ -777,14 +800,14 @@ fn spawn_points(commands: &mut Commands, parent: Entity, points: Points, color: 
         .id();
     commands.spawn((
         PointsText::Total(points),
-        CtrText::new(total, Font::Large, crate::toast::gradient(color)).fixed(POINTS_TEXEL),
+        CtrText::new(total, Font::Large, crate::toast::gradient(color)).fixed(POINTS_TEXEL * k),
         Pickable::IGNORE,
         ChildOf(total_box),
     ));
     commands.spawn((
         PointsText::Gained(points),
         CtrText::new(gained.unwrap_or_default(), Font::Large, Tint::Gold.gradient())
-            .fixed(POINTS_TEXEL),
+            .fixed(POINTS_TEXEL * k),
         Pickable::IGNORE,
         ChildOf(cell),
     ));
@@ -824,8 +847,8 @@ fn slide(
         let target = if slide.moved { slide.to } else { slide.from } as f32;
         slide.y += (target - slide.y) * follow;
         slide.pop = (slide.pop - POP_DECAY * dt).max(0.0);
-        let top = Val::Px((slide.y - slide.from as f32) * (LINE_HEIGHT + LINE_GAP));
-        let left = Val::Px(slide.pop * POP_DISTANCE);
+        let top = Val::Px((slide.y - slide.from as f32) * (LINE_HEIGHT + LINE_GAP) * slide.scale);
+        let left = Val::Px(slide.pop * POP_DISTANCE * slide.scale);
         if node.top != top || node.left != left {
             node.top = top;
             node.left = left;

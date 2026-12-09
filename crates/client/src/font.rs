@@ -21,17 +21,41 @@ use render::font::{Font, FontAtlas, Gradient, Line};
 
 use crate::pad_glyph::{self, PadGlyph};
 
-/// Inconsolata Bold, which [`register_bold`] puts in.
+/// Inconsolata Bold, which [`register`] puts in.
 pub const BOLD: Handle<bevy::text::Font> = bevy::asset::uuid_handle!("3b6f1c52-8e0d-4a8f-9a4e-6c1d2f7b9e10");
 
 /// Inconsolata Bold's file, which [`BOLD`] is made from and pictures are drawn with (`banner.rs`).
 pub const BOLD_TTF: &[u8] = include_bytes!("../fonts/Inconsolata-Bold.ttf");
 
-/// Puts [`BOLD`] in the font assets.
-pub fn register_bold(fonts: &mut Assets<bevy::text::Font>) {
-    fonts
-        .insert(BOLD.id(), bevy::text::Font::from_bytes(BOLD_TTF.to_vec()))
-        .expect("the bold font's handle is free");
+/// The default font's file (`lib.rs`): Inconsolata Regular, or `CtrRsSans-Regular.ttf` (`tools/carve_font.py`).
+pub const REGULAR_TTF: &[u8] = INCONSOLATA_TTF;
+
+const INCONSOLATA_TTF: &[u8] = include_bytes!("../fonts/Inconsolata-Regular.ttf");
+
+/// A space's width in the default font, in its size: for text laid out a word at a time.
+pub fn space_em() -> f32 {
+    use ab_glyph::Font as _;
+    static SPACE: std::sync::LazyLock<f32> = std::sync::LazyLock::new(|| {
+        let font = ab_glyph::FontRef::try_from_slice(REGULAR_TTF).expect("the default font parses");
+        let units = font.units_per_em().expect("the default font has its em");
+        font.h_advance_unscaled(font.glyph_id(' ')) / units
+    });
+    *SPACE
+}
+
+/// Inconsolata Regular: monospaced, for text laid out by its character count (`accordion.rs`).
+pub const MONO: Handle<bevy::text::Font> = bevy::asset::uuid_handle!("8d2e4a71-5c3b-4f96-b1e8-2a7f0c9d6e43");
+
+/// Puts [`BOLD`] and [`MONO`] in the font assets.
+pub fn register(fonts: &mut Assets<bevy::text::Font>) {
+    for (handle, ttf) in [
+        (BOLD, BOLD_TTF),
+        (MONO, INCONSOLATA_TTF),
+    ] {
+        fonts
+            .insert(handle.id(), bevy::text::Font::from_bytes(ttf.to_vec()))
+            .expect("the font's handle is free");
+    }
 }
 
 /// The text's font in bold: Inconsolata Bold, at the same size and the rest as they were.

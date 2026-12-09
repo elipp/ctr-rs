@@ -12,7 +12,6 @@ use race::solo::{Ghost, Kind, Run};
 use score::{BoardId, Entry, Request, Response};
 
 use crate::command::Action;
-use crate::console::console;
 use crate::race_on::{CurrentRace, Phase, RaceOn};
 use crate::toast::Toast;
 
@@ -338,45 +337,18 @@ fn listed(
             continue;
         };
         let (name, board, _) = tops.0.remove(i);
-        let kind = kind_name(board.kind);
         let response = response.map_err(|e| e.to_string()).and_then(|r| r);
-        match &response {
-            Ok(Response::Top(top)) => {
-                board_shown.loaded(title(&name, board), top, time.elapsed_secs())
-            }
-            _ => board_shown.failed(),
-        }
         match response {
-            Ok(Response::Top(top)) if top.is_empty() => {
-                console!("{kind}, {name}: nobody on the board yet")
-            }
             Ok(Response::Top(top)) => {
-                console!("{kind}, {name}, {} laps:", board.laps);
-                for entry in &top {
-                    let mut line = format!(
-                        "{:>3}. {}  {}  {}",
-                        entry.rank,
-                        race::clock::time(entry.final_ms),
-                        who(entry),
-                        date(entry.at)
-                    );
-                    if entry.perfect {
-                        line += "  perfect";
-                    }
-                    if entry.suspect {
-                        line += "  suspect";
-                    }
-                    if is_ours(entry) {
-                        line += "  (you)";
-                    }
-                    console!("{line}");
-                }
+                board_shown.loaded(title(&name, board), &top, time.elapsed_secs())
             }
             Ok(other) => {
                 warn!("the score server answered a top with {other:?}");
+                board_shown.failed();
                 toasts.write(Toast::error("The board answered nonsense", 3000));
             }
             Err(e) => {
+                board_shown.failed();
                 toasts
                     .write(Toast::error(format!("Could not reach the board: {e}"), 5000));
             }

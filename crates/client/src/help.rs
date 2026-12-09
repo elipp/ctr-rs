@@ -21,8 +21,9 @@ const DISMISS: Prompt = Prompt::new(PadGlyph::Triangle, KeyCode::Space, "dismiss
 const PREVIOUS: Prompt = Prompt::new(PadGlyph::DpadLeft, KeyCode::PageDown, "previous");
 const NEXT: Prompt = Prompt::new(PadGlyph::DpadRight, KeyCode::PageUp, "next");
 
-/// The widest the box gets, of the window's width: the paragraphs wrap to it.
-const WIDTH_VW: f32 = 60.0;
+/// The widest a paragraph gets, of the window's width. On the paragraphs, not the box: the footer
+/// may be wider, and would stick out of a box held narrower, off centre.
+const WIDTH_VW: f32 = 46.0;
 /// In texels: between a subtitle and its paragraph, between sections, and above the footer.
 const SUBTITLE_GAP: usize = 2;
 const SECTION_GAP: usize = 7;
@@ -163,7 +164,7 @@ impl Page {
                 let mut sections = vec![
                 (
                     "QUICK PLAY",
-                    "You can find {blue}Quick play{/} in {blue}Menu → Multiplayer{/}. This option puts you into the \
+                    "You can find {blue}Quick play{/} in {blue}Menu -> Multiplayer{/}. This option puts you into the \
                         matchmaking queue. Casual only - competitive mode with MMR is not implemented yet."
                         .into(),
                 ),
@@ -525,8 +526,7 @@ fn spawn_paragraph(
                 Node {
                     flex_wrap: FlexWrap::Wrap,
                     align_items: AlignItems::Center,
-                    // (A space of Inconsolata, whose every character is half an em.)
-                    column_gap: Val::Px(font_px / 2.0),
+                    column_gap: Val::Px(font_px * crate::font::space_em()),
                     min_height: Val::Px(font_px * LINE_HEIGHT),
                     ..default()
                 },
@@ -566,9 +566,7 @@ fn spawn(
         )
     });
     let (root, panel, rows) =
-        crate::rect_menu::spawn_centered(commands, size, page.title(), version, |node| {
-            node.max_width = Val::Vw(WIDTH_VW);
-        });
+        crate::rect_menu::spawn_centered(commands, size, page.title(), version, |_| {});
     commands.entity(panel).insert(BackgroundColor(PANEL));
     commands
         .entity(root)
@@ -598,7 +596,7 @@ fn spawn(
         );
     // (Bevy's text: the game's font has capitals only, which read badly at length.)
     let font_px = size.0.y * crate::pause::FOOTER_TEXELS;
-    let font = crate::font::bold(TextFont::from_font_size(font_px));
+    let font = TextFont::from_font_size(font_px);
     for (n, (subtitle, paragraph)) in sections.iter().enumerate() {
         let gap = if n == 0 { 0 } else { SECTION_GAP };
         commands.spawn((
@@ -614,6 +612,7 @@ fn spawn(
                 Node {
                     margin: UiRect::top(size.y(SUBTITLE_GAP)),
                     flex_direction: FlexDirection::Column,
+                    max_width: Val::Vw(WIDTH_VW),
                     ..default()
                 },
                 ChildOf(rows),

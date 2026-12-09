@@ -44,6 +44,18 @@ pub fn spawn(
     subtitle: Option<CtrText>,
     place: impl FnOnce(&mut Node),
 ) -> (Entity, Entity) {
+    let (root, _, rows) = spawn_parts(commands, size, title, subtitle, place);
+    (root, rows)
+}
+
+/// [`spawn`]'s root, the panel in it, and the rows.
+fn spawn_parts(
+    commands: &mut Commands,
+    size: &TexelSize,
+    title: &str,
+    subtitle: Option<CtrText>,
+    place: impl FnOnce(&mut Node),
+) -> (Entity, Entity, Entity) {
     let mut node = Node {
         position_type: PositionType::Absolute,
         ..default()
@@ -72,7 +84,7 @@ pub fn spawn(
             },
         ))
         .id();
-    (root, rows)
+    (root, panel, rows)
 }
 
 /// [`spawn`] in the middle of the screen, in a layer over all of it. Not `left: 50%` and a
@@ -99,12 +111,12 @@ pub fn spawn_centered(
             Pickable::IGNORE,
         ))
         .id();
-    let (root, rows) = spawn(commands, size, title, subtitle, |node| {
+    let (root, panel, rows) = spawn_parts(commands, size, title, subtitle, |node| {
         node.position_type = PositionType::Relative;
         place(node);
     });
     commands.entity(root).insert(ChildOf(layer));
-    (layer, root, rows)
+    (layer, panel, rows)
 }
 
 /// The owner of a menu's items ([`spawn_items`]), which the pointer goes back to. The

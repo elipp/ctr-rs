@@ -293,10 +293,10 @@ pub fn run() {
         .resource_mut::<Assets<Font>>()
         .insert(
             AssetId::default(),
-            Font::from_bytes(include_bytes!("../fonts/Inconsolata-Regular.ttf").to_vec()),
+            Font::from_bytes(font::REGULAR_TTF.to_vec()),
         )
         .expect("the default font can be replaced");
-    font::register_bold(&mut app.world_mut().resource_mut());
+    font::register(&mut app.world_mut().resource_mut());
     icons::register(&mut app.world_mut().resource_mut());
     app.add_observer(icons::hover).add_observer(icons::unhover);
     pad_glyph::register(&mut app.world_mut().resource_mut());

@@ -286,10 +286,10 @@ fn level_audio(
     if !track.is_changed() && !stepped {
         return;
     }
-    let audio = map::is_map_id(track.1.0)
+    let map = map::is_map_id(track.1.0)
         .then(|| crate::maps::get(track.1.0))
-        .flatten()
-        .and_then(|m| m.audio.as_ref());
+        .flatten();
+    let audio = map.as_ref().and_then(|m| m.audio.as_ref());
     let count = audio.map_or(0, |a| a.soundtracks.len());
     if track.is_changed() {
         *chosen = 0;
