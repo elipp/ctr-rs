@@ -68,6 +68,8 @@ enum Line {
     Perfect,
     Final,
     Relic,
+    /// A time trial under N. Tropy's time, or N. Oxide's too (`race::trial`).
+    Ghosts,
     Best,
     OldBest,
     Submit,
@@ -157,6 +159,7 @@ fn panel(
                 line(Line::Perfect),
                 line(Line::Final),
                 line(Line::Relic),
+                line(Line::Ghosts),
                 line(Line::Best),
                 line(Line::OldBest),
                 line(Line::Submit),
@@ -177,6 +180,10 @@ fn panel(
         return;
     };
     let slot = race_on.get().map_or(0, |race| race.viewed());
+    let trial = race_on
+        .get()
+        .filter(|race| race.solo == Some(race::solo::Kind::TimeTrial))
+        .map(|race| (race.track, race.rules.laps));
     let total = sim.race.final_ms(slot).unwrap_or(0);
     let bonus = if end.perfect { race::PERFECT_BONUS_MS } else { 0 };
     // Retail's text flashes orange and white, a frame each.
@@ -200,6 +207,19 @@ fn panel(
             Line::Relic => (
                 end.relic.map(|tier| format!("{} RELIC AWARDED!", crate::laps::tier_name(tier).to_uppercase())),
                 end.relic.map_or(flash, crate::laps::tier_gradient),
+            ),
+            Line::Ghosts => (
+                trial.and_then(|(track, laps)| {
+                    let beaten = |ghost| race::trial::beaten(track, laps, ghost, total);
+                    if beaten(race::trial::Ghost::NOxide) {
+                        Some("N. TROPY AND N. OXIDE BEATEN!".to_string())
+                    } else if beaten(race::trial::Ghost::NTropy) {
+                        Some("N. TROPY BEATEN!".to_string())
+                    } else {
+                        None
+                    }
+                }),
+                flash,
             ),
             Line::Best => (end.new_best.then(|| "NEW HIGH SCORE!".to_string()), flash),
             Line::OldBest => (

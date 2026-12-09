@@ -109,7 +109,7 @@ pub(crate) fn load_level(id: u32, mode: instance::lev_init::LevMode) -> LevelDat
         }
     });
     debug!("level {id:#x} ({}): loaded from its track file", maps::name(id));
-    let (level, dram, images) = sim_level(map, id, mode);
+    let (level, dram, images) = sim_level(&map, id, mode);
     // A map brings its own level and texture pages; the shared ones are the disc's.
     let mut vram = Vram::default();
     for img in images {

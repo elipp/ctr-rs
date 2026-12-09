@@ -21,7 +21,8 @@ const DISMISS: Prompt = Prompt::new(PadGlyph::Triangle, KeyCode::Space, "dismiss
 const PREVIOUS: Prompt = Prompt::new(PadGlyph::DpadLeft, KeyCode::PageDown, "previous");
 const NEXT: Prompt = Prompt::new(PadGlyph::DpadRight, KeyCode::PageUp, "next");
 
-/// The widest the box gets, of the window's width: the paragraphs wrap to it.
+/// The widest a paragraph gets, of the window's width. On the paragraphs, not the box: the footer
+/// may be wider, and would stick out of a box held narrower, off centre.
 const WIDTH_VW: f32 = 46.0;
 /// In texels: between a subtitle and its paragraph, between sections, and above the footer.
 const SUBTITLE_GAP: usize = 2;
@@ -565,9 +566,7 @@ fn spawn(
         )
     });
     let (root, panel, rows) =
-        crate::rect_menu::spawn_centered(commands, size, page.title(), version, |node| {
-            node.max_width = Val::Vw(WIDTH_VW);
-        });
+        crate::rect_menu::spawn_centered(commands, size, page.title(), version, |_| {});
     commands.entity(panel).insert(BackgroundColor(PANEL));
     commands
         .entity(root)
@@ -613,6 +612,7 @@ fn spawn(
                 Node {
                     margin: UiRect::top(size.y(SUBTITLE_GAP)),
                     flex_direction: FlexDirection::Column,
+                    max_width: Val::Vw(WIDTH_VW),
                     ..default()
                 },
                 ChildOf(rows),

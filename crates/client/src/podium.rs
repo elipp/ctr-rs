@@ -485,7 +485,7 @@ fn model(source: &Source, need: Need) -> Result<Model, String> {
 
 /// Loads the podium with `places` on its steps, top first (none for an empty step).
 fn prepare(world: &World, places: [Option<Step>; 3]) -> Result<Coming, String> {
-    if crate::maps::get(LEVEL.0).is_none() {
+    if !crate::maps::exists(LEVEL.0) {
         return Err("Gem Stone Valley has not been made from the disc".into());
     }
     let LevelData {
@@ -660,7 +660,7 @@ fn leave(world: &mut World) {
         return;
     };
     // (A custom track can have been purged since.)
-    let level = if crate::maps::get(level).is_some() {
+    let level = if crate::maps::exists(level) {
         level
     } else {
         LevelId::DINGO_CANYON.0

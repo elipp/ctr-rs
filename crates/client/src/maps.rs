@@ -9,18 +9,20 @@
 //! never from our own maps or from what other players sent.
 
 use std::path::PathBuf;
-use std::sync::{Mutex, Once};
+use std::sync::{Arc, Mutex, Once};
 
 use map::{Map, builtin};
 
-/// A map that is loaded.
+/// A map there is. Only its file is kept: all of them decoded at once are hundreds of MB, which
+/// a phone swaps out or is killed for. [`get`] reads one when it is needed.
 struct Entry {
     id: u32,
     /// `Map::hash`, which tells two maps of the same id apart.
     hash: u64,
+    /// `Map::name`.
+    name: String,
     /// What a player who lacks the map is sent.
     file: File,
-    map: &'static Map,
 }
 
 /// Where the bytes of a map's file are.
@@ -36,6 +38,8 @@ enum File {
 /// live as long as the program, so that the rest of the viewer can hold on to them).
 static MAPS: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
 static LOADED: Once = Once::new();
+/// The map [`get`] read last, by id and hash: the track being raced is asked for again and again.
+static LAST: Mutex<Option<(u32, u64, Arc<Map>)>> = Mutex::new(None);
 /// Where the maps of the game's own tracks are.
 fn builtin_directory() -> PathBuf {
     crate::paths::builtin_maps()
@@ -92,8 +96,8 @@ pub fn load() {
                 maps.push(Entry {
                     id,
                     hash,
+                    name: map.name,
                     file: File::Disk(path),
-                    map: Box::leak(Box::new(map)),
                 });
             }
         }
@@ -110,21 +114,40 @@ pub fn load() {
                 Ok((id, hash, map)) => maps.push(Entry {
                     id,
                     hash,
+                    name: map.name,
                     file: File::Held(bytes),
-                    map: Box::leak(Box::new(map)),
                 }),
                 Err(e) => tell!("A kept track: {e}"),
             }
         }
-        maps.sort_by(|a, b| a.map.name.cmp(&b.map.name));
+        maps.sort_by(|a, b| a.name.cmp(&b.name));
         MAPS.lock().unwrap().extend(maps);
     });
 }
 
-/// The map that has the track number `id`.
-pub fn get(id: u32) -> Option<&'static Map> {
-    let maps = MAPS.lock().unwrap();
-    maps.iter().find(|e| e.id == id).map(|e| e.map)
+/// The map that has the track number `id`, read from its file unless it was the last one asked
+/// for. Hold it only while it is used.
+pub fn get(id: u32) -> Option<Arc<Map>> {
+    let hash = hash(id)?;
+    if let Some((_, _, map)) = LAST.lock().unwrap().as_ref().filter(|l| (l.0, l.1) == (id, hash)) {
+        return Some(map.clone());
+    }
+    let (hash, bytes) = file(id)?;
+    let map = match Map::from_bytes(&bytes) {
+        Ok(map) => Arc::new(map),
+        Err(e) => {
+            bevy::log::warn!("{}: {e}", name(id));
+            return None;
+        }
+    };
+    // (The one before goes as soon as nothing holds it.)
+    *LAST.lock().unwrap() = Some((id, hash, map.clone()));
+    Some(map)
+}
+
+/// Whether there is a map with the track number `id`, without reading it.
+pub fn exists(id: u32) -> bool {
+    MAPS.lock().unwrap().iter().any(|e| e.id == id)
 }
 
 /// The hash of the contents of the map `id`: a game track's too, whose map is made from the disc.
@@ -186,8 +209,8 @@ pub fn receive(id: u32, hash: u64, bytes: &[u8]) -> Result<(), String> {
     maps.push(Entry {
         id,
         hash,
+        name: map.name,
         file,
-        map: Box::leak(Box::new(map)),
     });
     Ok(())
 }
@@ -257,11 +280,11 @@ pub fn add(map: Map) -> Result<(u32, bool), String> {
     maps.push(Entry {
         id,
         hash,
+        name: map.name,
         file,
-        map: Box::leak(Box::new(map)),
     });
     // `cycle` lists the maps in this order.
-    maps.sort_by(|a, b| a.map.name.cmp(&b.map.name));
+    maps.sort_by(|a, b| a.name.cmp(&b.name));
     Ok((id, true))
 }
 
@@ -292,6 +315,7 @@ pub fn purge() -> Result<usize, String> {
     });
     #[cfg(target_arch = "wasm32")]
     crate::web::purge_maps();
+    *LAST.lock().unwrap() = None;
     // (They are taken again; they would only go stale here.)
     #[cfg(not(target_arch = "wasm32"))]
     let _ = std::fs::remove_dir_all(crate::paths::track_pictures());
@@ -340,7 +364,7 @@ pub fn name(id: u32) -> String {
     if let Some(name) = builtin::display_name(id) {
         return name.into();
     }
-    get(id).map_or_else(|| format!("level {id}"), |m| m.name.clone())
+    entry_name(id).unwrap_or_else(|| format!("level {id}"))
 }
 
 /// What a command calls the level `id`: the short name of a game's track (`dingo_canyon`), or a
@@ -349,7 +373,12 @@ pub fn slug(id: u32) -> String {
     if let Some(slug) = builtin::slug_of(id) {
         return slug.into();
     }
-    get(id).map_or_else(|| format!("{id:#x}"), |m| slugify(&m.name))
+    entry_name(id).map_or_else(|| format!("{id:#x}"), |n| slugify(&n))
+}
+
+fn entry_name(id: u32) -> Option<String> {
+    let maps = MAPS.lock().unwrap();
+    maps.iter().find(|e| e.id == id).map(|e| e.name.clone())
 }
 
 fn slugify(name: &str) -> String {
@@ -444,7 +473,7 @@ pub fn listing() -> Vec<String> {
 }
 
 fn slug_matches(id: u32, slug: &str) -> bool {
-    get(id).is_some_and(|m| slugify(&m.name) == slug)
+    entry_name(id).is_some_and(|n| slugify(&n) == slug)
 }
 
 /// The tracks `[` and `]` go through: the game's racing tracks, then the maps.
