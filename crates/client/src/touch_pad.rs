@@ -20,6 +20,7 @@ use bevy::window::PrimaryWindow;
 
 use crate::command::CommandLine;
 use crate::pad_glyph::{self, PadGlyph};
+use crate::scene::OutlivesScene;
 
 pub struct TouchPadPlugin;
 
@@ -92,6 +93,7 @@ fn spawn(
 
     // Under the menus and the console (`GlobalZIndex(i32::MAX - 4)` and up), over the HUD. Not
     // pickable: the touches are hit-tested in `press`, and the menus' own must reach them.
+    // Spawned once, so every node of it outlives a level change (`scene::world_scene`).
     let overlay = commands
         .spawn((
             Node {
@@ -102,6 +104,7 @@ fn spawn(
             },
             GlobalZIndex(i32::MAX - 5),
             Pickable::IGNORE,
+            OutlivesScene,
         ))
         .id();
     let corner = |left: bool, top: bool, side: f32| Node {
@@ -116,7 +119,7 @@ fn spawn(
     };
 
     let dpad = corner(true, false, DPAD.side());
-    let dpad = commands.spawn((dpad, Pickable::IGNORE, ChildOf(overlay))).id();
+    let dpad = commands.spawn((dpad, Pickable::IGNORE, OutlivesScene, ChildOf(overlay))).id();
     DPAD.spawn(
         &mut commands,
         dpad,
@@ -128,7 +131,7 @@ fn spawn(
         ],
     );
     let face = corner(false, false, FACE.side());
-    let face = commands.spawn((face, Pickable::IGNORE, ChildOf(overlay))).id();
+    let face = commands.spawn((face, Pickable::IGNORE, OutlivesScene, ChildOf(overlay))).id();
     FACE.spawn(
         &mut commands,
         face,
@@ -159,6 +162,7 @@ fn spawn(
                 ..default()
             },
             Pickable::IGNORE,
+            OutlivesScene,
             ChildOf(overlay),
         ))
         .id();
@@ -172,6 +176,7 @@ fn spawn(
         BackgroundColor(IDLE),
         BorderColor::all(RING),
         Pickable::IGNORE,
+        OutlivesScene,
         ChildOf(top),
         children![(
             Text::new(crate::icons::TERMINAL),
@@ -182,6 +187,7 @@ fn spawn(
             },
             TextColor(GLYPH_IDLE),
             Pickable::IGNORE,
+            OutlivesScene,
         )],
     ));
     commands.spawn((
@@ -276,6 +282,7 @@ fn touch_button(
             ..ImageNode::new(pad_glyph::ATLAS)
         },
         Pickable::IGNORE,
+        OutlivesScene,
     )
 }
 

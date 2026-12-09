@@ -31,6 +31,35 @@ const EMPTY: Color = Color::srgb_u8(0x80, 0x80, 0x80);
 const FILLING: Color = Color::srgb_u8(0, 0xff, 0);
 const READY: Color = Color::srgb_u8(0xff, 0, 0);
 
+/// The reserves bar under the meter, after the ModSDK's BoostBar (`AltMods/BoostBar/mods5.c`):
+/// its bottom 5 pixels below the meter's, 3 tall, full at 2400 / 14 units per pixel, coloured
+/// by seconds held, purple once the reserves have overflowed ("saffi fire").
+const RESERVES_BOTTOM: i32 = BOTTOM + 5;
+const RESERVES_HEIGHT: i32 = 3;
+const SECOND: i32 = 30 * ELAPSED_MS;
+const RESERVES_RED: Color = Color::srgb_u8(0xff, 0, 0);
+const RESERVES_YELLOW: Color = Color::srgb_u8(0xff, 0xff, 0);
+const RESERVES_GREEN: Color = Color::srgb_u8(0, 0xff, 0);
+const RESERVES_FULL: Color = Color::srgb_u8(0, 0, 0xff);
+const RESERVES_OVERFLOW: Color = Color::srgb_u8(0xff, 0, 0xff);
+
+fn reserves_fill(reserves: i16) -> (i32, Color) {
+    let reserves = reserves as i32;
+    let length = if reserves < 0 { WIDTH } else { (reserves * 14 / 2400).min(WIDTH) };
+    let color = if reserves < 0 {
+        RESERVES_OVERFLOW
+    } else if length == WIDTH {
+        RESERVES_FULL
+    } else if reserves >= 4 * SECOND {
+        RESERVES_GREEN
+    } else if reserves >= 2 * SECOND {
+        RESERVES_YELLOW
+    } else {
+        RESERVES_RED
+    };
+    (length, color)
+}
+
 /// How far the fill reaches from the bar's right end, in pixels of retail's screen: none while
 /// the meter is untouched (its room left is 0), the whole bar when its room is all used.
 fn fill(room_left: i32, max_room: i32) -> i32 {
@@ -46,6 +75,10 @@ fn fill(room_left: i32, max_room: i32) -> i32 {
 /// The fill of the bar of local player `.0`.
 #[derive(Component)]
 struct Fill(usize);
+
+/// The fill of the reserves bar of local player `.0`.
+#[derive(Component)]
+struct ReservesFill(usize);
 
 /// The bar of a local player, outline and all.
 #[derive(Component)]
@@ -66,7 +99,8 @@ fn show(
     hud: HudViews,
     showing: Res<ShowSpeedometer>,
     mut meters: Query<(&HudView, &mut Visibility), With<SlideMeter>>,
-    mut fills: Query<(&Fill, &mut Node, &mut BackgroundColor)>,
+    mut fills: Query<(&Fill, &mut Node, &mut BackgroundColor), Without<ReservesFill>>,
+    mut reserves_fills: Query<(&ReservesFill, &mut Node, &mut BackgroundColor), Without<Fill>>,
 ) {
     for view in hud.missing(meters.iter().map(|(v, _)| *v)) {
         // The first frame, or of a new level (which took the nodes away).
@@ -98,10 +132,25 @@ fn show(
             }
             background.set_if_neq(BackgroundColor(color));
         }
+        let (length, color) = reserves_fill(d.reserves);
+        for (_, mut node, mut background) in
+            reserves_fills.iter_mut().filter(|(f, _, _)| f.0 == view)
+        {
+            let width = hud::x(length.clamp(0, WIDTH - 1) as f32);
+            if node.width != width {
+                node.width = width;
+            }
+            background.set_if_neq(BackgroundColor(color));
+        }
     }
 }
 
 fn spawn(commands: &mut Commands, view: usize) {
+    spawn_bar(commands, view, BOTTOM, HEIGHT, Fill(view));
+    spawn_bar(commands, view, RESERVES_BOTTOM, RESERVES_HEIGHT, ReservesFill(view));
+}
+
+fn spawn_bar(commands: &mut Commands, view: usize, bottom: i32, height: i32, fill: impl Bundle) {
     // The outline is a line on the bar's first column and row, and one just past its last: the
     // node is a pixel wider and taller than the bar, its border those lines.
     commands.spawn((
@@ -110,9 +159,9 @@ fn spawn(commands: &mut Commands, view: usize) {
         Node {
             position_type: PositionType::Absolute,
             right: hud::x((hud::WIDTH - RIGHT - 1) as f32),
-            bottom: hud::y((hud::HEIGHT - BOTTOM - 1) as f32),
+            bottom: hud::y((hud::HEIGHT - bottom - 1) as f32),
             width: hud::x((WIDTH + 1) as f32),
-            height: hud::y((HEIGHT + 1) as f32),
+            height: hud::y((height + 1) as f32),
             border: UiRect::axes(hud::x(1.0), hud::y(1.0)),
             ..default()
         },
@@ -121,7 +170,7 @@ fn spawn(commands: &mut Commands, view: usize) {
         ZIndex(Z),
         Pickable::IGNORE,
         children![(
-            Fill(view),
+            fill,
             Node {
                 position_type: PositionType::Absolute,
                 right: Val::ZERO,
