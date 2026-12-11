@@ -58,9 +58,6 @@ const LINE_HEIGHT: f32 =
     PORTRAIT_WIDTH * HEIGHT as f32 * crate::hud::PIXEL.y / (WIDTH as f32 * crate::hud::PIXEL.x);
 const LINE_GAP: f32 = 4.0;
 
-/// The size of a texel of the points, in logical pixels: three quarters of the HUD's.
-const POINTS_TEXEL: Vec2 = Vec2::new(crate::hud::PIXEL.x * 0.75, crate::hud::PIXEL.y * 0.75);
-
 /// The width of a [`POINTS`] cell's total, right-aligned in it so the race's "+N" all line up.
 const TOTAL_WIDTH: f32 = 64.0;
 
@@ -359,19 +356,23 @@ fn show(
         shown.until = 0.0;
     }
     shown.counting = counting;
+    // A finished cup's standings only show while they are up by themselves: after that the key
+    // shows the lobby, not the last cup's results.
+    let finished = (lobby.standings.as_ref()).is_some_and(|s| s.stopped || s.next.is_none());
+    let standings = (lobby.standings.as_ref()).filter(|_| !finished || now < shown.until);
     let held = config.controls.held(Control::Scoreboard, &keys)
         || (lobby.is_open() && pads.iter().any(|p| p.pressed(SCOREBOARD_BUTTON)));
     // Holding the key in a lobby asks for the lobby's table, so it wins over a board.
     let table = if menu.open {
         None
     } else if held && lobby.is_open() {
-        Some(table(&lobby, &race_on, config.debug_hud, counting, shown.arrived))
+        Some(table(&lobby, standings, &race_on, config.debug_hud, counting, shown.arrived))
     } else if held || top.up(now) {
         // Back only dismisses a board that is up by itself.
         let hint = top.up(now).then(|| DISMISS.text(last.pad()));
         (top.table.clone()).map(|table| Table { hint, ..table })
     } else if (counting || now < shown.until) && lobby.is_open() {
-        Some(table(&lobby, &race_on, config.debug_hud, counting, shown.arrived))
+        Some(table(&lobby, standings, &race_on, config.debug_hud, counting, shown.arrived))
     } else {
         None
     };
@@ -407,13 +408,13 @@ fn counting_to_next(lobby: &Lobby, now: f32) -> bool {
 /// came in at `arrived`.
 fn table(
     lobby: &Lobby,
+    standings: Option<&net::Standings>,
     race_on: &crate::race_on::RaceOn,
     routes: bool,
     countdown: bool,
     arrived: f32,
 ) -> Table {
     let drivers = drivers(lobby, race_on);
-    let standings = lobby.standings.as_ref();
     let ping = |driver: &Driver| match &driver.key {
         _ if driver.you => "you".to_string(),
         None => "BOT".to_string(),
@@ -480,10 +481,10 @@ fn table(
     }
     let (title, footer) = match standings {
         Some(s) if s.stopped || s.next.is_none() => {
-            (format!("Cup '{}': Final standings", s.cup), None)
+            ("Cup: Final standings".into(), None)
         }
         Some(s) => (
-            format!("Cup '{}': race {}/{}", s.cup, s.race as usize + 1, s.races),
+            format!("Cup: race {}/{}", s.race as usize + 1, s.races),
             (s.next.as_ref())
                 .filter(|_| !countdown)
                 .map(|(_, track)| format!("Next: {track}")),
@@ -798,31 +799,29 @@ fn spawn_points(
             ChildOf(cell),
         ))
         .id();
-    commands.spawn((
-        PointsText::Total(points),
-        CtrText::new(total, Font::Large, crate::toast::gradient(color)).fixed(POINTS_TEXEL * k),
-        Pickable::IGNORE,
-        ChildOf(total_box),
-    ));
-    commands.spawn((
-        PointsText::Gained(points),
-        CtrText::new(gained.unwrap_or_default(), Font::Large, Tint::Gold.gradient())
-            .fixed(POINTS_TEXEL * k),
-        Pickable::IGNORE,
-        ChildOf(cell),
-    ));
+    let total = text(commands, total_box, &total, FONT_SIZE * k, color, None);
+    commands.entity(total).insert(PointsText::Total(points));
+    let gained = text(
+        commands,
+        cell,
+        &gained.unwrap_or_default(),
+        FONT_SIZE * k,
+        Tint::Gold.color(),
+        None,
+    );
+    commands.entity(gained).insert(PointsText::Gained(points));
 }
 
 /// Counts the race's points into the totals of the standings up, all at once.
-fn count_points(time: Res<Time<Real>>, mut texts: Query<(&PointsText, &mut CtrText)>) {
+fn count_points(time: Res<Time<Real>>, mut texts: Query<(&PointsText, &mut Text)>) {
     let now = time.elapsed_secs();
     for (part, mut text) in &mut texts {
         let wanted = match *part {
             PointsText::Total(points) => points.texts(now).0,
             PointsText::Gained(points) => points.texts(now).1.unwrap_or_default(),
         };
-        if text.text != wanted {
-            text.text = wanted;
+        if text.0 != wanted {
+            text.0 = wanted;
         }
     }
 }
