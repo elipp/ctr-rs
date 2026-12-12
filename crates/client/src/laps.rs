@@ -596,7 +596,7 @@ fn free_relic(
             window.height() / 2.0 - centre.y,
             -ICON_DEPTH,
         );
-        transform.scale = Vec3::splat(ICON_LINES * hud::PIXEL.y * ui.0 / icon.height);
+        transform.scale = Vec3::splat(ICON_LINES * kart.pixel().y / icon.height);
         transform.rotation = Quat::from_rotation_y(angle);
     }
 }
