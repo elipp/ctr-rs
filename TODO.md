@@ -21,6 +21,7 @@ The sound effects and the engines play through the `howl` crate: an SPU as `ctr-
 ## Bots
 - `race::bot::Tracker` misses a short teleport: a kart moved within 16 frames along the path (`MAX_STEPS`) and within `LOST_DISTANCE` (1500) of its old segment stays on the old one, e.g. a mask grab that drops it on the other leg of a hairpin. Possible fix: past about half a track width (~400) from the segment, search the ±`SEARCH_WINDOW` frames and move if one is clearly closer
 - Brain: always room for improvement. Also, should probably train them to handle the mask powerup speedup + rubber banding
+- Brain: froggying? :D 
 
 ## Tech debt
 - a kart is many entities: the body (the root, with `KartMotion`), the wheels, shadow, smoke, sparks, tire marks, mask and shield, which sit at the top level (they draw in world or camera space) and are tied to it by `Attached(kart)` (despawn, and `kart::hide_parts` for a kart that is not drawn). The wheels are tied by their own `kart` field, as `reap` despawns whatever is `Attached` to a kart without a slot, which the grid display's is. One parent with an identity transform that holds the body and every part would let Bevy's visibility and despawning do all of it, and give a single thing to spawn and to hide (`kart::KartBuilder::spawn` and the `spawn` of each part)
@@ -64,9 +65,6 @@ Why the fruit and weapon crates (and wumpa fruit) stay in the level's BSP, and w
   └─────────────────────────┴───────────────────────────────────────────────────────────────┴────────────────────────────────────────┴────────────────────┘
 
 # Bugs
-
-## Confirmed
-- player's own kart gets drawn on top of a peer's kart
 
 ## Not a bug?
 - /race restart doesn't include any pending clients. Instead, one must /race stop and /race start

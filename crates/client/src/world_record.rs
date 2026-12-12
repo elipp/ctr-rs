@@ -1,4 +1,4 @@
-//! The boards' reads (TIME-TRIAL-RELIC-LEADERBOARDS.md, "Client" 3 and 5): the world record
+//! The boards' reads (TIME-TRIAL-RELIC-LEADERBOARDS.md, "Client" 3 and 5): the server record
 //! ghost, the #1 of the solo race's board, and `/score top`. Anonymous, in the background; being
 //! offline only means the cached #1, or none.
 //!
@@ -101,9 +101,7 @@ impl WorldRecord {
         let stale = self
             .asked
             .is_none_or(|at| at.elapsed().as_secs() >= FRESH_SECS);
-        if self.asking.is_none()
-            && stale
-        {
+        if self.asking.is_none() && stale {
             let known = self.record.as_ref().map(|r| r.entry.run_id);
             self.asking = Some(net::score::record(net::default_realm(), board, known));
             self.asked = Some(Instant::now());
@@ -210,11 +208,11 @@ fn answer(
                 })
             }
             Ok(_) => {
-                warn!("world record: run {} is of another board", entry.run_id);
+                warn!("server record: run {} is of another board", entry.run_id);
                 return;
             }
             Err(e) => {
-                warn!("world record: run {}: {e}", entry.run_id);
+                warn!("server record: run {}: {e}", entry.run_id);
                 return;
             }
         },
@@ -224,7 +222,7 @@ fn answer(
             return;
         }
         Err(e) => {
-            info!("world record: {e}");
+            info!("server record: {e}");
             return;
         }
     };
@@ -349,14 +347,16 @@ fn listed(
             }
             Err(e) => {
                 board_shown.failed();
-                toasts
-                    .write(Toast::error(format!("Could not reach the board: {e}"), 5000));
+                toasts.write(Toast::error(
+                    format!("Could not reach the board: {e}"),
+                    5000,
+                ));
             }
         }
     }
 }
 
-/// The boards' #1s in `loader::store`, so the world record's ghost works offline once fetched.
+/// The boards' #1s in `loader::store`, so the server record's ghost works offline once fetched.
 /// A file is the `Entry` and the run's bytes, bitcode.
 mod cache {
     use super::Record;
@@ -388,7 +388,7 @@ mod cache {
     pub fn save(board: BoardId, record: &Record) {
         let bytes = bitcode::encode(&(record.entry.clone(), record.bytes.clone()));
         if let Err(e) = loader::store::write(&path(board), &bytes) {
-            bevy::log::warn!("world record cache: {e}");
+            bevy::log::warn!("server record cache: {e}");
         }
     }
 

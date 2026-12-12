@@ -56,7 +56,6 @@ use std::hash::BuildHasher;
 
 use crate::LevelNumber;
 use crate::about;
-use crate::prompt::Prompt;
 use crate::accordion::{self, Accordion, HasAccordion, Steer};
 use crate::bots_menu::{self, BotsItem};
 use crate::command::Action;
@@ -67,6 +66,7 @@ use crate::font::{CtrText, Fonts, TexelSize};
 use crate::icon_grid::{self, HasIconGrid, Icons, Steered};
 use crate::lobby::{Lobby, Queue};
 use crate::maps;
+use crate::prompt::Prompt;
 use crate::public_lobbies::{self, PublicLobbies, Status};
 use crate::race_on::RaceOn;
 use crate::sound::{MENU_BACK_SFX, MENU_MOVE_SFX, MENU_TAKE_SFX, Sounds};
@@ -212,6 +212,8 @@ pub(crate) enum View {
     #[default]
     Main,
     PlaySolo,
+    /// Play solo's two leaderboards.
+    Leaderboards,
     Multiplayer,
     /// The public lobbies.
     Browser,
@@ -242,6 +244,7 @@ impl View {
             View::Controls | View::Video => View::Options,
             View::Weapons => View::CupWizard,
             View::BotPool => View::Bots,
+            View::Leaderboards => View::PlaySolo,
             View::Browser | View::NameLobby => View::Multiplayer,
             _ => View::Main,
         }
@@ -257,6 +260,8 @@ pub(crate) enum Item {
     EndRace,
     PlaySolo,
     Solo(race::solo::Kind),
+    /// Shows `View::Leaderboards`.
+    Leaderboards,
     /// `/score top` of this kind on the track we are on.
     Leaderboard(race::solo::Kind),
     /// `Config::server_records`, which Left, Right and taking it toggle.
@@ -436,21 +441,27 @@ fn items(
                     .help("Rules:\n- Time crates stop the clock\n- Collect all to get a -10 second bonus\n\nNOTE: you can submit your best times to the online leaderboards!"),
                 entry(Item::Solo(race::solo::Kind::TimeTrial), "Time trial")
                     .help("Rules:\n- Drive the fastest possible 3-lap time\n\nNOTE: you can submit your best times to the online leaderboards!"),
-                entry(Item::Leaderboard(race::solo::Kind::Relic), "Relic leaderboard")
-                    .starts_section()
-                    .help("Top relic race times on this track."),
-                entry(Item::Leaderboard(race::solo::Kind::TimeTrial), "Time trial leaderboard")
-                    .help("Top time trial times on this track."),
+                entry(Item::Leaderboards, "Leaderboards").starts_section(),
                 Entry::new(
                     Item::ServerRecords,
                     SERVER_RECORDS,
                     Kind::Cycle(ON_OFF[config.server_records as usize].into()),
                 )
                 .inline()
-                .help("Downloads the world record run so you can race its ghost."),
+                .help("Downloads the server record run so you can race its ghost."),
                 entry(Item::Back, "Back").starts_section(),
             ];
             return ("Play solo".into(), items);
+        }
+        View::Leaderboards => {
+            let items = vec![
+                entry(Item::Leaderboard(race::solo::Kind::Relic), "Relic race")
+                    .help("Top relic race times on this track."),
+                entry(Item::Leaderboard(race::solo::Kind::TimeTrial), "Time trial")
+                    .help("Top time trial times on this track."),
+                entry(Item::Back, "Back").starts_section(),
+            ];
+            return ("Leaderboards".into(), items);
         }
         View::Multiplayer => {
             let mut items = vec![
@@ -530,7 +541,10 @@ fn items(
         }
         View::Tracks => return ("Track select".into(), track_items()),
         View::ConfirmCloseLobby => {
-            let items = vec![entry(Item::LeaveLobby, "Close"), entry(Item::Back, "Cancel")];
+            let items = vec![
+                entry(Item::LeaveLobby, "Close"),
+                entry(Item::Back, "Cancel"),
+            ];
             return ("Close the lobby for everyone?".into(), items);
         }
         View::ConfirmQuit => {
@@ -884,7 +898,11 @@ pub(crate) fn input(
     size: Res<TexelSize>,
     mut pads: crate::drive::Pads,
     lobby: Res<Lobby>,
-    (race_on, level, players): (Res<RaceOn>, Res<LevelNumber>, Res<crate::drive::LocalPlayers>),
+    (race_on, level, players): (
+        Res<RaceOn>,
+        Res<LevelNumber>,
+        Res<crate::drive::LocalPlayers>,
+    ),
     mut public: ResMut<PublicLobbies>,
     mut config: ResMut<Config>,
     time: Res<Time<Real>>,
@@ -941,7 +959,11 @@ pub(crate) fn input(
     };
     // The ready check (`match_found.rs`) goes under the menu: a match found takes the menu down,
     // once, so that it can be opened again over the box.
-    if let Some(Queue::Found { at, accepted: false, .. }) = &lobby.queue
+    if let Some(Queue::Found {
+        at,
+        accepted: false,
+        ..
+    }) = &lobby.queue
         && menu.ready_check != Some(*at)
     {
         menu.ready_check = Some(*at);
@@ -1143,7 +1165,14 @@ pub(crate) fn input(
                 kind: Kind::Cycle(_),
                 ..
             }) => {
-                if step(*item, 1, &mut menu, &mut config, (&lobby, players.0), &mut actions) {
+                if step(
+                    *item,
+                    1,
+                    &mut menu,
+                    &mut config,
+                    (&lobby, players.0),
+                    &mut actions,
+                ) {
                     sound(MENU_MOVE_SFX);
                 }
                 None
@@ -1238,6 +1267,10 @@ pub(crate) fn input(
             }
             Some(Item::PlaySolo) => {
                 menu.view = View::PlaySolo;
+                menu.selected = 0;
+            }
+            Some(Item::Leaderboards) => {
+                menu.view = View::Leaderboards;
                 menu.selected = 0;
             }
             Some(Item::Multiplayer) => {
@@ -1369,11 +1402,7 @@ pub(crate) fn input(
                 actions.write(Action::Track(id));
             }
             Some(
-                Item::Info
-                | Item::Volume(_)
-                | Item::LobbyName
-                | Item::SplitScreen
-                | Item::Video(_),
+                Item::Info | Item::Volume(_) | Item::LobbyName | Item::SplitScreen | Item::Video(_),
             )
             | None => {}
             Some(Item::CloseLobby) => {
@@ -1700,7 +1729,10 @@ fn show(
                 Option<(&mut Markup, &TextFont)>,
                 Option<&mut CtrText>,
             ),
-            (Without<accordion::AccordionLine<PauseMenu>>, Without<icon_grid::GridCaption<PauseMenu>>),
+            (
+                Without<accordion::AccordionLine<PauseMenu>>,
+                Without<icon_grid::GridCaption<PauseMenu>>,
+            ),
         >,
     ),
     (mut arrows, mut track_blocks, time): (
@@ -1714,9 +1746,13 @@ fn show(
 ) {
     let wanted = menu.open.then(|| {
         let (title, items) = items(&lobby, &race_on, &menu, &public, &config, players.0);
-        let subtitle =
-            (menu.view == View::PlaySolo).then(|| crate::maps::name(level.0).to_uppercase());
-        Shown { items, title, subtitle }
+        let subtitle = matches!(menu.view, View::PlaySolo | View::Leaderboards)
+            .then(|| crate::maps::name(level.0).to_uppercase());
+        Shown {
+            items,
+            title,
+            subtitle,
+        }
     });
     let current = shown.single().ok();
     let stale = match (&wanted, current) {
@@ -1806,7 +1842,9 @@ fn show(
     if let Ok((_, shown)) = shown.single() {
         let picked = shown.items.get(menu.selected);
         let help = picked.and_then(|item| item.help.as_deref());
-        let prompt = picked.and_then(|item| item.prompt).map(|p| p.text(last.pad()));
+        let prompt = picked
+            .and_then(|item| item.prompt)
+            .map(|p| p.text(last.pad()));
         for (entity, part, mut node, markup, ctr) in &mut footer {
             let shows = match part {
                 Footer::Box => help.is_some() || prompt.is_some(),
@@ -1833,7 +1871,11 @@ fn show(
             }
         }
     }
-    let shown_items = shown.single().ok().map(|(_, shown)| &shown.items[..]).unwrap_or(&[]);
+    let shown_items = shown
+        .single()
+        .ok()
+        .map(|(_, shown)| &shown.items[..])
+        .unwrap_or(&[]);
     let look = |i: usize| {
         let disabled = shown_items.get(i).is_some_and(|e| e.disabled);
         gradient(i == menu.selected, disabled)
@@ -1856,7 +1898,11 @@ fn show(
     }
     let bar = crate::rect_menu::bar(time.elapsed_secs());
     for (block, mut background) in &mut track_blocks {
-        let wanted = if block.0 == menu.selected { bar } else { Color::NONE };
+        let wanted = if block.0 == menu.selected {
+            bar
+        } else {
+            Color::NONE
+        };
         if background.0 != wanted {
             background.0 = wanted;
         }
@@ -1978,6 +2024,13 @@ pub(crate) fn spawn_panel(
 
 /// Under the panel's title.
 const TITLE_GAP: usize = 10;
+/// Up into the title's gap: the subtitle reads as part of the title.
+const SUBTITLE_PULL: usize = 7;
+/// Neither an item's orange nor the pick's white, so it doesn't read as a row: pale gold.
+const SUBTITLE: Gradient = Gradient {
+    top: [0xff, 0xf0, 0xb0],
+    bottom: [0xc8, 0xa0, 0x50],
+};
 
 /// The menu, and the about page's list if it shows it.
 #[allow(clippy::too_many_arguments)]
@@ -2014,9 +2067,13 @@ fn spawn(
     if let Some(subtitle) = &subtitle {
         commands.spawn((
             ChildOf(panel),
-            CtrText::new(subtitle, Font::Middle, Gradient::WHITE),
+            CtrText::new(subtitle, Font::Middle, SUBTITLE),
             Node {
-                margin: UiRect::bottom(size.y(TITLE_GAP)),
+                margin: UiRect {
+                    top: Val::Px(-size.0.y * SUBTITLE_PULL as f32),
+                    bottom: size.y(TITLE_GAP),
+                    ..default()
+                },
                 ..default()
             },
         ));
@@ -2028,10 +2085,15 @@ fn spawn(
     // and does not change height as the pick moves between rows with and without help. The
     // holder is out to the panel's border, and the box as wide as it: the list's `min_width`
     // keeps that at least [`FOOTER_MIN_WIDTH`].
-    let footed = items.iter().any(|item| item.help.is_some() || item.prompt.is_some());
+    let footed = items
+        .iter()
+        .any(|item| item.help.is_some() || item.prompt.is_some());
     if footed {
         let help = items.get(selected).and_then(|item| item.help.as_deref());
-        let prompt = items.get(selected).and_then(|item| item.prompt).map(|p| p.text(last.pad()));
+        let prompt = items
+            .get(selected)
+            .and_then(|item| item.prompt)
+            .map(|p| p.text(last.pad()));
         let display = |shows: bool| if shows { Display::Flex } else { Display::None };
         let holder = commands
             .spawn((
@@ -2081,12 +2143,16 @@ fn spawn(
             ))
             .id();
         let runs = crate::tint::Tinter::default().runs(help);
-        let font = crate::font::bold(TextFont::from_font_size(size.0.y * FOOTER_TEXELS));
+        let font = TextFont::from_font_size(size.0.y * FOOTER_TEXELS);
         crate::tint::insert_text(commands, help_text, &runs, &font, FOOTER_TEXT);
         commands.spawn((
             ChildOf(footer),
             Footer::Prompt,
-            CtrText::new(prompt.clone().unwrap_or_default(), Font::Middle, Gradient::ORANGE),
+            CtrText::new(
+                prompt.clone().unwrap_or_default(),
+                Font::Middle,
+                Gradient::ORANGE,
+            ),
             Node {
                 display: display(prompt.is_some()),
                 ..default()

@@ -1,6 +1,6 @@
 //! A solo run's ghosts, raced against: each a `race::solo::Ghost` (a race of its own, fed a
 //! stored run's pads) in `CurrentRace::ghosts`, its kart drawn see-through and greyed. There are
-//! two: our personal best and the world record (the leaderboard's #1, `world_record.rs`).
+//! two: our personal best and the server record (the leaderboard's #1, `world_record.rs`).
 //! Select or [`Control::Ghost`] cycles which are shown ([`GhostPick`]).
 //!
 //! The kart has a [`KartMotion`] but no `KartSlot`: everything that draws or hears a kart by its
@@ -142,7 +142,9 @@ impl Ghosts {
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (Source, &race::solo::Ghost)> {
-        Source::ALL.into_iter().filter_map(|s| Some((s, self.get(s)?)))
+        Source::ALL
+            .into_iter()
+            .filter_map(|s| Some((s, self.get(s)?)))
     }
 
     /// The ghosts `pick` shows of these.
@@ -186,10 +188,15 @@ pub enum GhostPick {
 }
 
 impl GhostPick {
-    const CYCLE: [GhostPick; 4] = [GhostPick::Best, GhostPick::World, GhostPick::Both, GhostPick::Off];
+    const CYCLE: [GhostPick; 4] = [
+        GhostPick::Best,
+        GhostPick::World,
+        GhostPick::Both,
+        GhostPick::Off,
+    ];
 
     /// The ghosts shown of those there are (`have`). A pick of none there are shows all there are,
-    /// so that a pick kept from a race that had the world record still shows our best without it.
+    /// so that a pick kept from a race that had the server record still shows our best without it.
     fn shown(self, have: Shown) -> Shown {
         let wanted = match self {
             GhostPick::Best => [true, false],
@@ -357,7 +364,10 @@ fn hint(
 
 /// Select or the ghost's key ([`select_pressed`]): the end screen's submit (`scores.rs`) is on
 /// them too.
-pub(crate) fn select_prompt(config: &crate::config::Config, does: &'static str) -> crate::prompt::Prompt {
+pub(crate) fn select_prompt(
+    config: &crate::config::Config,
+    does: &'static str,
+) -> crate::prompt::Prompt {
     crate::prompt::Prompt::bound(
         crate::pad_glyph::PadGlyph::Select,
         config.controls.keys(Control::Ghost),
