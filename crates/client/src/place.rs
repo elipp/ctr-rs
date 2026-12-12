@@ -11,7 +11,7 @@ use render::place::{Digit, suffix};
 
 use crate::font::CtrText;
 use crate::hud;
-use crate::hud_view::{HudView, HudViews};
+use crate::hud_view::{HudView, HudViews, Top};
 
 /// How big a unit of the digits' models is drawn, in pixels of retail's screen across and lines
 /// down: in a retail screenshot the "1", 42 units wide and 55 tall, is about 52 pixels wide and
@@ -90,9 +90,9 @@ fn show(
     mut digit: Query<(&mut ImageNode, &mut Node), With<BigDigit>>,
     mut suffixes: Query<&mut CtrText, With<Suffix>>,
 ) {
-    for view in hud.missing(huds.iter().map(|(v, ..)| *v)) {
+    for top in hud.missing(huds.iter().map(|(v, ..)| *v)) {
         // The first frame, or of a new level (which took the nodes away).
-        spawn(&mut commands, view);
+        spawn(&mut commands, top);
     }
     for (&HudView(view), mut visibility, children) in &mut huds {
         let Some(kart) = hud.get(view) else {
@@ -141,10 +141,10 @@ fn show(
     }
 }
 
-fn spawn(commands: &mut Commands, view: usize) {
+fn spawn(commands: &mut Commands, top: Top) {
     commands.spawn((
         PlaceHud,
-        HudView(view),
+        top.node(),
         Node {
             position_type: PositionType::Absolute,
             left: hud::x(LEFT),

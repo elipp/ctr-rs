@@ -122,7 +122,7 @@ fn panel(
     mut lines: Query<(&Line, &mut CtrText, &mut Node)>,
 ) {
     let mut panels = panels;
-    for view in hud.missing(panels.iter().map(|(v, _)| *v)) {
+    for top in hud.missing(panels.iter().map(|(v, _)| *v)) {
         let line = |line: Line| {
             // (The large font has no parentheses.)
             let font = if line == Line::Perfect {
@@ -147,7 +147,7 @@ fn panel(
         };
         commands.spawn((
             Panel,
-            HudView(view),
+            top.node(),
             Node {
                 row_gap: hud::y(ROW_GAP),
                 ..crate::bands::Band::SoloEnd.node()
@@ -339,14 +339,14 @@ fn relic(
         };
         sounds.play_fx(RELIC_SFX);
         let middle = (built.low + built.high) / 2.0;
-        for view in missing {
+        for top in missing {
             let pivot = commands
                 .spawn((
                     Relic {
                         tier,
                         height: built.high.y - built.low.y,
                     },
-                    HudView(view),
+                    HudView(top.view),
                     Transform::from_scale(Vec3::ZERO),
                     Visibility::default(),
                 ))

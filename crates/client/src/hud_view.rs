@@ -1,10 +1,11 @@
-//! Per-view HUD elements. Top node carries [`HudView`] (and optionally [`Scope`]); `target`
-//! reparents it into the view's [`Canvas`] on `drive::HudCamera` (or `UnderCamera` if [`Under`]),
-//! and despawns it when its view is gone or out of scope. Not on the window's UI camera: that is
-//! the menus', drawn over the HUD (`pause_dim`).
+//! Per-view HUD elements. `target` keeps two [`Canvas`]es per view: one on `drive::HudCamera`,
+//! one on `UnderCamera`. Element systems spawn their top node straight into one, from a [`Top`]
+//! of [`HudViews::missing`] ([`Top::node`] / [`Top::under`]), and update via [`HudViews`]. A
+//! canvas takes its elements with it when its view goes; `target` despawns the ones out of their
+//! [`Scope`], and the 3D figures (no nodes, carrying just [`HudView`]) of a view that is gone.
+//! Not on the window's UI camera: that is the menus', drawn over the HUD (`pause_dim`).
 //!
-//! Element systems: spawn [`HudViews::missing`], update via [`HudViews`]. A text that each view
-//! shows or hides goes through [`ViewTexts`].
+//! A text that each view shows or hides goes through [`ViewTexts`].
 //!
 //! Invariants:
 //! - Top nodes must be `PositionType::Absolute`: they are siblings in the canvas, and in-flow ones
@@ -55,11 +56,55 @@ impl Scope {
 /// before may have the right number of karts and still lack their slots.) The systems of the HUD
 /// go through this, and never to [`Drive::views`] or the race's karts for a view of their own.
 #[derive(SystemParam)]
-pub struct HudViews<'w> {
+pub struct HudViews<'w, 's> {
     sim: Res<'w, Sim>,
     drive: Res<'w, Drive>,
     size: Res<'w, crate::pixel::RenderSize>,
     ui: Res<'w, UiScale>,
+    canvases: Canvases<'w, 's>,
+}
+
+/// The views' canvases, for spawning into them outside [`HudViews`].
+#[derive(SystemParam)]
+pub struct Canvases<'w, 's> {
+    canvases: Query<'w, 's, (Entity, &'static Canvas)>,
+}
+
+impl Canvases<'_, '_> {
+    /// View `view`'s, if `target` has made them.
+    pub fn top(&self, view: usize) -> Option<Top> {
+        let canvas = |under| {
+            (self.canvases.iter())
+                .find(|(_, c)| **c == Canvas { view, under })
+                .map(|(e, _)| e)
+        };
+        Some(Top {
+            view,
+            canvas: canvas(false)?,
+            under: canvas(true)?,
+        })
+    }
+}
+
+/// A view that lacks an element, with the canvases its top node goes in.
+#[derive(Clone, Copy)]
+pub struct Top {
+    pub view: usize,
+    canvas: Entity,
+    under: Entity,
+}
+
+impl Top {
+    /// For the top node: in the view's canvas.
+    pub fn node(self) -> (HudView, ChildOf) {
+        (HudView(self.view), ChildOf(self.canvas))
+    }
+
+    /// For a top node drawn under the figures of the HUD (the fruit and the tracker), as the
+    /// weapon's glow is: in the canvas of the camera under them.
+    pub fn under(self) -> (HudView, ChildOf) {
+        (HudView(self.view), ChildOf(self.under))
+    }
 }
 
 /// A view that [`HudViews`] has a kart for.
@@ -94,7 +139,7 @@ impl ViewKart<'_> {
     }
 }
 
-impl HudViews<'_> {
+impl HudViews<'_, '_> {
     /// The view, if the race has its kart.
     pub fn get(&self, view: usize) -> Option<ViewKart<'_>> {
         let local = self.drive.views().get(view)?;
@@ -126,41 +171,29 @@ impl HudViews<'_> {
     }
 
     /// The usable views that have none of an element in every view yet, given the `have` the
-    /// element's top nodes carry.
-    pub fn missing(&self, have: impl IntoIterator<Item = HudView>) -> Vec<usize> {
+    /// element's top nodes carry. (Not before `target` has made the view's canvases.)
+    pub fn missing(&self, have: impl IntoIterator<Item = HudView>) -> Vec<Top> {
         self.missing_in(Scope::Each, have)
     }
 
     /// [`Self::missing`], of the views in `scope` only.
-    pub fn missing_in(&self, scope: Scope, have: impl IntoIterator<Item = HudView>) -> Vec<usize> {
+    pub fn missing_in(&self, scope: Scope, have: impl IntoIterator<Item = HudView>) -> Vec<Top> {
         let have: Vec<usize> = have.into_iter().map(|v| v.0).collect();
-        let views = self.drive.views().len();
+        if !scope.allows(self.drive.views().len()) {
+            return Vec::new();
+        }
         self.iter()
-            .map(|v| v.view)
-            .filter(|&view| scope.allows(views) && !have.contains(&view))
+            .filter(|v| !have.contains(&v.view))
+            .filter_map(|v| self.canvases.top(v.view))
             .collect()
     }
 }
-
-/// On an element that is drawn under the figures of the HUD (the fruit and the tracker), as the
-/// weapon's glow is: it goes to the camera under them.
-#[derive(Component)]
-pub struct Under;
 
 pub struct HudViewPlugin;
 
 impl Plugin for HudViewPlugin {
     fn build(&self, app: &mut App) {
-        // `target` before Bevy's UI propagation: an element that spent a frame as a UI root
-        // and was reparented after it has a frame without a render target, and nodes spawned
-        // under it then (text glyphs) are left out of the layout for good.
-        app.add_systems(
-            PostUpdate,
-            (target, min_scale)
-                .chain()
-                .before(bevy::ui::UiSystems::Prepare)
-                .run_if(crate::drive::driving),
-        );
+        app.add_systems(Update, (target, min_scale).chain().run_if(crate::drive::driving));
     }
 }
 
@@ -183,6 +216,9 @@ pub struct MinScale(pub f32);
 /// The node the elements of a view go in, on one of its cameras: laid out `1 / split_scale` as
 /// big as the view and drawn `split_scale` as big, about the view's middle, so it covers the view
 /// and the whole HUD shrinks towards its edges, with the lengths of the elements unchanged.
+/// Spawned with its camera when there is one: elements must never move into a canvas, nor a
+/// canvas start on the default camera, or nodes spawned in the frame between (text glyphs) are
+/// left out of Bevy's layout for good.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 struct Canvas {
     view: usize,
@@ -205,10 +241,9 @@ fn canvas_layout(scale: f32) -> (Node, UiTransform) {
     )
 }
 
-/// Puts each element in its view's [`Canvas`] on the view's HUD camera, and takes the ones of a
-/// view that is gone away or out of their [`Scope`]. (The 3D figures, which are no nodes, are
-/// placed by their systems.)
-/// With one player the ones that go under the figures go to the camera that draws on the window
+/// Keeps each view's two [`Canvas`]es on its cameras, and takes the elements out of their
+/// [`Scope`] and the 3D figures of a view that is gone.
+/// With one player the canvas under the figures goes to the camera that draws on the window
 /// first, which is the one that puts the picture on it (when the pixel scale is on) or else the
 /// world's own.
 #[allow(clippy::too_many_arguments)]
@@ -220,8 +255,7 @@ fn target(
     presenting: Query<(Entity, &Camera), With<crate::pixel::Present>>,
     scene: Query<(Entity, &Camera), With<Camera3d>>,
     mut canvases: Query<(Entity, &Canvas, &mut Node, &mut UiTransform, Option<&UiTargetCamera>)>,
-    elements: Query<(Entity, &HudView, Option<&Scope>, Has<Under>, Has<Node>, Option<&ChildOf>)>,
-    mut spawned: Local<Vec<(Canvas, Entity)>>,
+    elements: Query<(Entity, &HudView, Option<&Scope>, Option<&ChildOf>)>,
 ) {
     let players = drive.views().len();
     // (Not up yet: the next frame.)
@@ -240,13 +274,13 @@ fn target(
         }
     };
     let (layout, transform) = canvas_layout(split_scale(players));
-    spawned.clear();
+    let mut have = Vec::new();
     for (entity, &canvas, mut node, mut ui_transform, target) in &mut canvases {
         if canvas.view >= players {
             commands.entity(entity).despawn();
             continue;
         }
-        spawned.push((canvas, entity));
+        have.push(canvas);
         node.set_if_neq(layout.clone());
         ui_transform.set_if_neq(transform);
         match (camera(canvas), target) {
@@ -259,39 +293,39 @@ fn target(
             _ => {}
         }
     }
-    for (entity, view, scope, under, is_node, parent) in &elements {
+    for view in 0..players {
+        for under in [false, true] {
+            let canvas = Canvas { view, under };
+            if have.contains(&canvas) {
+                continue;
+            }
+            let Some(camera) = camera(canvas) else {
+                continue;
+            };
+            commands.spawn((
+                canvas,
+                layout.clone(),
+                transform,
+                UiTargetCamera(camera),
+                Pickable::IGNORE,
+            ));
+        }
+    }
+    for (entity, view, scope, parent) in &elements {
+        let in_canvas = parent.is_some_and(|p| canvases.contains(p.parent()));
         // (A part of an element, which goes with it.)
-        let parent = parent.map(ChildOf::parent);
-        if parent.is_some_and(|p| !canvases.contains(p)) {
+        if parent.is_some() && !in_canvas {
             continue;
         }
         let scope = scope.copied().unwrap_or(Scope::Each);
-        // (One in the canvas of a view that is gone goes with the canvas.)
         let gone = view.0 >= players;
-        if gone && parent.is_some() {
+        // (One in the canvas of a view that is gone goes with the canvas.)
+        if gone && in_canvas {
             continue;
         }
         if gone || !scope.allows(players) {
             commands.entity(entity).despawn();
-            continue;
         }
-        if !is_node || parent.is_some() {
-            continue;
-        }
-        let wanted = Canvas { view: view.0, under };
-        let canvas = match spawned.iter().find(|(c, _)| *c == wanted) {
-            Some(&(_, canvas)) => canvas,
-            None => {
-                let mut spawn = commands.spawn((wanted, layout.clone(), transform, Pickable::IGNORE));
-                if let Some(camera) = camera(wanted) {
-                    spawn.insert(UiTargetCamera(camera));
-                }
-                let canvas = spawn.id();
-                spawned.push((wanted, canvas));
-                canvas
-            }
-        };
-        commands.entity(entity).try_insert(ChildOf(canvas));
     }
 }
 
@@ -325,7 +359,7 @@ fn min_scale(drive: Res<Drive>, mut nodes: Query<(&MinScale, &Node, &ComputedNod
 #[derive(SystemParam)]
 pub struct ViewTexts<'w, 's, M: Component + Default> {
     commands: Commands<'w, 's>,
-    hud: HudViews<'w>,
+    hud: HudViews<'w, 's>,
     tops: Query<'w, 's, (Entity, &'static HudView, &'static mut Visibility), With<M>>,
     children: Query<'w, 's, &'static Children>,
     texts: Query<'w, 's, &'static mut CtrText>,
@@ -340,9 +374,9 @@ impl<M: Component + Default> ViewTexts<'_, '_, M> {
         node: impl Fn(usize) -> B,
         mut wanted: impl FnMut(ViewKart) -> Option<(String, Gradient)>,
     ) {
-        for view in self.hud.missing(self.tops.iter().map(|(_, v, _)| *v)) {
+        for top in self.hud.missing(self.tops.iter().map(|(_, v, _)| *v)) {
             self.commands
-                .spawn((node(view), M::default(), HudView(view), Visibility::Hidden));
+                .spawn((node(top.view), M::default(), top.node(), Visibility::Hidden));
         }
         for (top, &HudView(view), mut visibility) in &mut self.tops {
             let text = self.hud.get(view).and_then(&mut wanted);

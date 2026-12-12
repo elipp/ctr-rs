@@ -8,7 +8,7 @@
 use bevy::prelude::*;
 
 use crate::hud;
-use crate::hud_view::{HudView, HudViews, MinScale};
+use crate::hud_view::{HudView, HudViews, MinScale, Top};
 use crate::speedometer::ShowSpeedometer;
 
 /// Where the bar's bottom right corner is on retail's screen (`UI_HUD_SLOT_SLIDE_METER`), and its
@@ -105,9 +105,9 @@ fn show(
     mut fills: Query<(&Fill, &mut Node, &mut BackgroundColor), Without<ReservesFill>>,
     mut reserves_fills: Query<(&ReservesFill, &mut Node, &mut BackgroundColor), Without<Fill>>,
 ) {
-    for view in hud.missing(meters.iter().map(|(v, _)| *v)) {
+    for top in hud.missing(meters.iter().map(|(v, _)| *v)) {
         // The first frame, or of a new level (which took the nodes away).
-        spawn(&mut commands, view);
+        spawn(&mut commands, top);
     }
     for (&HudView(view), mut visibility) in &mut meters {
         let Some(kart) = hud.get(view) else {
@@ -148,17 +148,17 @@ fn show(
     }
 }
 
-fn spawn(commands: &mut Commands, view: usize) {
-    spawn_bar(commands, view, BOTTOM, HEIGHT, Fill(view));
-    spawn_bar(commands, view, RESERVES_BOTTOM, RESERVES_HEIGHT, ReservesFill(view));
+fn spawn(commands: &mut Commands, top: Top) {
+    spawn_bar(commands, top, BOTTOM, HEIGHT, Fill(top.view));
+    spawn_bar(commands, top, RESERVES_BOTTOM, RESERVES_HEIGHT, ReservesFill(top.view));
 }
 
-fn spawn_bar(commands: &mut Commands, view: usize, bottom: i32, height: i32, fill: impl Bundle) {
+fn spawn_bar(commands: &mut Commands, top: Top, bottom: i32, height: i32, fill: impl Bundle) {
     // The outline is a line on the bar's first column and row, and one just past its last: the
     // node is a pixel wider and taller than the bar, its border those lines.
     commands.spawn((
         SlideMeter,
-        HudView(view),
+        top.node(),
         MinScale(MIN_SCALE),
         Node {
             position_type: PositionType::Absolute,
