@@ -8,7 +8,7 @@
 use bevy::prelude::*;
 
 use crate::hud;
-use crate::hud_view::{HudView, HudViews};
+use crate::hud_view::{HudView, HudViews, MinScale};
 use crate::speedometer::ShowSpeedometer;
 
 /// Where the bar's bottom right corner is on retail's screen (`UI_HUD_SLOT_SLIDE_METER`), and its
@@ -18,6 +18,9 @@ const RIGHT: i32 = 490;
 const BOTTOM: i32 = 206;
 const WIDTH: i32 = 49;
 const HEIGHT: i32 = 7;
+
+/// [`MinScale`]; the speedometer's too, whose dial the meter is in.
+pub const MIN_SCALE: f32 = 0.7;
 
 /// Over the speedometer's dial, and under its needle.
 pub const Z: i32 = 1;
@@ -156,6 +159,7 @@ fn spawn_bar(commands: &mut Commands, view: usize, bottom: i32, height: i32, fil
     commands.spawn((
         SlideMeter,
         HudView(view),
+        MinScale(MIN_SCALE),
         Node {
             position_type: PositionType::Absolute,
             right: hud::x((hud::WIDTH - RIGHT - 1) as f32),

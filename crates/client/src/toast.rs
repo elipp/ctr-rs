@@ -1,6 +1,7 @@
 //! A reusable HUD event: write a [`Toast`] and its text shows for a while in a given colour,
 //! stacked under any other toasts that are still up, fading out over the last moments. The stack
-//! starts under the weapon slot at the top of the screen.
+//! starts under the weapon slot at the top of the screen. A toast is global, or local to a split
+//! screen's view ([`Toast::view`]), which has a stack of its own under its weapon slot.
 //!
 //! A text is not stacked twice: one that is up already stays up longer instead, and one written
 //! again within [`REPEAT_MS`] of the last time is dropped.
@@ -58,6 +59,9 @@ pub struct Toast {
     pub color: Color,
     /// In bold: the game's font's ([`CtrText::bold`]), or Inconsolata Bold.
     pub bold: bool,
+    /// A split screen's view (`Drive::views`) it is of: stacked in that view's own column. The
+    /// window's column has it when the window is not split.
+    pub view: Option<usize>,
 }
 
 impl Toast {
@@ -67,6 +71,7 @@ impl Toast {
             millis,
             color: DEFAULT_COLOR,
             bold: false,
+            view: None,
         }
     }
 
@@ -92,6 +97,11 @@ impl Toast {
 
     pub fn color(mut self, color: Color) -> Toast {
         self.color = color;
+        self
+    }
+
+    pub fn view(mut self, view: usize) -> Toast {
+        self.view = Some(view);
         self
     }
 }
@@ -130,6 +140,7 @@ struct ToastColumn;
 #[derive(Component)]
 struct Showing {
     text: String,
+    view: Option<usize>,
     until: Duration,
     color: Color,
 }
@@ -155,28 +166,32 @@ fn debug_toast(
     }
 }
 
-fn column(commands: &mut Commands) -> Entity {
-    commands
-        .spawn((
-            ToastColumn,
+fn column(commands: &mut Commands, view: Option<usize>) -> Entity {
+    let mut column = commands.spawn((
+        ToastColumn,
             Node {
                 row_gap: Val::Px(4.0),
                 ..crate::bands::Band::Toasts.node()
             },
-            // Toasts are not to eat clicks.
-            Pickable::IGNORE,
-        ))
-        .id()
+        // Toasts are not to eat clicks.
+        Pickable::IGNORE,
+    ));
+    if let Some(view) = view {
+        column.insert(crate::hud_view::HudView(view));
+    }
+    column.id()
 }
 
 fn show(
     mut commands: Commands,
     mut toasts: MessageReader<Toast>,
-    columns: Query<Entity, With<ToastColumn>>,
+    columns: Query<(Entity, Option<&crate::hud_view::HudView>), With<ToastColumn>>,
     mut showing: Query<&mut Showing>,
-    mut last_shown: Local<HashMap<String, Duration>>,
+    mut last_shown: Local<HashMap<(Option<usize>, String), Duration>>,
+    mut spawned: Local<Vec<(Option<usize>, Entity)>>,
     time: Res<Time<Real>>,
     fonts: Option<Res<crate::font::Fonts>>,
+    drive: Option<Res<crate::drive::Drive>>,
 ) {
     if toasts.is_empty() {
         return;
@@ -184,17 +199,26 @@ fn show(
     let now = time.elapsed();
     let repeat = Duration::from_millis(REPEAT_MS);
     last_shown.retain(|_, at| now.saturating_sub(*at) < repeat);
-    let column = columns
-        .iter()
-        .next()
-        .unwrap_or_else(|| column(&mut commands));
+    let split = drive.is_some_and(|d| d.views().len() > 1);
+    spawned.clear();
+    spawned.extend(columns.iter().map(|(e, v)| (v.map(|v| v.0), e)));
     for toast in toasts.read() {
-        if last_shown.contains_key(&toast.text) {
+        let view = toast.view.filter(|_| split);
+        let key = (view, toast.text.clone());
+        if last_shown.contains_key(&key) {
             continue;
         }
-        last_shown.insert(toast.text.clone(), now);
+        last_shown.insert(key, now);
+        let column = match spawned.iter().find(|(v, _)| *v == view) {
+            Some(&(_, column)) => column,
+            None => {
+                let column = column(&mut commands, view);
+                spawned.push((view, column));
+                column
+            }
+        };
         let until = now + Duration::from_millis(toast.millis);
-        if let Some(mut up) = showing.iter_mut().find(|s| s.text == toast.text) {
+        if let Some(mut up) = showing.iter_mut().find(|s| s.text == toast.text && s.view == view) {
             up.until = up.until.max(until);
             continue;
         }
@@ -202,6 +226,7 @@ fn show(
             .spawn((
                 Showing {
                     text: toast.text.clone(),
+                    view,
                     until,
                     color: toast.color,
                 },

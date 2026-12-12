@@ -3,11 +3,14 @@
 //! and despawns it when its view is gone or out of scope. Not on the window's UI camera: that is
 //! the menus', drawn over the HUD (`pause_dim`).
 //!
-//! Element systems: spawn [`HudViews::missing`], update via [`HudViews`].
+//! Element systems: spawn [`HudViews::missing`], update via [`HudViews`]. A text that each view
+//! shows or hides goes through [`ViewTexts`].
 //!
 //! Invariants:
 //! - Top nodes must be `PositionType::Absolute`: they are siblings in the canvas, and in-flow ones
 //!   would be laid out in a row.
+//! - [`MinScale`] pivots on the canvas edges the node is anchored to (`Px` insets), so
+//!   elements anchored to the same corner with the same value stay aligned.
 //! - The canvas scales by [`split_scale`] about the view's middle (`UiTransform`), so node lengths
 //!   stay in unscaled HUD units. Anything placed by hand in window pixels (3D figures, positions
 //!   from projections) converts with [`ViewKart::pixel`] / [`ViewKart::unit`].
@@ -15,7 +18,10 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
+use render::font::Gradient;
+
 use crate::drive::{Drive, HudCamera, UnderCamera};
+use crate::font::CtrText;
 use crate::props::Sim;
 
 /// The local player (the index in [`Drive::views`], ours 0) that an element of the HUD is for. On
@@ -28,19 +34,16 @@ pub struct HudView(pub usize);
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Scope {
     Each,
-    /// The first view only: the player's own things, not each kart's (the key hints).
-    First,
     /// Only while the window is not split (the minimap: retail has none in a split screen; the
     /// free drive's personal bests).
     Unsplit,
 }
 
 impl Scope {
-    /// Whether view `view` of `views` has the element.
-    fn allows(self, view: usize, views: usize) -> bool {
+    /// Whether a view of `views` has the element.
+    fn allows(self, views: usize) -> bool {
         match self {
             Scope::Each => true,
-            Scope::First => view == 0,
             Scope::Unsplit => views == 1,
         }
     }
@@ -134,7 +137,7 @@ impl HudViews<'_> {
         let views = self.drive.views().len();
         self.iter()
             .map(|v| v.view)
-            .filter(|&view| scope.allows(view, views) && !have.contains(&view))
+            .filter(|&view| scope.allows(views) && !have.contains(&view))
             .collect()
     }
 }
@@ -148,7 +151,7 @@ pub struct HudViewPlugin;
 
 impl Plugin for HudViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, target.run_if(crate::drive::driving));
+        app.add_systems(Update, (target, min_scale).chain().run_if(crate::drive::driving));
     }
 }
 
@@ -161,6 +164,12 @@ pub fn split_scale(views: usize) -> f32 {
         _ => 0.5,
     }
 }
+
+/// On a top node: drawn at least this big in a split screen (against one player's), not
+/// [`split_scale`]. Pivot: the canvas edges it is anchored to by `Px` insets (`left` before
+/// `right`, `top` before `bottom`); its middle on an axis with neither.
+#[derive(Component, Clone, Copy)]
+pub struct MinScale(pub f32);
 
 /// The node the elements of a view go in, on one of its cameras: laid out `1 / split_scale` as
 /// big as the view and drawn `split_scale` as big, about the view's middle, so it covers the view
@@ -248,7 +257,7 @@ fn target(
             continue;
         }
         let scope = scope.copied().unwrap_or(Scope::Each);
-        if view.0 >= players || !scope.allows(view.0, players) {
+        if view.0 >= players || !scope.allows(players) {
             commands.entity(entity).despawn();
             continue;
         }
@@ -267,5 +276,82 @@ fn target(
             }
         };
         commands.entity(entity).try_insert(ChildOf(canvas));
+    }
+}
+
+/// Grows [`MinScale`] nodes by `min / split_scale` about their pivot. (From last frame's layout
+/// size.)
+fn min_scale(drive: Res<Drive>, mut nodes: Query<(&MinScale, &Node, &ComputedNode, &mut UiTransform)>) {
+    let split = split_scale(drive.views().len());
+    for (min, node, computed, mut transform) in &mut nodes {
+        let k = min.0.max(split) / split;
+        let size = computed.size() * computed.inverse_scale_factor();
+        // The middle's offset from the pivot, + towards the far edge: moved by it times `k - 1`.
+        let off = |near: Val, far: Val, size: f32| match (near, far) {
+            (Val::Px(near), _) => near + size / 2.0,
+            (_, Val::Px(far)) => -(far + size / 2.0),
+            _ => 0.0,
+        };
+        let shift = Vec2::new(
+            off(node.left, node.right, size.x),
+            off(node.top, node.bottom, size.y),
+        ) * (k - 1.0);
+        transform.set_if_neq(UiTransform {
+            translation: Val2::px(shift.x, shift.y),
+            scale: Vec2::splat(k),
+            ..default()
+        });
+    }
+}
+
+/// A text in each view, on the top nodes marked `M`: the top's own [`CtrText`], or a child's (as a
+/// `bands::line`'s).
+#[derive(SystemParam)]
+pub struct ViewTexts<'w, 's, M: Component + Default> {
+    commands: Commands<'w, 's>,
+    hud: HudViews<'w>,
+    tops: Query<'w, 's, (Entity, &'static HudView, &'static mut Visibility), With<M>>,
+    children: Query<'w, 's, &'static Children>,
+    texts: Query<'w, 's, &'static mut CtrText>,
+}
+
+impl<M: Component + Default> ViewTexts<'_, '_, M> {
+    /// Spawns `node(view)` (hidden, with `M`) in each view that lacks one, the first frame or of a
+    /// new level (which took the nodes away). Then shows each view's while `wanted` has a text for
+    /// it, in that text and gradient, and hides the rest.
+    pub fn show<B: Bundle>(
+        &mut self,
+        node: impl Fn(usize) -> B,
+        mut wanted: impl FnMut(ViewKart) -> Option<(String, Gradient)>,
+    ) {
+        for view in self.hud.missing(self.tops.iter().map(|(_, v, _)| *v)) {
+            self.commands
+                .spawn((node(view), M::default(), HudView(view), Visibility::Hidden));
+        }
+        for (top, &HudView(view), mut visibility) in &mut self.tops {
+            let text = self.hud.get(view).and_then(&mut wanted);
+            visibility.set_if_neq(if text.is_some() {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            });
+            let Some((text, gradient)) = text else {
+                continue;
+            };
+            let under = self.children.get(top).into_iter().flatten().copied();
+            let Some(node) = std::iter::once(top).chain(under).find(|&e| self.texts.contains(e))
+            else {
+                continue;
+            };
+            let Ok(mut shown) = self.texts.get_mut(node) else {
+                continue;
+            };
+            if shown.text != text {
+                shown.text = text;
+            }
+            if shown.gradient != gradient {
+                shown.gradient = gradient;
+            }
+        }
     }
 }

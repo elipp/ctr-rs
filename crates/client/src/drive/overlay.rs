@@ -193,47 +193,68 @@ pub(super) fn wumpa_hud(
 /// A solo attempt has no other kart: it is against the server record's run there, or the
 /// personal best's without one, green and how far ahead or red and how far behind. (A replay
 /// has none: it would be against itself, or the record would be against our own best.)
-/// `announced` is the number of the last checkpoint toasted, so that a rollback that takes a
-/// pass back and plays it again does not toast it twice.
+/// Each view's kart's, in its view. `announced` is the number of the last checkpoint toasted of
+/// each view, so that a rollback that takes a pass back and plays it again does not toast it
+/// twice.
 pub(super) fn split_toast(
     sim: Res<crate::props::Sim>,
+    hud: HudViews,
     race_on: Res<crate::race_on::RaceOn>,
     world_record: Res<crate::world_record::WorldRecord>,
     best_splits: Res<crate::pb::BestSplits>,
-    mut announced: Local<usize>,
+    mut announced: Local<Vec<usize>>,
     mut toasts: MessageWriter<crate::toast::Toast>,
 ) {
-    let race = race_on.get();
-    let Some((race, (number, time, behind))) = race.zip(sim.race.last_split(sim.own)) else {
-        *announced = 0;
+    let Some(race) = race_on.get() else {
+        announced.clear();
         return;
     };
-    if number <= *announced {
-        return;
+    for kart in hud.iter() {
+        if announced.len() <= kart.view {
+            announced.resize(kart.view + 1, 0);
+        }
+        let announced = &mut announced[kart.view];
+        let Some((number, time, behind)) = sim.race.last_split(kart.slot) else {
+            *announced = 0;
+            continue;
+        };
+        if number <= *announced {
+            continue;
+        }
+        *announced = number;
+        let against = || {
+            (world_record.of(race))
+                .and_then(|(_, splits, _)| splits)
+                .or_else(|| best_splits.of(race))
+        };
+        if let Some(toast) = split(race, number, time, behind, against) {
+            toasts.write(toast.view(kart.view));
+        }
     }
-    *announced = number;
+}
+
+/// The toast of checkpoint `number` passed at `time`, `behind` the first kart there; `against`
+/// gives the run a solo attempt is against.
+fn split<'a>(
+    race: &crate::race_on::CurrentRace,
+    number: usize,
+    time: i32,
+    behind: i32,
+    against: impl FnOnce() -> Option<&'a [i32]>,
+) -> Option<crate::toast::Toast> {
     let (green, red) = (crate::toast::SUCCESS_COLOR, crate::toast::ERROR_COLOR);
-    let toast = if race.solo.is_none() {
+    let (text, color) = if race.solo.is_none() {
         if behind == 0 {
-            crate::toast::Toast::new(race::clock::time(time), SPLIT_SHOW_MS).color(green)
+            (race::clock::time(time), green)
         } else {
-            crate::toast::Toast::new(race::clock::delta(behind), SPLIT_SHOW_MS).color(red)
+            (race::clock::delta(behind), red)
         }
     } else {
-        if race.attempt().is_none() {
-            return;
-        }
-        let against = (world_record.of(race))
-            .and_then(|(_, splits, _)| splits)
-            .or_else(|| best_splits.of(race));
-        let Some(&then) = against.and_then(|splits| splits.get(number - 1)) else {
-            return;
-        };
-        let split = time - then;
-        let color = if split <= 0 { green } else { red };
-        crate::toast::Toast::new(race::clock::delta(split), SPLIT_SHOW_MS).color(color)
+        race.attempt()?;
+        let split = time - against()?.get(number - 1)?;
+        (race::clock::delta(split), if split <= 0 { green } else { red })
     };
-    toasts.write(toast);
+    Some(crate::toast::Toast::new(text, SPLIT_SHOW_MS).color(color))
 }
 
 /// The boost reserves, up to 10000, with the development text.

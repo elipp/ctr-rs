@@ -14,6 +14,7 @@
 //! then for [`TOP_SECONDS`] or until it is dismissed. The last one comes back while the key is
 //! held outside a lobby.
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use render::font::Font;
 use render::portraits::{HEIGHT, WIDTH};
@@ -32,6 +33,29 @@ const STANDINGS_SECONDS: f32 = 10.0;
 /// The pad's [`Control::Scoreboard`], in a lobby only: outside one it is the practice's run-up
 /// (`drive/practice.rs`).
 const SCOREBOARD_BUTTON: GamepadButton = GamepadButton::RightThumb;
+
+/// Whether holding [`Control::Scoreboard`] shows a board: not in a split screen, where it would
+/// cover every player's view. (The key hints go by it too.)
+pub(crate) fn bound(drive: &crate::drive::Drive) -> bool {
+    drive.views().len() == 1
+}
+
+/// [`Control::Scoreboard`]'s keys and buttons.
+#[derive(SystemParam)]
+struct ScoreboardKey<'w, 's> {
+    keys: Res<'w, ButtonInput<KeyCode>>,
+    pads: Query<'w, 's, &'static Gamepad>,
+    config: Res<'w, crate::config::Config>,
+    drive: Res<'w, crate::drive::Drive>,
+}
+
+impl ScoreboardKey<'_, '_> {
+    fn held(&self, lobby: &Lobby) -> bool {
+        bound(&self.drive)
+            && (self.config.controls.held(Control::Scoreboard, &self.keys)
+                || (lobby.is_open() && self.pads.iter().any(|p| p.pressed(SCOREBOARD_BUTTON))))
+    }
+}
 
 /// The sizes of the title and of the rest.
 const TITLE_SIZE: f32 = 24.0;
@@ -327,9 +351,7 @@ fn dismiss(
 #[allow(clippy::too_many_arguments)]
 fn show(
     mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
-    pads: Query<&Gamepad>,
-    config: Res<crate::config::Config>,
+    key: ScoreboardKey,
     menu: Res<crate::pause::PauseMenu>,
     top: Res<TopBoard>,
     last: Res<crate::last_input::LastInput>,
@@ -360,19 +382,19 @@ fn show(
     // shows the lobby, not the last cup's results.
     let finished = (lobby.standings.as_ref()).is_some_and(|s| s.stopped || s.next.is_none());
     let standings = (lobby.standings.as_ref()).filter(|_| !finished || now < shown.until);
-    let held = config.controls.held(Control::Scoreboard, &keys)
-        || (lobby.is_open() && pads.iter().any(|p| p.pressed(SCOREBOARD_BUTTON)));
+    let held = key.held(&lobby);
+    let routes = key.config.debug_hud;
     // Holding the key in a lobby asks for the lobby's table, so it wins over a board.
     let table = if menu.open {
         None
     } else if held && lobby.is_open() {
-        Some(table(&lobby, standings, &race_on, config.debug_hud, counting, shown.arrived))
+        Some(table(&lobby, standings, &race_on, routes, counting, shown.arrived))
     } else if held || top.up(now) {
         // Back only dismisses a board that is up by itself.
         let hint = top.up(now).then(|| DISMISS.text(last.pad()));
         (top.table.clone()).map(|table| Table { hint, ..table })
     } else if (counting || now < shown.until) && lobby.is_open() {
-        Some(table(&lobby, standings, &race_on, config.debug_hud, counting, shown.arrived))
+        Some(table(&lobby, standings, &race_on, routes, counting, shown.arrived))
     } else {
         None
     };
