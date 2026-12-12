@@ -18,7 +18,7 @@
 //! * H or Triangle: swap the minimap and the speedometer (`speedometer.rs`)
 //! * Escape, P or Start: the pause menu (`pause.rs`)
 //! * Select or C (B for the second keyboard player): that player's racer menu (`chooser.rs`)
-//! * `/players <1 to 4>`: share the screen (offline). The second player takes a free pad, or the
+//! * `/players <1 to 8>`: share the screen (offline). The second player takes a free pad, or the
 //!   keyboard's I J K L (U, O hop, `;` item, Y aim); the others take pads (`split.rs`)
 //!
 //! Not in the sim yet: turbo pads (they are applied in kart-against-kart), items, the
@@ -51,7 +51,7 @@ pub use practice::PracticeAsk;
 pub(crate) use practice::{Practice, RunUpKart};
 pub(crate) use input::{Consume, Controller, Device, MENU_STICK, Pads};
 pub(crate) use local::LocalView;
-pub(crate) use split::{HudCamera, UnderCamera, window_rect};
+pub(crate) use split::{Grid, HudCamera, SplitLayout, UnderCamera, window_rect};
 pub(crate) use overlay::spawn_hud;
 pub(crate) use pose::{Pose, animation_pose, pose_of, rotation_of};
 
@@ -64,7 +64,7 @@ pub struct Kart;
 pub struct Extra;
 
 /// The most players that can share the screen.
-pub const MAX_PLAYERS: usize = 4;
+pub const MAX_PLAYERS: usize = 8;
 
 /// How many players share the screen (`/players`): the first is ours.
 #[derive(Resource)]

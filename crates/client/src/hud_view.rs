@@ -21,7 +21,7 @@ use bevy::prelude::*;
 
 use render::font::Gradient;
 
-use crate::drive::{Drive, HudCamera, UnderCamera};
+use crate::drive::{Drive, Grid, HudCamera, UnderCamera};
 use crate::font::CtrText;
 use crate::props::Sim;
 
@@ -61,6 +61,7 @@ pub struct HudViews<'w, 's> {
     drive: Res<'w, Drive>,
     size: Res<'w, crate::pixel::RenderSize>,
     ui: Res<'w, UiScale>,
+    config: Res<'w, crate::config::Config>,
     canvases: Canvases<'w, 's>,
 }
 
@@ -140,6 +141,10 @@ impl ViewKart<'_> {
 }
 
 impl HudViews<'_, '_> {
+    fn grid(&self) -> Grid {
+        Grid::new(self.drive.views().len(), self.config.split_layout)
+    }
+
     /// The view, if the race has its kart.
     pub fn get(&self, view: usize) -> Option<ViewKart<'_>> {
         let local = self.drive.views().get(view)?;
@@ -151,8 +156,8 @@ impl HudViews<'_, '_> {
             slot,
             driver: &kart.driver,
             // (Of all the views, whether they have a kart or not.)
-            rect: crate::drive::window_rect(view, self.drive.views().len(), &self.size),
-            unit: self.ui.0 * split_scale(self.drive.views().len()),
+            rect: crate::drive::window_rect(view, self.grid(), &self.size),
+            unit: self.ui.0 * split_scale(self.grid()),
         })
     }
 
@@ -197,13 +202,16 @@ impl Plugin for HudViewPlugin {
     }
 }
 
-/// How big the HUD of a view is drawn in a split screen of `views`, against one player's: a
-/// quarter of the window has room for half of it, a half for about the square root of that.
-pub fn split_scale(views: usize) -> f32 {
-    match views {
+/// How big the HUD of a view is drawn in a split screen of `grid`, against one player's: a
+/// quarter of the window has room for half of it, a half for about the square root of that, a
+/// ninth for a third.
+pub fn split_scale(grid: Grid) -> f32 {
+    match grid.cells() {
         0 | 1 => 1.0,
         2 => 0.75,
-        _ => 0.5,
+        3 | 4 => 0.5,
+        5 | 6 => 0.4,
+        _ => 1.0 / 3.0,
     }
 }
 
@@ -256,6 +264,7 @@ fn target(
     scene: Query<(Entity, &Camera), With<Camera3d>>,
     mut canvases: Query<(Entity, &Canvas, &mut Node, &mut UiTransform, Option<&UiTargetCamera>)>,
     elements: Query<(Entity, &HudView, Option<&Scope>, Option<&ChildOf>)>,
+    config: Res<crate::config::Config>,
 ) {
     let players = drive.views().len();
     // (Not up yet: the next frame.)
@@ -273,7 +282,7 @@ fn target(
                 .map(|(e, _)| e)
         }
     };
-    let (layout, transform) = canvas_layout(split_scale(players));
+    let (layout, transform) = canvas_layout(split_scale(Grid::new(players, config.split_layout)));
     let mut have = Vec::new();
     for (entity, &canvas, mut node, mut ui_transform, target) in &mut canvases {
         if canvas.view >= players {
@@ -331,8 +340,12 @@ fn target(
 
 /// Grows [`MinScale`] nodes by `min / split_scale` about their pivot. (From last frame's layout
 /// size.)
-fn min_scale(drive: Res<Drive>, mut nodes: Query<(&MinScale, &Node, &ComputedNode, &mut UiTransform)>) {
-    let split = split_scale(drive.views().len());
+fn min_scale(
+    drive: Res<Drive>,
+    config: Res<crate::config::Config>,
+    mut nodes: Query<(&MinScale, &Node, &ComputedNode, &mut UiTransform)>,
+) {
+    let split = split_scale(Grid::new(drive.views().len(), config.split_layout));
     for (min, node, computed, mut transform) in &mut nodes {
         let k = min.0.max(split) / split;
         let size = computed.size() * computed.inverse_scale_factor();
