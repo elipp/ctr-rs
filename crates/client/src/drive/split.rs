@@ -11,7 +11,6 @@ use super::input::Device;
 use super::local::LocalView;
 use super::{ChaseCamera, Drive, Extra, LocalPlayers, MainView, Pads, ViewOf};
 use crate::pixel::RenderSize;
-use crate::sky::SkyCamera;
 use crate::{OverlayCamera, Track, player_layer};
 use crate::controls::Controls;
 use crate::kart::{KartBuilder, KartSlot};
@@ -43,7 +42,6 @@ pub(super) fn sync(
     extras: Query<Entity, With<Extra>>,
     karts: Query<&KartSlot, With<Extra>>,
     main: Query<(&Projection, &Camera), (With<ChaseCamera>, With<MainView>)>,
-    skies: Query<(&ViewOf, &Projection, &Camera), With<SkyCamera>>,
     pads: Pads,
     config: Res<crate::config::Config>,
     mut builder: KartBuilder,
@@ -79,10 +77,6 @@ pub(super) fn sync(
     let Some((projection, camera)) = main.iter().next() else {
         return;
     };
-    let sky = skies
-        .iter()
-        .find(|(view, _, _)| view.0 == 0)
-        .map(|(_, projection, camera)| (projection, camera.clear_color));
     for entity in &extras {
         builder.commands.entity(entity).try_despawn();
     }
@@ -167,40 +161,27 @@ pub(super) fn sync(
             Some((slot, &birth)),
         );
         builder.commands.entity(kart).insert(Extra);
-        spawn_cameras(
-            &mut builder.commands,
-            view,
-            projection,
-            camera.clear_color,
-            sky,
-        );
+        spawn_cameras(&mut builder.commands, view, projection, camera.clear_color);
         let mut view = LocalView::new(&track, &birth.driver, slot, device);
         view.spec = Some(spec);
         drive.views.push(view);
     }
 }
 
-/// The cameras that draw the picture of local player `view`: the sky, the main camera (which the
-/// view moves, `follow::chase_extra`) and, over it, the one that draws the kart in a layer of its
-/// own, with only the depth buffer cleared. Their orders are in between the first player's and
-/// the ones of the window's, one set of three for each player.
+/// The cameras that draw the picture of local player `view`: the main camera (which the view
+/// moves, `follow::chase_extra`; the sky is in its pass, `sky.rs`) and, over it, the one that draws
+/// the kart in a layer of its own, with only the depth buffer cleared. Their orders are in between
+/// the first player's and the ones of the window's.
 fn spawn_cameras(
     commands: &mut Commands,
     view: usize,
     projection: &Projection,
     clear: ClearColorConfig,
-    sky: Option<(&Projection, ClearColorConfig)>,
 ) {
     // After the first player's cameras: the first camera to draw into the picture clears all of
     // it, which wipes what an earlier one drew in its part. Under the present camera and the HUD's
     // (`pixel::PRESENT_ORDER`).
     let order = 10 * view as isize;
-    if let Some((projection, clear)) = sky {
-        commands.spawn((
-            Extra,
-            crate::sky::camera(view, order - 1, clear, projection.clone()),
-        ));
-    }
     commands
         .spawn((
             Extra,

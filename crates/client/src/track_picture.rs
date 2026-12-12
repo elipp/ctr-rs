@@ -35,7 +35,7 @@ use crate::loading::Loading;
 use crate::pixel::OwnTarget;
 use crate::scene::{spawn_layers, spawn_parts};
 use crate::shadow::Shadow;
-use crate::sky::{self, SkyCamera};
+use crate::sky;
 use crate::subtract::SubtractMaterial;
 use crate::{LevelNumber, OverlayCamera, maps};
 
@@ -56,9 +56,8 @@ const SETTLE_FRAMES: u32 = 2;
 /// their own visibility every frame.
 const HIDDEN_LAYER: usize = 31;
 
-/// The layers of a preview, which no other camera draws.
+/// The layer of a preview, which no other camera draws.
 const PREVIEW_LAYER: usize = 30;
-const PREVIEW_SKY_LAYER: usize = 29;
 
 /// How long the command line has to offer a map before its preview is built, in seconds: the arrows go
 /// through the others without building each.
@@ -370,7 +369,6 @@ fn start_capture(
     loading: Option<Res<Loading>>,
     taking: Option<Res<Capture>>,
     chase: Query<(&Camera, &Projection, &GlobalTransform), With<ChaseCamera>>,
-    sky: Query<(&Camera, &Projection, &RenderLayers), With<SkyCamera>>,
     mut karts: Query<(Entity, &mut Visibility), Or<(With<Kart>, With<KartSlot>)>>,
     shadows: Query<Entity, With<Shadow>>,
     mut pictures: ResMut<TrackPictures>,
@@ -400,7 +398,7 @@ fn start_capture(
         return;
     }
     let target = capture_target(&mut images);
-    let mut cameras = vec![
+    let cameras = vec![
         commands
             .spawn((
                 camera(-10, main.clear_color, &target),
@@ -409,16 +407,6 @@ fn start_capture(
             ))
             .id(),
     ];
-    cameras.extend(sky.iter().next().map(|(sky, projection, layers)| {
-        commands
-            .spawn((
-                camera(-11, sky.clear_color, &target),
-                projection.clone(),
-                layers.clone(),
-                Transform::from_rotation(at.rotation()),
-            ))
-            .id()
-    }));
     let hidden = karts
         .iter_mut()
         .map(|(kart, mut visibility)| {
@@ -515,6 +503,7 @@ fn spawn_preview(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut subtract_materials: ResMut<Assets<SubtractMaterial>>,
+    mut sky_materials: ResMut<Assets<sky::SkyMaterial>>,
     mut commands: Commands,
 ) {
     let Some(built) = check_ready(&mut building.0) else {
@@ -566,53 +555,30 @@ fn spawn_preview(
     let target = capture_target(&mut images);
     let view = preview_view(&map.level.driver_spawns[0]);
     // As in `scene::setup`.
-    let mut projection = PerspectiveProjection {
+    let projection = PerspectiveProjection {
         fov: 2.0 * (0.75f32).atan(),
         ..default()
     };
-    let dome = map.level.skybox.as_ref().and_then(|skybox| {
+    if let Some(skybox) = &map.level.skybox {
         sky::spawn_dome(
             &mut commands,
             &mut meshes,
-            &mut materials,
+            &mut sky_materials,
             skybox,
-            PREVIEW_SKY_LAYER,
+            RenderLayers::layer(PREVIEW_LAYER),
             Some(root),
-        )
-    });
-    let [r, g, b] = map.level.clear_colors[0].unwrap_or_default();
-    let clear = ClearColorConfig::Custom(Color::srgb_u8(r, g, b));
-    let mut cameras = vec![
+        );
+    }
+    let cameras = vec![
         commands
             .spawn((
-                camera(
-                    -10,
-                    if dome.is_some() {
-                        ClearColorConfig::None
-                    } else {
-                        clear
-                    },
-                    &target,
-                ),
-                Projection::Perspective(projection.clone()),
+                camera(-10, sky::clear_color(map.level.clear_colors[0]), &target),
+                Projection::Perspective(projection),
                 view,
                 RenderLayers::layer(PREVIEW_LAYER),
             ))
             .id(),
     ];
-    if let Some(radius) = dome {
-        projection.far = projection.far.max(radius * 2.0);
-        cameras.push(
-            commands
-                .spawn((
-                    camera(-11, clear, &target),
-                    Projection::Perspective(projection),
-                    Transform::from_rotation(view.rotation),
-                    RenderLayers::layer(PREVIEW_SKY_LAYER),
-                ))
-                .id(),
-        );
-    }
     commands.insert_resource(Capture {
         hash,
         target,
