@@ -17,8 +17,8 @@ use loader::lev::Minimap;
 use render::minimap::{BOT_DOT, BOTTOM, PLAYER_DOT, RIGHT, dot_image, dot_position, map_image};
 
 use crate::hud;
-use crate::hud_view::{HudView, HudViews, Scope};
 use crate::hud::{atlas_image, pack_groups};
+use crate::hud_view::{HudView, HudViews, Scope};
 use crate::{Textures, Track};
 
 /// The picture's material: its texels as they are, blended premultiplied.
@@ -237,12 +237,17 @@ fn show(
                 commands.entity(entity).despawn();
             }
         }
-        for (dot, kart) in karts.iter().enumerate().map(|(slot, kart)| (Dot::Kart(slot), kart)).chain(ghosts.iter().copied()) {
+        for (dot, kart) in karts
+            .iter()
+            .enumerate()
+            .map(|(slot, kart)| (Dot::Kart(slot), kart))
+            .chain(ghosts.iter().copied())
+        {
             let d = &kart.driver;
             let character = (d.character as usize).min(DOT_COLORS.len() - 1);
             // (Retail's one player has the player's dot and the bots the others: here the others
             // are the other players too.) A player's ghost flickers between Crash's blue and
-            // Cortex's red every frame (`UI_Map_DrawGhosts`); the world record's is out of step
+            // Cortex's red every frame (`UI_Map_DrawGhosts`); the server record's is out of step
             // with ours, so that the two read apart.
             let (image, ps1_color) = match dot {
                 Dot::Ghost(source) => {
@@ -255,8 +260,7 @@ fn show(
                 Dot::Kart(_) => (&images.player, Color::WHITE),
             };
             let color = hud::ps1_tint(ps1_color);
-            let (fx, fy) =
-                dot_position(&map.layout, map.size, d.pos_curr.x, d.pos_curr.z);
+            let (fx, fy) = dot_position(&map.layout, map.size, d.pos_curr.x, d.pos_curr.z);
             let node = Node {
                 position_type: PositionType::Absolute,
                 left: Val::Percent(fx * 100.0),

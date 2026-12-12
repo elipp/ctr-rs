@@ -206,7 +206,7 @@ impl Page {
                     "GHOSTS",
                     format!(
                         "Race a ghost kart replaying your best run on this track. Turn on \
-                         {{blue}}Server record ghost{{/}} to also race the world record. {ghost} \
+                         {{blue}}Server record ghost{{/}} to also race the server record. {ghost} \
                          switches between your best, the record, both, or neither.",
                         ghost = crate::ghost::select_prompt(config, "ghosts").button(pad),
                     ),
