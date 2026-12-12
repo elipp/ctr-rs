@@ -268,6 +268,9 @@ pub(crate) enum Item {
     ServerRecords,
     /// How many local players share the screen (`/players`), which Left and Right step.
     SplitScreen,
+    /// `Config::split_layout`, which Left, Right and taking it toggle: only where the count of
+    /// players leaves a choice.
+    SplitLayout,
     LeaveLobby,
     Multiplayer,
     /// `/quick`.
@@ -506,6 +509,14 @@ fn items(
                     .inline()
                     .starts_section(),
                 );
+                if let Some(values) = split_layout_values(players) {
+                    let value = values[config.split_layout as usize];
+                    items.push(
+                        Entry::new(Item::SplitLayout, SPLIT_LAYOUT, Kind::Cycle(value.into()))
+                            .inline()
+                            .help("How the screen is divided between the players."),
+                    );
+                }
             }
             items.push(entry(Item::Back, "Back"));
             return ("Multiplayer".into(), items);
@@ -836,6 +847,18 @@ fn split_screen_value(players: usize) -> String {
     match players {
         1 => "Off".into(),
         n => format!("{n} players"),
+    }
+}
+
+const SPLIT_LAYOUT: &str = "Layout";
+
+/// `Item::SplitLayout`'s options for `players`, by `SplitLayout::ALL`: none where there is no
+/// choice.
+fn split_layout_values(players: usize) -> Option<[&'static str; 2]> {
+    match players {
+        2 => Some(["Stacked", "Side by side"]),
+        7 | 8 => Some(["3x3", "4x2"]),
+        _ => None,
     }
 }
 /// `Item::NewLobby`'s options, by `PauseMenu::private_lobby`.
@@ -1256,6 +1279,7 @@ pub(crate) fn input(
                 actions.write(Action::StartSolo(kind));
             }
             Some(Item::ServerRecords) => toggle_server_records(&mut menu, &mut config),
+            Some(Item::SplitLayout) => toggle_split_layout(&config, &mut actions),
             // Closed, as the menu hides the table.
             Some(Item::Leaderboard(kind)) => {
                 menu.open = false;
@@ -1492,6 +1516,10 @@ fn step(
             toggle_server_records(menu, config);
             true
         }
+        Item::SplitLayout => {
+            toggle_split_layout(config, actions);
+            true
+        }
         _ => false,
     }
 }
@@ -1499,6 +1527,14 @@ fn step(
 fn toggle_server_records(menu: &mut PauseMenu, config: &mut Config) {
     config.server_records ^= true;
     menu.unsaved = true;
+}
+
+fn toggle_split_layout(config: &Config, actions: &mut MessageWriter<Action>) {
+    use crate::drive::SplitLayout;
+    actions.write(Action::SplitLayout(Some(match config.split_layout {
+        SplitLayout::Wide => SplitLayout::Tall,
+        SplitLayout::Tall => SplitLayout::Wide,
+    })));
 }
 
 /// Whether the view may be left (Back, Backspace, or closing the menu), with what leaving it
@@ -1783,7 +1819,11 @@ fn show(
                     let value = split_screen_value(n);
                     inline_cycle_width(&fonts, Font::Middle, SPLIT_SCREEN, &value)
                 });
-                layout.min_width = privacy.chain(players).max().unwrap_or(0);
+                let layouts = (1..=crate::drive::MAX_PLAYERS)
+                    .filter_map(split_layout_values)
+                    .flatten()
+                    .map(|value| inline_cycle_width(&fonts, Font::Middle, SPLIT_LAYOUT, value));
+                layout.min_width = privacy.chain(players).chain(layouts).max().unwrap_or(0);
             }
             if menu.view == View::PlaySolo {
                 let widest = ON_OFF

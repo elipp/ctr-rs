@@ -116,6 +116,8 @@ pub enum Action {
     /// How many players share the screen (`/players`, 1 to [`crate::drive::MAX_PLAYERS`]), or
     /// say how many there are with none given. Not in a lobby yet.
     Players(Option<u8>),
+    /// `/split`: the split screen's layout, or say which it is with none given.
+    SplitLayout(Option<crate::drive::SplitLayout>),
     /// Shortcut practice (`drive/practice.rs`), as its keys do.
     Practice(crate::drive::PracticeAsk),
     RestartRace,
@@ -292,7 +294,8 @@ const RACE_USAGE: &str = "Usage: /race start | relic | time-trial | restart | st
 const HELP_USAGE: &str = "Usage: /help [welcome | host | multiplayer | solo | tracks]";
 const BOTS_USAGE: &str = "Usage: /bots [0 to 7] [easy | medium | hard] [brain | retail] [ordered | random], or /bots off, or /bots pool all | <mask> | <character,character,...>, or /bots policy [<file> | default]";
 const AUTOPILOT_USAGE: &str = "Usage: /autopilot [on | off]";
-const PLAYERS_USAGE: &str = "Usage: /players [1 to 4]";
+const PLAYERS_USAGE: &str = "Usage: /players [1 to 8]";
+const SPLIT_USAGE: &str = "Usage: /split [wide | tall]";
 const PRACTICE_USAGE: &str = "Usage: /practice set | run-up (keys F and T, or L3 and R3, at first)";
 const CUP_USAGE: &str = "Usage: /cup create <name> <track,track,...> <laps> | start <name> | random <tracks> [laps] | pause | resume | next | previous | stop | delete <name>\nA track is its name, its short name (dingo_canyon), or its number (/track list)";
 const DEBUG_USAGE: &str = "Usage: /debug wumpa <0 to 10> | weapon <0 to 4 or 6 to 11> | stall <duration, like 3s> | lag <delay> [jitter] | lag off | viewer | podium [first] [second] [third] | ranking | hud [on|off] | toast <text> | level hidden|cull|colors|crate-fixup | crate bias <number> | fx [...] | navpaths";
@@ -354,6 +357,12 @@ impl Action {
                     }
                     _ => Err(PLAYERS_USAGE.into()),
                 },
+            },
+            "split" => match rest {
+                "" => Ok(Action::SplitLayout(None)),
+                "wide" => Ok(Action::SplitLayout(Some(crate::drive::SplitLayout::Wide))),
+                "tall" => Ok(Action::SplitLayout(Some(crate::drive::SplitLayout::Tall))),
+                _ => Err(SPLIT_USAGE.into()),
             },
             "practice" => match rest {
                 "set" => Ok(Action::Practice(crate::drive::PracticeAsk::SetPoint)),
@@ -1993,7 +2002,7 @@ mod tests {
     }
 
     #[test]
-    fn players_is_a_count_from_one_to_four() {
+    fn players_is_a_count_from_one_to_eight() {
         let parsed = |line| match Action::parse(line) {
             Ok(Action::Players(n)) => Some(n),
             _ => None,
@@ -2002,7 +2011,8 @@ mod tests {
         assert_eq!(parsed("players 2"), Some(Some(2)));
         assert_eq!(parsed("players 4"), Some(Some(4)));
         assert_eq!(parsed("players 0"), None);
-        assert_eq!(parsed("players 5"), None);
+        assert_eq!(parsed("players 8"), Some(Some(8)));
+        assert_eq!(parsed("players 9"), None);
         assert_eq!(parsed("players two"), None);
     }
 

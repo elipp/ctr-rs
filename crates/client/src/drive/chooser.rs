@@ -362,7 +362,11 @@ fn profile(character: usize) -> [f32; 3] {
 /// brings on, `pause_dim`), in the player's part of the window: on the player's HUD camera it
 /// would be dimmed with the rest.
 #[derive(Component)]
-pub(super) struct ChooserUi(usize);
+pub(super) struct ChooserUi {
+    view: usize,
+    /// What it was fit to (`fit`): another takes it down, to be fit again.
+    grid: super::Grid,
+}
 
 #[derive(Component)]
 pub(super) struct ChooserName(usize);
@@ -438,8 +442,9 @@ pub(super) fn show(
         (Without<icon_grid::GridCaption<ChooserPointer>>, Without<ChooserHint>),
     >,
     mut bars: Query<(&ChooserBar, &mut Node), Without<ChooserUi>>,
-    (last, mut hints): (
+    (last, config, mut hints): (
         Res<crate::last_input::LastInput>,
+        Res<crate::config::Config>,
         Query<
             (&ChooserHint, &mut CtrText),
             (Without<ChooserName>, Without<icon_grid::GridCaption<ChooserPointer>>),
@@ -449,19 +454,21 @@ pub(super) fn show(
     mut captions: icon_grid::Captions<ChooserPointer>,
 ) {
     let views = drive.views();
+    let grid = super::Grid::new(views.len(), config.split_layout);
     let mut have = Vec::new();
     // The player's part of the window, in UI units: it moves with `/players` and the window.
     let place = |view: usize, node: &mut Node| {
-        let rect = super::window_rect(view, views.len(), &render);
+        let rect = super::window_rect(view, grid, &render);
         let px = |v: f32| Val::Px(v / ui.0);
         let wanted = (px(rect.min.x), px(rect.min.y), px(rect.width()), px(rect.height()));
         if (node.left, node.top, node.width, node.height) != wanted {
             (node.left, node.top, node.width, node.height) = wanted;
         }
     };
-    for (entity, &ChooserUi(view), mut node) in &mut roots {
+    for (entity, root, mut node) in &mut roots {
+        let view = root.view;
         let open = views.get(view).is_some_and(|v| v.chooser.open);
-        if !open || size.is_changed() {
+        if !open || size.is_changed() || root.grid != grid {
             commands.entity(entity).despawn();
         } else {
             place(view, &mut node);
@@ -477,7 +484,7 @@ pub(super) fn show(
             let widest = |texts: &mut dyn Iterator<Item = &str>| {
                 texts.map(|t| atlas.layout(t).width).max().unwrap_or(0)
             };
-            let area = super::window_rect(view, views.len(), &render).size() / size.0;
+            let area = super::window_rect(view, grid, &render).size() / size.0;
             let layout = fit(
                 area,
                 widest(&mut STATS.iter().map(|(label, _)| *label)),
@@ -491,7 +498,7 @@ pub(super) fn show(
                 ..default()
             };
             place(view, &mut node);
-            spawn(&mut commands, view, node, &local.chooser, &size, &layout, sheet);
+            spawn(&mut commands, ChooserUi { view, grid }, node, &local.chooser, &size, &layout, sheet);
         }
     }
     let pick = |view: usize| views.get(view).filter(|v| v.chooser.open).map(|v| v.chooser.pick);
@@ -528,17 +535,18 @@ pub(super) fn show(
 /// grid and the profile. `node` is the part.
 fn spawn(
     commands: &mut Commands,
-    view: usize,
+    root: ChooserUi,
     node: Node,
     chooser: &Chooser,
     size: &TexelSize,
     layout: &Layout,
     sheet: &icon_grid::Sheet,
 ) -> Entity {
+    let view = root.view;
     // Under the pause menu.
     let root = commands
         .spawn((
-            ChooserUi(view),
+            root,
             node,
             GlobalZIndex(i32::MAX - 2),
             Pickable::IGNORE,

@@ -562,6 +562,21 @@ pub(super) fn run(
                 toasts.write(Toast::new(text, 2500));
                 continue;
             }
+            Action::SplitLayout(wanted) => {
+                if let Some(layout) = wanted {
+                    config.split_layout = *layout;
+                    if let Err(why) = config.save() {
+                        toasts.write(Toast::error(why, 3000));
+                    }
+                }
+                let text = match config.split_layout {
+                    crate::drive::SplitLayout::Wide => "Split screen: wide",
+                    crate::drive::SplitLayout::Tall => "Split screen: tall",
+                };
+                console!("{text}");
+                toasts.write(Toast::new(text, 2500));
+                continue;
+            }
             Action::Autopilot(on) => {
                 let on = on.unwrap_or(!brains.autopilot);
                 // (The policy is read now, to say at once what is wrong with it.)

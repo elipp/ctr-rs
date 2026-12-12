@@ -270,7 +270,16 @@ pub(crate) const COMMANDS: &[Spec] = &[
         name: "players",
         about: "How many players share the screen",
         options: &[],
-        arg: Some("[1 to 4]"),
+        arg: Some("[1 to 8]"),
+    },
+    Spec {
+        name: "split",
+        about: "How the split screen is laid out",
+        options: &[
+            leaf("wide", "2 stacked, 7-8 in 3x3"),
+            leaf("tall", "2 side by side, 7-8 in 4x2"),
+        ],
+        arg: None,
     },
     node(
         "practice",
@@ -694,6 +703,7 @@ mod tests {
                 "bots",
                 "autopilot",
                 "players",
+                "split",
                 "practice",
                 "cup",
                 "promote",

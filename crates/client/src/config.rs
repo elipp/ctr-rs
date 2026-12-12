@@ -125,6 +125,9 @@ pub struct Config {
     /// A solo race asks the score server for its board's #1, to race its ghost (the pause menu's
     /// Play solo). Off until opted into: it reaches out to a server.
     pub server_records: bool,
+    /// How a split screen of two, or of seven or eight, shares the window (the pause menu's
+    /// Layout).
+    pub split_layout: crate::drive::SplitLayout,
 }
 
 /// The most relays that can be added; every one is probed when an endpoint starts.
@@ -158,6 +161,7 @@ impl Default for Config {
             ghosts: crate::ghost::GhostPick::default(),
             ghost_hint_done: false,
             server_records: false,
+            split_layout: crate::drive::SplitLayout::default(),
         }
     }
 }
