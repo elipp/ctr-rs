@@ -15,7 +15,7 @@ use vehicle::calc::map_to_range;
 use crate::config::Config;
 use crate::controls::Control;
 use crate::hud;
-use crate::hud_view::{HudView, HudViews};
+use crate::hud_view::{HudView, HudViews, MinScale};
 use crate::hud::{atlas_image, pack_icons};
 use crate::pause::PauseMenu;
 
@@ -313,6 +313,7 @@ fn spawn(
     commands.spawn((
         Part,
         HudView(view),
+        MinScale(crate::slide_meter::MIN_SCALE),
         picture(&art.dial),
         place.clone(),
         ZIndex(0),
@@ -323,6 +324,7 @@ fn spawn(
         .spawn((
             Part,
             HudView(view),
+            MinScale(crate::slide_meter::MIN_SCALE),
             place,
             ZIndex(crate::slide_meter::Z + 1),
             Visibility::Hidden,
