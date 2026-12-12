@@ -268,8 +268,7 @@ pub(crate) enum Item {
     ServerRecords,
     /// How many local players share the screen (`/players`), which Left and Right step.
     SplitScreen,
-    /// `Config::split_layout`, which Left, Right and taking it toggle: only where the count of
-    /// players leaves a choice.
+    /// `Config::split_layout`, which Left, Right and taking it toggle.
     SplitLayout,
     LeaveLobby,
     Multiplayer,
@@ -509,14 +508,12 @@ fn items(
                     .inline()
                     .starts_section(),
                 );
-                if let Some(values) = split_layout_values(players) {
-                    let value = values[config.split_layout as usize];
-                    items.push(
-                        Entry::new(Item::SplitLayout, SPLIT_LAYOUT, Kind::Cycle(value.into()))
-                            .inline()
-                            .help("How the screen is divided between the players."),
-                    );
-                }
+                let value = split_layout_values(players)[config.split_layout as usize];
+                items.push(
+                    Entry::new(Item::SplitLayout, SPLIT_LAYOUT, Kind::Cycle(value.into()))
+                        .inline()
+                        .help("How the screen is divided between the players."),
+                );
             }
             items.push(entry(Item::Back, "Back"));
             return ("Multiplayer".into(), items);
@@ -852,13 +849,12 @@ fn split_screen_value(players: usize) -> String {
 
 const SPLIT_LAYOUT: &str = "Layout";
 
-/// `Item::SplitLayout`'s options for `players`, by `SplitLayout::ALL`: none where there is no
-/// choice.
-fn split_layout_values(players: usize) -> Option<[&'static str; 2]> {
+/// `Item::SplitLayout`'s options for `players`, by `SplitLayout::ALL`.
+fn split_layout_values(players: usize) -> [&'static str; 2] {
     match players {
-        2 => Some(["Stacked", "Side by side"]),
-        7 | 8 => Some(["3x3", "4x2"]),
-        _ => None,
+        2 => ["Stacked", "Side by side"],
+        7 | 8 => ["3x3", "4x2"],
+        _ => ["Wide", "Tall"],
     }
 }
 /// `Item::NewLobby`'s options, by `PauseMenu::private_lobby`.
@@ -1820,7 +1816,7 @@ fn show(
                     inline_cycle_width(&fonts, Font::Middle, SPLIT_SCREEN, &value)
                 });
                 let layouts = (1..=crate::drive::MAX_PLAYERS)
-                    .filter_map(split_layout_values)
+                    .map(split_layout_values)
                     .flatten()
                     .map(|value| inline_cycle_width(&fonts, Font::Middle, SPLIT_LAYOUT, value));
                 layout.min_width = privacy.chain(players).chain(layouts).max().unwrap_or(0);
