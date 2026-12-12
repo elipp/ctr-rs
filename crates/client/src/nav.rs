@@ -157,7 +157,6 @@ pub(crate) fn draw_in_viewer(
         (
             With<Camera3d>,
             Without<crate::OverlayCamera>,
-            Without<crate::sky::SkyCamera>,
         ),
     >,
     mut text: Single<&mut Text, With<NavText>>,

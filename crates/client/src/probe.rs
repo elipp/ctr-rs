@@ -127,7 +127,6 @@ fn run_probe(
         (
             With<Camera3d>,
             Without<crate::OverlayCamera>,
-            Without<crate::sky::SkyCamera>,
         ),
     >,
     mut text: Single<&mut Text, With<ProbeText>>,
