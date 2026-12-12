@@ -5,7 +5,7 @@
 //!
 //! A relic race has no lap rows: under TIME is the next relic to earn and its time instead, and
 //! under that the personal best. A time trial has the best between TIME TRIAL and the lap rows.
-//! Under the best, a solo run has the board's world record if there is one ("(You)" and white if
+//! Under the best, a solo run has the board's server record if there is one ("(You)" and white if
 //! it is ours). A record that is our best is not shown twice: the best's label says so instead.
 //! (The splits against it are toasts, as a race's are: `drive/overlay.rs`.)
 //!
@@ -112,7 +112,7 @@ struct BestTime;
 #[derive(Component)]
 struct TimeRow(Source);
 
-/// The world record's label, and its time.
+/// The server record's label, and its time.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum World {
     Name,
@@ -414,7 +414,9 @@ fn show(
             } else if let Some(RowLabel(i)) = label {
                 format!("L{}", i + 1)
             } else if let Some(&RowTime(i)) = time {
-                times.get(i).map_or_else(String::new, |&ms| race::clock::time(ms))
+                times
+                    .get(i)
+                    .map_or_else(String::new, |&ms| race::clock::time(ms))
             } else if is_name {
                 target.map_or_else(String::new, |(name, _, _)| name.to_string())
             } else if is_target {
