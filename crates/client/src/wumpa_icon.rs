@@ -225,7 +225,6 @@ fn show(
     hud: HudViews,
     between: crate::between::Between,
     windows: Query<&Window, With<PrimaryWindow>>,
-    ui: Res<UiScale>,
     mut icon: Query<(&WumpaIcon, &HudView, &mut Transform, &mut Visibility)>,
 ) {
     let Ok(window) = windows.single() else {
@@ -247,13 +246,13 @@ fn show(
         // The camera looks at the middle of the window, with y up, in its logical pixels; the
         // fruit is in the player's part of it.
         let rect = kart.rect();
-        let pixel = crate::hud::PIXEL * ui.0;
+        let pixel = kart.pixel();
         transform.translation = Vec3::new(
             rect.center().x - window.width() / 2.0 + FRUIT_X * pixel.x,
             window.height() / 2.0 - rect.min.y - ICON_MIDDLE_Y * pixel.y,
             -DEPTH,
         );
-        transform.scale = Vec3::splat(HEIGHT_PIXELS * ui.0 / icon.diameter);
+        transform.scale = Vec3::splat(HEIGHT_PIXELS * kart.unit() / icon.diameter);
         transform.rotation = icon.rest * Quat::from_rotation_y(angle);
     }
 }
@@ -289,7 +288,6 @@ fn fly(
     hud: HudViews,
     between: crate::between::Between,
     textures: Res<Textures>,
-    ui: Res<UiScale>,
     screen: Res<crate::pixel::RenderSize>,
     cameras: Query<(&crate::drive::MainView, &Camera, &GlobalTransform)>,
     karts: Query<(&crate::kart::KartSlot, &Transform)>,
@@ -337,7 +335,7 @@ fn fly(
             continue;
         };
         let ViewKart { slot, driver, .. } = kart;
-        let rect = kart.rect();
+        let (rect, pixel, unit) = (kart.rect(), kart.pixel(), kart.unit());
         let flight = &mut flights[view];
         // A fruit came in: the flight starts from the kart.
         let queued = driver.pickup_wumpa_collected;
@@ -355,7 +353,7 @@ fn fly(
             // (In the window's logical pixels, as the rest of the flight.)
             flight.start = screen.to_window(origin + at)
                 - rect.min
-                - Vec2::new(0.0, START_LIFT * crate::hud::PIXEL.y * ui.0);
+                - Vec2::new(0.0, START_LIFT * pixel.y);
         }
         flight.queued = queued;
         if queued == 0 {
@@ -364,14 +362,14 @@ fn fly(
         }
         *visibility = Visibility::Inherited;
         let end = Vec2::new(
-            rect.width() / 2.0 + FRUIT_X * crate::hud::PIXEL.x * ui.0,
-            ICON_MIDDLE_Y * crate::hud::PIXEL.y * ui.0,
+            rect.width() / 2.0 + FRUIT_X * pixel.x,
+            ICON_MIDDLE_Y * pixel.y,
         );
         // The tick's countdown, run on between ticks.
         let left = (driver.pickup_wumpa_cooldown as f32 - between.fraction()).max(0.0);
         let at = end + (flight.start - end) * (left / vehicle::wumpa::FLIGHT_TICKS as f32);
-        // (The node's lengths are UI units.)
-        let at = at / ui.0;
+        // (The node's lengths are the canvas's.)
+        let at = at / unit;
         node.left = Val::Px(at.x - wumpa.size.x / 2.0);
         node.top = Val::Px(at.y - wumpa.size.y / 2.0);
     }

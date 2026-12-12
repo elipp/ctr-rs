@@ -192,7 +192,6 @@ fn show(
     fonts: Res<crate::font::Fonts>,
     between: crate::between::Between,
     windows: Query<&Window, With<PrimaryWindow>>,
-    ui: Res<UiScale>,
     mut icons: Query<
         (&TimeboxIcon, &HudView, &mut Transform, &mut Visibility),
         Without<TimeboxCounter>,
@@ -239,7 +238,7 @@ fn show(
         }
         // The HUD camera looks at the middle of the window, with y up, in its logical pixels.
         let rect = kart.rect();
-        let pixel = hud::PIXEL * ui.0;
+        let pixel = kart.pixel();
         for (icon, _, mut transform, _) in icons.iter_mut().filter(|(_, v, ..)| v.0 == kart.view) {
             transform.translation = Vec3::new(
                 rect.center().x - window.width() / 2.0 + x * pixel.x,

@@ -1,13 +1,16 @@
-//! What the HUD elements of a split screen have in common. Each element is made once for every
-//! local player ([`HudView`]): its top node carries the view, and goes to the HUD camera of that
-//! view (`drive::HudCamera`), which lays it out in the player's part of the window (all of it, with
-//! one player). Not the window's UI camera: that one is the menus', over the HUD (`pause_dim`).
+//! Per-view HUD elements. Top node carries [`HudView`] (and optionally [`Scope`]); `target`
+//! reparents it into the view's [`Canvas`] on `drive::HudCamera` (or `UnderCamera` if [`Under`]),
+//! and despawns it when its view is gone or out of scope. Not on the window's UI camera: that is
+//! the menus', drawn over the HUD (`pause_dim`).
 //!
-//! An element is in every view, or in the ones its [`Scope`] says (on its top node).
+//! Element systems: spawn [`HudViews::missing`], update via [`HudViews`].
 //!
-//! An element's system does the three things that differ: it spawns what is [`HudViews::missing`], it goes
-//! through the [`HudViews`] for the driver of each view and it shows that. This module does the rest: the
-//! targeting, and the despawning of the elements of a view that is gone or out of their scope.
+//! Invariants:
+//! - Top nodes must be `PositionType::Absolute`: they are siblings in the canvas, and in-flow ones
+//!   would be laid out in a row.
+//! - The canvas scales by [`split_scale`] about the view's middle (`UiTransform`), so node lengths
+//!   stay in unscaled HUD units. Anything placed by hand in window pixels (3D figures, positions
+//!   from projections) converts with [`ViewKart::pixel`] / [`ViewKart::unit`].
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -53,6 +56,7 @@ pub struct HudViews<'w> {
     sim: Res<'w, Sim>,
     drive: Res<'w, Drive>,
     size: Res<'w, crate::pixel::RenderSize>,
+    ui: Res<'w, UiScale>,
 }
 
 /// A view that [`HudViews`] has a kart for.
@@ -65,12 +69,25 @@ pub struct ViewKart<'a> {
     pub slot: usize,
     pub driver: &'a vehicle::Driver,
     rect: Rect,
+    unit: f32,
 }
 
 impl ViewKart<'_> {
     /// Where the view is on the window, in its logical pixels.
     pub fn rect(&self) -> Rect {
         self.rect
+    }
+
+    /// A length of the view's HUD (its canvas's), in the window's logical pixels: `UiScale` and
+    /// [`split_scale`]. For what is placed by hand in it, as the 3D figures are.
+    pub fn unit(&self) -> f32 {
+        self.unit
+    }
+
+    /// A pixel of retail's screen in the view's HUD ([`crate::hud::PIXEL`]), in the window's
+    /// logical pixels.
+    pub fn pixel(&self) -> Vec2 {
+        crate::hud::PIXEL * self.unit
     }
 }
 
@@ -87,6 +104,7 @@ impl HudViews<'_> {
             driver: &kart.driver,
             // (Of all the views, whether they have a kart or not.)
             rect: crate::drive::window_rect(view, self.drive.views().len(), &self.size),
+            unit: self.ui.0 * split_scale(self.drive.views().len()),
         })
     }
 
@@ -134,11 +152,48 @@ impl Plugin for HudViewPlugin {
     }
 }
 
-/// Sends each element to its view's HUD camera, and takes the ones of a view that is gone away or
-/// out of their [`Scope`].
+/// How big the HUD of a view is drawn in a split screen of `views`, against one player's: a
+/// quarter of the window has room for half of it, a half for about the square root of that.
+pub fn split_scale(views: usize) -> f32 {
+    match views {
+        0 | 1 => 1.0,
+        2 => 0.75,
+        _ => 0.5,
+    }
+}
+
+/// The node the elements of a view go in, on one of its cameras: laid out `1 / split_scale` as
+/// big as the view and drawn `split_scale` as big, about the view's middle, so it covers the view
+/// and the whole HUD shrinks towards its edges, with the lengths of the elements unchanged.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+struct Canvas {
+    view: usize,
+    under: bool,
+}
+
+fn canvas_layout(scale: f32) -> (Node, UiTransform) {
+    let size = 100.0 / scale;
+    let edge = Val::Percent((100.0 - size) / 2.0);
+    (
+        Node {
+            position_type: PositionType::Absolute,
+            left: edge,
+            top: edge,
+            width: Val::Percent(size),
+            height: Val::Percent(size),
+            ..default()
+        },
+        UiTransform::from_scale(Vec2::splat(scale)),
+    )
+}
+
+/// Puts each element in its view's [`Canvas`] on the view's HUD camera, and takes the ones of a
+/// view that is gone away or out of their [`Scope`]. (The 3D figures, which are no nodes, are
+/// placed by their systems.)
 /// With one player the ones that go under the figures go to the camera that draws on the window
 /// first, which is the one that puts the picture on it (when the pixel scale is on) or else the
 /// world's own.
+#[allow(clippy::too_many_arguments)]
 fn target(
     mut commands: Commands,
     drive: Res<Drive>,
@@ -146,23 +201,17 @@ fn target(
     unders: Query<(Entity, &UnderCamera)>,
     presenting: Query<(Entity, &Camera), With<crate::pixel::Present>>,
     scene: Query<(Entity, &Camera), With<Camera3d>>,
-    roots: Query<
-        (Entity, &HudView, Option<&Scope>, Has<Under>, Option<&UiTargetCamera>),
-        Without<ChildOf>,
-    >,
+    mut canvases: Query<(Entity, &Canvas, &mut Node, &mut UiTransform, Option<&UiTargetCamera>)>,
+    elements: Query<(Entity, &HudView, Option<&Scope>, Has<Under>, Has<Node>, Option<&ChildOf>)>,
+    mut spawned: Local<Vec<(Canvas, Entity)>>,
 ) {
     let players = drive.views().len();
-    for (entity, view, scope, under, target) in &roots {
-        let scope = scope.copied().unwrap_or(Scope::Each);
-        if view.0 >= players || !scope.allows(view.0, players) {
-            commands.entity(entity).despawn();
-            continue;
-        }
-        // (Not up yet: the next frame.)
-        let wanted = if !under {
-            cameras.iter().find(|(_, c)| c.0 == view.0).map(|(e, _)| e)
+    // (Not up yet: the next frame.)
+    let camera = |canvas: Canvas| {
+        if !canvas.under {
+            cameras.iter().find(|(_, c)| c.0 == canvas.view).map(|(e, _)| e)
         } else if players > 1 {
-            unders.iter().find(|(_, c)| c.0 == view.0).map(|(e, _)| e)
+            unders.iter().find(|(_, c)| c.0 == canvas.view).map(|(e, _)| e)
         } else {
             // (The scene may have been replaced since: it is looked for every frame.)
             presenting
@@ -170,15 +219,53 @@ fn target(
                 .find(|(_, c)| c.is_active)
                 .or_else(|| scene.iter().find(|(_, c)| c.order == 0))
                 .map(|(e, _)| e)
-        };
-        match (wanted, target) {
+        }
+    };
+    let (layout, transform) = canvas_layout(split_scale(players));
+    spawned.clear();
+    for (entity, &canvas, mut node, mut ui_transform, target) in &mut canvases {
+        if canvas.view >= players {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        spawned.push((canvas, entity));
+        node.set_if_neq(layout.clone());
+        ui_transform.set_if_neq(transform);
+        match (camera(canvas), target) {
             (Some(camera), target) if target.is_none_or(|t| t.0 != camera) => {
                 commands.entity(entity).try_insert(UiTargetCamera(camera));
             }
-            (None, Some(_)) if players == 1 || !under => {
+            (None, Some(_)) if players == 1 || !canvas.under => {
                 commands.entity(entity).try_remove::<UiTargetCamera>();
             }
             _ => {}
         }
+    }
+    for (entity, view, scope, under, is_node, parent) in &elements {
+        // (A part of an element, which goes with it.)
+        let parent = parent.map(ChildOf::parent);
+        if parent.is_some_and(|p| !canvases.contains(p)) {
+            continue;
+        }
+        let scope = scope.copied().unwrap_or(Scope::Each);
+        if view.0 >= players || !scope.allows(view.0, players) {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        if !is_node || parent.is_some() {
+            continue;
+        }
+        let wanted = Canvas { view: view.0, under };
+        let canvas = match spawned.iter().find(|(c, _)| *c == wanted) {
+            Some(&(_, canvas)) => canvas,
+            None => {
+                let canvas = commands
+                    .spawn((wanted, layout.clone(), transform, Pickable::IGNORE))
+                    .id();
+                spawned.push((wanted, canvas));
+                canvas
+            }
+        };
+        commands.entity(entity).try_insert(ChildOf(canvas));
     }
 }
