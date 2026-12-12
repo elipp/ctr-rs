@@ -151,7 +151,16 @@ pub struct HudViewPlugin;
 
 impl Plugin for HudViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (target, min_scale).chain().run_if(crate::drive::driving));
+        // `target` before Bevy's UI propagation: an element that spent a frame as a UI root
+        // and was reparented after it has a frame without a render target, and nodes spawned
+        // under it then (text glyphs) are left out of the layout for good.
+        app.add_systems(
+            PostUpdate,
+            (target, min_scale)
+                .chain()
+                .before(bevy::ui::UiSystems::Prepare)
+                .run_if(crate::drive::driving),
+        );
     }
 }
 
@@ -257,7 +266,12 @@ fn target(
             continue;
         }
         let scope = scope.copied().unwrap_or(Scope::Each);
-        if view.0 >= players || !scope.allows(players) {
+        // (One in the canvas of a view that is gone goes with the canvas.)
+        let gone = view.0 >= players;
+        if gone && parent.is_some() {
+            continue;
+        }
+        if gone || !scope.allows(players) {
             commands.entity(entity).despawn();
             continue;
         }
@@ -268,9 +282,11 @@ fn target(
         let canvas = match spawned.iter().find(|(c, _)| *c == wanted) {
             Some(&(_, canvas)) => canvas,
             None => {
-                let canvas = commands
-                    .spawn((wanted, layout.clone(), transform, Pickable::IGNORE))
-                    .id();
+                let mut spawn = commands.spawn((wanted, layout.clone(), transform, Pickable::IGNORE));
+                if let Some(camera) = camera(wanted) {
+                    spawn.insert(UiTargetCamera(camera));
+                }
+                let canvas = spawn.id();
                 spawned.push((wanted, canvas));
                 canvas
             }
