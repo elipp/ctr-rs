@@ -132,11 +132,11 @@ pub fn show(
     flashes: Res<Flashes>,
     mut overlays: Query<(&HudView, &mut BackgroundColor), With<Overlay>>,
 ) {
-    for view in hud.missing(overlays.iter().map(|(v, _)| *v)) {
+    for top in hud.missing(overlays.iter().map(|(v, _)| *v)) {
         // The first frame of a race, or of a new level (which took the nodes away).
         commands.spawn((
             Overlay,
-            HudView(view),
+            top.node(),
             BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.0)),
             Node {
                 position_type: PositionType::Absolute,

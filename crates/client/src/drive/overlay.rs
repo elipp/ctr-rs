@@ -144,10 +144,10 @@ pub(super) fn wumpa_hud(
     mut counts: Query<&mut CtrText, With<WumpaHud>>,
 ) {
     let height = Font::Large.line_height() as f32;
-    for view in hud.missing(counters.iter().map(|(v, ..)| *v)) {
+    for top in hud.missing(counters.iter().map(|(v, ..)| *v)) {
         commands.spawn((
             WumpaCounter,
-            HudView(view),
+            top.node(),
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Percent(50.0),
@@ -189,7 +189,7 @@ pub(super) fn wumpa_hud(
 }
 
 /// Toasts the time of each checkpoint we pass (see `race::Race::last_split`) against the first
-/// kart to pass it: green if we were the first there, else red and how far behind the first.
+/// kart to pass it: grey if we were the first there, else red and how far behind the first.
 /// A solo attempt has no other kart: it is against the server record's run there, or the
 /// personal best's without one, green and how far ahead or red and how far behind. (A replay
 /// has none: it would be against itself, or the record would be against our own best.)
@@ -233,6 +233,9 @@ pub(super) fn split_toast(
     }
 }
 
+/// A race's split when we were the first there: neutral, as green reads as beating something.
+const LEAD_COLOR: Color = Color::srgb(0.75, 0.75, 0.75);
+
 /// The toast of checkpoint `number` passed at `time`, `behind` the first kart there; `against`
 /// gives the run a solo attempt is against.
 fn split<'a>(
@@ -245,7 +248,7 @@ fn split<'a>(
     let (green, red) = (crate::toast::SUCCESS_COLOR, crate::toast::ERROR_COLOR);
     let (text, color) = if race.solo.is_none() {
         if behind == 0 {
-            (race::clock::time(time), green)
+            (race::clock::time(time), LEAD_COLOR)
         } else {
             (race::clock::delta(behind), red)
         }

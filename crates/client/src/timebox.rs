@@ -97,7 +97,8 @@ fn build(
     mut subtract_materials: ResMut<Assets<SubtractMaterial>>,
     mut none: Local<bool>,
 ) {
-    for view in hud.missing(counters.iter().copied()) {
+    for top in hud.missing(counters.iter().copied()) {
+        let view = top.view;
         let at = |offset: Vec2| Node {
             position_type: PositionType::Absolute,
             left: hud::x(offset.x),
@@ -106,7 +107,7 @@ fn build(
         };
         commands.spawn((
             TimeboxCounter,
-            HudView(view),
+            top.node(),
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Percent(50.0),
@@ -160,13 +161,13 @@ fn build(
         &mut images,
     );
     let middle = (model.low + model.high) / 2.0;
-    for view in missing {
+    for top in missing {
         let pivot = commands
             .spawn((
                 TimeboxIcon {
                     height: model.high.y - model.low.y,
                 },
-                HudView(view),
+                HudView(top.view),
                 Transform::default(),
                 Visibility::Hidden,
             ))

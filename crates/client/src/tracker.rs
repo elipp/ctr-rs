@@ -530,14 +530,14 @@ fn show(
             .filter(|(_, part, ..)| **part == Part::Brackets)
             .map(|(view, ..)| *view),
     );
-    for view in missing {
+    for top in missing {
         for (part, mesh_, material) in [
             (Part::Brackets, mesh(false), &figure.brackets),
             (Part::Icon, mesh(true), &figure.icon),
         ] {
             commands.spawn((
                 part,
-                HudView(view),
+                HudView(top.view),
                 // The meshes are rewritten every frame; their bounds would go stale.
                 NoFrustumCulling,
                 Mesh3d(meshes.add(mesh_)),

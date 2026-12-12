@@ -111,14 +111,14 @@ fn build(
     let model = HudModel::new(mesh::model_mesh(&header, &frame, &textures.vram, scale), &mut images);
     let middle = (model.low + model.high) / 2.0;
     // One for each view, all drawn by the camera over the whole window.
-    for view in missing {
+    for top in missing {
         let pivot = commands
             .spawn((
                 WumpaIcon {
                     diameter: (model.high - model.low).max_element(),
                     rest,
                 },
-                HudView(view),
+                HudView(top.view),
                 Transform::default(),
                 Visibility::default(),
             ))
@@ -312,10 +312,10 @@ fn fly(
         };
         let size = Vec2::new(atlas.width as f32, atlas.height as f32) * crate::hud::PIXEL;
         let image = crate::hud::atlas_image(atlas, &mut images);
-        for view in absent {
+        for top in absent {
             commands.spawn((
                 FlyingWumpa { size },
-                HudView(view),
+                top.node(),
                 ImageNode::new(image.clone()).with_mode(NodeImageMode::Stretch),
                 Visibility::Hidden,
                 Node {

@@ -23,7 +23,7 @@ use crate::toast::Toast;
 pub struct HudCamera(pub usize);
 
 /// The camera of local player `.0` that draws what goes under the figures of the HUD: the same
-/// part of the window as [`HudCamera`]'s (`hud_view::Under`).
+/// part of the window as [`HudCamera`]'s (`hud_view::Top::under`).
 #[derive(Component)]
 pub struct UnderCamera(pub usize);
 

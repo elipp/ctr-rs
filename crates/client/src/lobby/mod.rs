@@ -360,6 +360,11 @@ impl Lobby {
             }
         }
         rows.truncate(race::MAX_KARTS);
+        // (After the cut: "@1" only where an extra made it in.)
+        let shared: Vec<EndpointId> = rows.iter().filter(|r| r.seat > 0).map(|r| r.id).collect();
+        for row in rows.iter_mut().filter(|r| r.seat == 0 && shared.contains(&r.id)) {
+            row.name = format!("{}@1", row.name);
+        }
         rows
     }
 
@@ -838,9 +843,10 @@ impl Lobby {
         let Some(ids) = race.net.as_ref().map(|net| &net.ids) else {
             return;
         };
-        // One name for each endpoint (its first slot): the others of its slots are its extra
-        // players, "name@2", "name@3", ...
+        // One name for each endpoint (its first slot); with extra players, its slots are
+        // "name@1", "name@2", ...
         let first = |slot: usize| ids.iter().position(|id| *id == ids[slot]) == Some(slot);
+        let seats = |slot: usize| (0..ids.len()).filter(|&s| !race.is_bot(s) && ids[s] == ids[slot]).count();
         let players: Vec<(EndpointId, &str)> = (ids.iter().enumerate())
             .filter(|&(slot, _)| !race.is_bot(slot) && first(slot))
             .map(|(_, id)| (*id, self.nicks.get(id).map_or("", String::as_str)))
@@ -853,7 +859,7 @@ impl Lobby {
         let labels = (0..ids.len())
             .map(|slot| match race.characters.get(slot) {
                 Some(&c) if race.is_bot(slot) => crate::race_on::bot_label(c),
-                _ if first(slot) => name_of(ids[slot]),
+                _ if first(slot) && seats(slot) == 1 => name_of(ids[slot]),
                 _ => {
                     let nth = (0..=slot).filter(|&s| !race.is_bot(s) && ids[s] == ids[slot]).count();
                     format!("{}@{nth}", name_of(ids[slot]))

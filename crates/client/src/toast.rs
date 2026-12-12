@@ -166,7 +166,7 @@ fn debug_toast(
     }
 }
 
-fn column(commands: &mut Commands, view: Option<usize>) -> Entity {
+fn column(commands: &mut Commands, top: Option<crate::hud_view::Top>) -> Entity {
     let mut column = commands.spawn((
         ToastColumn,
             Node {
@@ -176,8 +176,8 @@ fn column(commands: &mut Commands, view: Option<usize>) -> Entity {
         // Toasts are not to eat clicks.
         Pickable::IGNORE,
     ));
-    if let Some(view) = view {
-        column.insert(crate::hud_view::HudView(view));
+    if let Some(top) = top {
+        column.insert(top.node());
     }
     column.id()
 }
@@ -192,6 +192,7 @@ fn show(
     time: Res<Time<Real>>,
     fonts: Option<Res<crate::font::Fonts>>,
     drive: Option<Res<crate::drive::Drive>>,
+    canvases: crate::hud_view::Canvases,
 ) {
     if toasts.is_empty() {
         return;
@@ -203,7 +204,9 @@ fn show(
     spawned.clear();
     spawned.extend(columns.iter().map(|(e, v)| (v.map(|v| v.0), e)));
     for toast in toasts.read() {
-        let view = toast.view.filter(|_| split);
+        // (Before the view's canvas is up, over the whole window.)
+        let top = toast.view.filter(|_| split).and_then(|v| canvases.top(v));
+        let view = top.map(|t| t.view);
         let key = (view, toast.text.clone());
         if last_shown.contains_key(&key) {
             continue;
@@ -212,7 +215,7 @@ fn show(
         let column = match spawned.iter().find(|(v, _)| *v == view) {
             Some(&(_, column)) => column,
             None => {
-                let column = column(&mut commands, view);
+                let column = column(&mut commands, top);
                 spawned.push((view, column));
                 column
             }
