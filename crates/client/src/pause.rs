@@ -855,7 +855,20 @@ impl Plugin for PausePlugin {
                     .run_if(crate::drive::driving),
             )
             .add_systems(PostUpdate, hold_sounds)
-            .add_systems(Update, show.run_if(crate::drive::driving));
+            .add_systems(Update, show.run_if(crate::drive::driving))
+            .add_systems(OnExit(crate::Mode::Drive), close_on_leave);
+    }
+}
+
+/// The menu's `input` and `show` run only in `Mode::Drive`: one left open into another mode could
+/// not be closed there, and would hold the clock (`Hold::on`) the whole time, the podium's too.
+fn close_on_leave(mut commands: Commands, mut menu: ResMut<PauseMenu>, shown: Query<Entity, With<Shown>>) {
+    if menu.open {
+        menu.open = false;
+        go_to(&mut menu, View::Main);
+    }
+    for entity in &shown {
+        commands.entity(entity).despawn();
     }
 }
 
