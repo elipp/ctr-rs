@@ -259,13 +259,28 @@ fn sky_summary(level: &Level) {
             None => println!("clear color {name}: off"),
         }
     }
+    println!(
+        "glow: {}",
+        if level.config_flags & 1 != 0 { "on" } else { "off (retail's split screen draws them in place of the dome)" }
+    );
+    for (i, g) in level.glow.iter().enumerate() {
+        println!(
+            "  band {i}: rows {}..{} above the horizon, {:?} -> {:?}",
+            g.from, g.to, g.color_from, g.color_to
+        );
+    }
     let Some(sky) = &level.skybox else {
         println!("no skybox");
         return;
     };
+    let mut layers: BTreeMap<i16, usize> = BTreeMap::new();
+    for face in sky.segments.iter().flatten() {
+        *layers.entry(face.ot_offset).or_default() += 1;
+    }
+    println!("faces per ordering table offset (bytes from the farthest slot): {layers:?}");
     // The rim of the dome's holes: edges that belong to a single triangle.
     let mut edges: BTreeMap<(u16, u16), u32> = BTreeMap::new();
-    for t in sky.segments.iter().flatten() {
+    for t in sky.segments.iter().flatten().map(|f| f.vertices) {
         for k in 0..3 {
             let (a, b) = (t[k], t[(k + 1) % 3]);
             *edges.entry((a.min(b), a.max(b))).or_default() += 1;

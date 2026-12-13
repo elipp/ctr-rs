@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 const MAGIC: &[u8; 8] = b"CTRMAP\0\0";
 
 /// The version of the format: changes with the structs that are saved in it.
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 12;
 
 /// zstd's level for a map file: it is made once and sent many times.
 const COMPRESSION: i32 = 19;
@@ -280,6 +280,7 @@ mod tests {
                 water: Default::default(),
                 scenery: Default::default(),
                 config_flags: 7,
+                glow: Default::default(),
                 jump_vertical_speed_cap: 3,
                 split_lines: [5, -6],
                 rain_buffer: Default::default(),
