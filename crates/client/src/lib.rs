@@ -200,10 +200,12 @@ pub fn run() {
     scene::stage("main: disc located");
     disc::prepare();
     scene::stage("main: disc prepared");
-    maps::make_builtins();
+    let remade = maps::make_builtins();
     scene::stage("main: builtin maps made");
     maps::load();
     scene::stage("main: maps loaded");
+    // (Before the disc goes: a replay loads the kart's model.)
+    pb::moved_maps(&remade);
     #[cfg(target_arch = "wasm32")]
     web::release_disc();
     // The character driven last time.

@@ -222,6 +222,16 @@ impl Map {
         Ok(map)
     }
 
+    /// The [`Map::hash`] the build that wrote `bytes` gave the map, whatever version the file is
+    /// of: the hash is of the packed contents, which no version changes the place of.
+    pub fn hash_of_file(bytes: &[u8]) -> io::Result<u64> {
+        let rest = bytes
+            .strip_prefix(MAGIC)
+            .and_then(|rest| rest.get(4..))
+            .ok_or_else(|| invalid("not a .ctrmap file"))?;
+        Ok(fnv1a(&unpack_capped(rest, MAX_UNPACKED)?))
+    }
+
     /// Whether the file at `path` starts as a map file of this build's [`VERSION`] does: what
     /// tells a map that was made by an older build, which `Map::read` refuses, without reading
     /// it all.
@@ -343,6 +353,17 @@ mod tests {
         assert!(bytes.len() < 1 << 20);
         let err = Map::from_bytes(&bytes).unwrap_err();
         assert!(err.to_string().contains("unpacking the track"), "{err}");
+    }
+
+    #[test]
+    fn a_file_tells_its_hash_whatever_its_version() {
+        let map = tiny();
+        let mut bytes = map.to_bytes().unwrap();
+        assert_eq!(Map::hash_of_file(&bytes).unwrap(), map.hash().unwrap());
+        bytes[8] = 99;
+        assert_eq!(Map::hash_of_file(&bytes).unwrap(), map.hash().unwrap());
+        assert!(Map::hash_of_file(b"nope").is_err());
+        assert!(Map::hash_of_file(&bytes[..MAGIC.len() + 2]).is_err());
     }
 
     #[test]

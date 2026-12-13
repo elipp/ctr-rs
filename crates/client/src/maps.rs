@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Once};
 
 use map::{Map, builtin};
+use race::solo::Kind;
 
 /// A map there is. Only its file is kept: all of them decoded at once are hundreds of MB, which
 /// a phone swaps out or is killed for. [`get`] reads one when it is needed.
@@ -19,6 +20,9 @@ struct Entry {
     id: u32,
     /// `Map::hash`, which tells two maps of the same id apart.
     hash: u64,
+    /// `race::track::board_hash` for a relic race and a time trial: what its solo boards and
+    /// personal bests are kept by.
+    boards: [u64; 2],
     /// `Map::name`.
     name: String,
     /// What a player who lacks the map is sent.
@@ -96,6 +100,7 @@ pub fn load() {
                 maps.push(Entry {
                     id,
                     hash,
+                    boards: boards(&map),
                     name: map.name,
                     file: File::Disk(path),
                 });
@@ -114,6 +119,7 @@ pub fn load() {
                 Ok((id, hash, map)) => maps.push(Entry {
                     id,
                     hash,
+                    boards: boards(&map),
                     name: map.name,
                     file: File::Held(bytes),
                 }),
@@ -154,6 +160,24 @@ pub fn exists(id: u32) -> bool {
 pub fn hash(id: u32) -> Option<u64> {
     let maps = MAPS.lock().unwrap();
     maps.iter().find(|e| e.id == id).map(|e| e.hash)
+}
+
+const SOLO: [Kind; 2] = [Kind::Relic, Kind::TimeTrial];
+
+fn boards(map: &Map) -> [u64; 2] {
+    SOLO.map(|kind| race::track::board_hash(map, kind.lev_mode()))
+}
+
+/// Every map's track number and `Map::hash`.
+pub fn hashes() -> Vec<(u32, u64)> {
+    MAPS.lock().unwrap().iter().map(|e| (e.id, e.hash)).collect()
+}
+
+/// The board hash of the map `id` for `kind` (see [`Entry::boards`]).
+pub fn board_hash(id: u32, kind: Kind) -> Option<u64> {
+    let maps = MAPS.lock().unwrap();
+    let e = maps.iter().find(|e| e.id == id)?;
+    Some(e.boards[SOLO.iter().position(|&k| k == kind)?])
 }
 
 /// Whether we have the map `id` with these very contents. For one of the game's own tracks, whose
@@ -209,6 +233,7 @@ pub fn receive(id: u32, hash: u64, bytes: &[u8]) -> Result<(), String> {
     maps.push(Entry {
         id,
         hash,
+        boards: boards(&map),
         name: map.name,
         file,
     });
@@ -280,6 +305,7 @@ pub fn add(map: Map) -> Result<(u32, bool), String> {
     maps.push(Entry {
         id,
         hash,
+        boards: boards(&map),
         name: map.name,
         file,
     });
@@ -333,21 +359,27 @@ pub fn purge() -> Result<usize, String> {
 
 /// Makes the maps of the game's racing tracks that we lack, or have of an older version, from the
 /// disc, which takes a while the first time. (`disc::locate` has seen to it that there is a disc
-/// when there are any to make.)
-pub fn make_builtins() {
+/// when there are any to make.) Returns the tracks whose older maps were replaced, by track number,
+/// with the old map's hash: for `pb::moved_maps`, once the new ones are loaded.
+pub fn make_builtins() -> Vec<(u32, u64)> {
     let dir = builtin_directory();
     if map::builtin::missing_count(&dir) == 0 {
-        return;
+        return Vec::new();
     }
     let Some(image) = crate::disc::image() else {
         tell!("The game's own tracks are missing, and there is no disc image to make them from");
-        return;
+        return Vec::new();
     };
+    let outdated = map::builtin::outdated(&dir);
     tell!("Making the game's own tracks from the disc (this is done once)...");
     match map::builtin::export(&image, &dir) {
         Ok(made) => tell!("Made {made} tracks in {}", dir.display()),
-        Err(e) => tell!("Could not make the game's own tracks: {e}"),
+        Err(e) => {
+            tell!("Could not make the game's own tracks: {e}");
+            return Vec::new();
+        }
     }
+    outdated.into_iter().map(|(level, hash)| (level.0, hash)).collect()
 }
 
 /// The track numbers of the maps, by name. (Not the game's own tracks, which are maps too.)

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use bevy::prelude::*;
-use race::solo::{Ghost, Kind, Outcome, Run};
+use race::solo::{Ghost, Kind, Outcome, Run, board_seed};
 
 use crate::props::Sim;
 use crate::race_on::CurrentRace;
@@ -22,12 +22,12 @@ pub enum Verdict {
 
 /// The name of a best's files without the extension, a file's or a storage key: a run's header
 /// and a [`Timed`] both have its parts, so a browser's store is read back without its keys.
-fn stem(kind: Kind, map_hash: u64, laps: u8) -> String {
+fn stem(kind: Kind, board_hash: u64, laps: u8) -> String {
     let kind = match kind {
         Kind::Relic => "relic",
         Kind::TimeTrial => "trial",
     };
-    format!("{map_hash:016x}-{laps}laps-{kind}")
+    format!("{board_hash:016x}-{laps}laps-{kind}")
 }
 
 /// What a best's run timed at, kept next to it (`.time` beside `.run`) so that a best can be
@@ -38,7 +38,7 @@ fn stem(kind: Kind, map_hash: u64, laps: u8) -> String {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Timed {
     kind: Kind,
-    map_hash: u64,
+    board_hash: u64,
     laps: u8,
     sim_version: u32,
     run_digest: u64,
@@ -64,7 +64,7 @@ impl Timed {
             Kind::Relic => 0,
             Kind::TimeTrial => 1,
         });
-        b.extend(self.map_hash.to_le_bytes());
+        b.extend(self.board_hash.to_le_bytes());
         b.push(self.laps);
         b.extend(self.sim_version.to_le_bytes());
         b.extend(self.run_digest.to_le_bytes());
@@ -102,7 +102,7 @@ impl Timed {
             .and_then(|at| jiff::Timestamp::from_second(at).ok());
         Some(Timed {
             kind,
-            map_hash: u64_at(1),
+            board_hash: u64_at(1),
             laps: rest[9],
             sim_version: u32_at(10),
             run_digest: u64_at(14),
@@ -115,7 +115,7 @@ impl Timed {
     fn of(run: &Run, run_bytes: &[u8], outcome: Option<Outcome>) -> Timed {
         Timed {
             kind: run.kind,
-            map_hash: run.map_hash,
+            board_hash: run.board_hash,
             laps: run.laps,
             sim_version: race::SIM_VERSION,
             run_digest: map::fnv1a(run_bytes),
@@ -128,9 +128,9 @@ impl Timed {
     /// Every change to a best writes its `.time`, so this is where [`BESTS`] forgets it.
     fn save(&self) {
         if let Ok(mut bests) = BESTS.lock() {
-            bests.remove(&(self.kind, self.map_hash, self.laps));
+            bests.remove(&(self.kind, self.board_hash, self.laps));
         }
-        let name = format!("{}.time", stem(self.kind, self.map_hash, self.laps));
+        let name = format!("{}.time", stem(self.kind, self.board_hash, self.laps));
         if let Err(e) = store::save(&name, &self.to_bytes()) {
             warn!("personal best {name}: {e}");
         }
@@ -183,10 +183,10 @@ mod store {
         SAVED.get_or_init(|| {
             let saved = crate::web::take_pbs().into_iter().filter_map(|bytes| {
                 let name = if let Some(t) = super::Timed::from_bytes(&bytes) {
-                    format!("{}.time", super::stem(t.kind, t.map_hash, t.laps))
+                    format!("{}.time", super::stem(t.kind, t.board_hash, t.laps))
                 } else {
                     let run = race::solo::Run::from_bytes(&bytes).ok()?;
-                    format!("{}.run", super::stem(run.kind, run.map_hash, run.laps))
+                    format!("{}.run", super::stem(run.kind, run.board_hash, run.laps))
                 };
                 Some((name, bytes))
             });
@@ -217,7 +217,7 @@ mod store {
 pub fn best(level: &loader::lev::Level, sim: &Sim, race: &CurrentRace) -> Option<Outcome> {
     let spec = *race.specs.first()?;
     let kind = race.solo?;
-    let (_, timed) = stored(kind, race.hash, race.rules.laps, |run| {
+    let (_, timed) = stored(kind, race.board_hash()?, race.rules.laps, |run| {
         run.replay(level, sim.start().clone(), spec_for(run, spec))
     })?;
     timed.outcome
@@ -231,7 +231,7 @@ static BESTS: std::sync::LazyLock<Mutex<HashMap<(Kind, u64, u8), Option<Outcome>
 
 /// The time of the stored best of `kind` over `laps` on track `id`, whatever level is loaded.
 pub fn best_on(id: u32, kind: Kind, laps: u8) -> Option<Outcome> {
-    let key = (kind, crate::maps::hash(id)?, laps);
+    let key = (kind, crate::maps::board_hash(id, kind)?, laps);
     if let Some(&outcome) = BESTS.lock().ok()?.get(&key) {
         return outcome;
     }
@@ -244,7 +244,7 @@ pub fn best_on(id: u32, kind: Kind, laps: u8) -> Option<Outcome> {
 /// loaded: a replay, if one is needed, builds the race's level off the scene
 /// (`assets::sim_level`).
 fn stored_on(id: u32, kind: Kind, laps: u8) -> Option<(Vec<u8>, Timed)> {
-    let hash = crate::maps::hash(id)?;
+    let hash = crate::maps::board_hash(id, kind)?;
     stored(kind, hash, laps, |run| {
         let map = crate::maps::get(id)?;
         let (level, dram, _) = crate::assets::sim_level(&map, id, kind.lev_mode());
@@ -256,7 +256,7 @@ fn stored_on(id: u32, kind: Kind, laps: u8) -> Option<(Vec<u8>, Timed)> {
 /// A stored best as the score server takes it.
 pub struct ToSubmit {
     pub kind: Kind,
-    pub map_hash: u64,
+    pub board_hash: u64,
     pub laps: u8,
     /// `Run::to_bytes`, as stored.
     pub bytes: Vec<u8>,
@@ -272,7 +272,7 @@ pub fn to_submit(id: u32, kind: Kind, laps: u8) -> Result<ToSubmit, String> {
     let outcome = timed.outcome.ok_or("This best no longer finishes in this version")?;
     Ok(ToSubmit {
         kind,
-        map_hash: timed.map_hash,
+        board_hash: timed.board_hash,
         laps,
         bytes,
         final_ms: outcome.final_ms,
@@ -281,7 +281,7 @@ pub fn to_submit(id: u32, kind: Kind, laps: u8) -> Result<ToSubmit, String> {
 
 /// Notes that the board took `sent` as `run_id`, unless the stored best is another run by now.
 pub fn submitted(sent: &ToSubmit, run_id: i64) {
-    let stem = stem(sent.kind, sent.map_hash, sent.laps);
+    let stem = stem(sent.kind, sent.board_hash, sent.laps);
     let Ok(Some(bytes)) = store::load(&format!("{stem}.time")) else {
         return;
     };
@@ -312,10 +312,10 @@ fn racer_spec(character: usize) -> race::KartSpec {
     }
 }
 
-/// The run stored as the best for `kind`, `map_hash` and `laps`, and its bytes; None if there is
+/// The run stored as the best for `kind`, `board_hash` and `laps`, and its bytes; None if there is
 /// none or it can't be read (logged).
-fn load(kind: Kind, map_hash: u64, laps: u8) -> Option<(Run, Vec<u8>)> {
-    let name = format!("{}.run", stem(kind, map_hash, laps));
+fn load(kind: Kind, board_hash: u64, laps: u8) -> Option<(Run, Vec<u8>)> {
+    let name = format!("{}.run", stem(kind, board_hash, laps));
     let bytes = match store::load(&name) {
         Ok(Some(bytes)) => bytes,
         Ok(None) => return None,
@@ -325,7 +325,7 @@ fn load(kind: Kind, map_hash: u64, laps: u8) -> Option<(Run, Vec<u8>)> {
         }
     };
     match Run::from_bytes(&bytes) {
-        Ok(run) if run.map_hash == map_hash && run.laps == laps && run.kind == kind => {
+        Ok(run) if run.board_hash == board_hash && run.laps == laps && run.kind == kind => {
             Some((run, bytes))
         }
         Ok(_) => {
@@ -355,7 +355,7 @@ pub struct BestSplits(Option<(BestKey, Vec<i32>)>);
 type BestKey = (Kind, u64, u8, i32);
 
 fn best_key(race: &CurrentRace) -> Option<BestKey> {
-    Some((race.attempt()?, race.hash, race.rules.laps, race.best?))
+    Some((race.attempt()?, race.board_hash()?, race.rules.laps, race.best?))
 }
 
 impl BestSplits {
@@ -377,13 +377,13 @@ impl BestSplits {
 
 /// When the stored best of the solo race was driven, if that is known.
 pub fn set_at(race: &CurrentRace) -> Option<jiff::Timestamp> {
-    let name = format!("{}.time", stem(race.solo?, race.hash, race.rules.laps));
+    let name = format!("{}.time", stem(race.solo?, race.board_hash()?, race.rules.laps));
     Timed::from_bytes(&store::load(&name).ok()??)?.set_at
 }
 
 /// The stored best of the solo race; None if there is none.
 pub fn run(race: &CurrentRace) -> Option<Run> {
-    Some(load(race.solo?, race.hash, race.rules.laps)?.0)
+    Some(load(race.solo?, race.board_hash()?, race.rules.laps)?.0)
 }
 
 /// `run` as a ghost of the race, at tick 0 on the level loaded (the race's): only once
@@ -412,17 +412,80 @@ pub fn forget_submitted() {
     }
 }
 
-/// The best stored for `kind`, `map_hash` and `laps`, and its [`Timed`]; if that is missing or
+/// Moves the bests kept by a map's content hash (`Map::hash`, as they were before boards had
+/// their own) onto the track's board hash: those of the maps there are, and of the old maps of
+/// `remade` (track number, old hash), which only this start knows. Each is re-seeded and
+/// replayed (the seed may change what it does); its date, and its board id if the time holds, go
+/// with it, since the score server moves its runs the same way (`realm-server migrate`) and keeps
+/// their ids. The old files are left as they were: one whose move is there is passed over.
+pub fn moved_maps(remade: &[(u32, u64)]) {
+    let olds: Vec<(u32, u64)> = remade.iter().copied().chain(crate::maps::hashes()).collect();
+    let names = match store::names() {
+        Ok(names) => names,
+        Err(e) => {
+            warn!("personal bests: {e}");
+            return;
+        }
+    };
+    for name in names.iter().filter(|n| n.ends_with(".run")) {
+        let Some(run) = store::load(name).ok().flatten().and_then(|b| Run::from_bytes(&b).ok()) else {
+            continue;
+        };
+        let Some(&(id, old)) = olds.iter().find(|(_, old)| *old == run.board_hash) else {
+            continue;
+        };
+        if let Err(e) = move_best(id, old, run) {
+            warn!("personal best {name}: {e}");
+        }
+    }
+}
+
+fn move_best(id: u32, old: u64, mut run: Run) -> Result<(), String> {
+    let new = crate::maps::board_hash(id, run.kind).ok_or("its track is gone")?;
+    let (kind, laps) = (run.kind, run.laps);
+    let name = format!("{}.run", stem(kind, new, laps));
+    if store::load(&name)?.is_some() {
+        return Ok(());
+    }
+    let old_stem = stem(kind, old, laps);
+    let old_bytes = store::load(&format!("{old_stem}.run"))?.ok_or("gone")?;
+    let old_timed = store::load(&format!("{old_stem}.time"))?
+        .as_deref()
+        .and_then(Timed::from_bytes)
+        .filter(|t| t.run_digest == map::fnv1a(&old_bytes));
+    // (A best from before board seeds is local-only, and keeps its seed.)
+    if run.seed == board_seed(kind, old, laps) {
+        run.seed = board_seed(kind, new, laps);
+    }
+    run.board_hash = new;
+    let map = crate::maps::get(id).ok_or("its map can't be read")?;
+    let (level, dram, _) = crate::assets::sim_level(&map, id, kind.lev_mode());
+    let objects = instance::Objects::new(&level, dram, kind.lev_mode());
+    let outcome = run.replay(&level, objects, racer_spec(run.demo.character));
+    let bytes = run.to_bytes();
+    store::save(&name, &bytes)?;
+    let was = old_timed.filter(|t| t.sim_version == race::SIM_VERSION);
+    let run_id = was.filter(|t| t.outcome == outcome).and_then(|t| t.run_id);
+    let set_at = old_timed.and_then(|t| t.set_at);
+    Timed { run_id, set_at, ..Timed::of(&run, &bytes, outcome) }.save();
+    match outcome {
+        Some(o) => info!("personal best {name}: moved from {old:016x}, {} ms", o.final_ms),
+        None => warn!("personal best {name}: moved from {old:016x}, and no longer finishes"),
+    }
+    Ok(())
+}
+
+/// The best stored for `kind`, `board_hash` and `laps`, and its [`Timed`]; if that is missing or
 /// stale, made of what `replay` makes of it (and written for next time).
 fn stored(
     kind: Kind,
-    map_hash: u64,
+    board_hash: u64,
     laps: u8,
     replay: impl FnOnce(&Run) -> Option<Outcome>,
 ) -> Option<(Vec<u8>, Timed)> {
-    let stem = stem(kind, map_hash, laps);
+    let stem = stem(kind, board_hash, laps);
     let name = format!("{stem}.run");
-    let (run, bytes) = load(kind, map_hash, laps)?;
+    let (run, bytes) = load(kind, board_hash, laps)?;
     let fresh = Timed::of(&run, &bytes, None);
     let timed = store::load(&format!("{stem}.time")).ok().flatten();
     let timed = timed.as_deref().and_then(Timed::from_bytes);
@@ -456,7 +519,7 @@ fn stored(
 pub fn finished(level: &loader::lev::Level, sim: &Sim, race: &CurrentRace) -> Option<Verdict> {
     let spec = *race.specs.first()?;
     let demo = sim.race.recorded()?.demos.first()?.clone();
-    let Some(run) = Run::of_finished(&sim.race, race.hash, race.rules.seed, demo) else {
+    let Some(run) = Run::of_finished(&sim.race, race.board_hash()?, race.rules.seed, demo) else {
         error!("personal best: the recording doesn't reach the finish");
         return None;
     };
@@ -475,7 +538,7 @@ pub fn finished(level: &loader::lev::Level, sim: &Sim, race: &CurrentRace) -> Op
         Some(old) => Verdict::Better { old },
         None => Verdict::First,
     };
-    let name = format!("{}.run", stem(run.kind, race.hash, run.laps));
+    let name = format!("{}.run", stem(run.kind, run.board_hash, run.laps));
     let bytes = run.to_bytes();
     match store::save(&name, &bytes) {
         Ok(()) => {
@@ -504,7 +567,7 @@ mod tests {
         ] {
             let timed = Timed {
                 kind: Kind::TimeTrial,
-                map_hash: 0x0123_4567_89ab_cdef,
+                board_hash: 0x0123_4567_89ab_cdef,
                 laps: 3,
                 sim_version: 12,
                 run_digest: 0xfedc_ba98_7654_3210,
@@ -520,7 +583,7 @@ mod tests {
     fn a_time_from_before_set_at_reads_without_one() {
         let timed = Timed {
             kind: Kind::Relic,
-            map_hash: 7,
+            board_hash: 7,
             laps: 3,
             sim_version: 12,
             run_digest: 9,

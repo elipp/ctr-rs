@@ -151,6 +151,18 @@ pub fn missing_count(dir: &Path) -> usize {
     missing(dir).len()
 }
 
+/// The levels whose maps in `dir` are of an older version, and the hash each map had: what an
+/// [`export`] is about to replace, so that what was kept by the old hashes can follow.
+pub fn outdated(dir: &Path) -> Vec<(LevelId, u64)> {
+    missing(dir)
+        .into_iter()
+        .filter_map(|m| {
+            let bytes = store::read(&dir.join(file_name(&m))).ok()?;
+            Some((m.id, Map::hash_of_file(&bytes).ok()?))
+        })
+        .collect()
+}
+
 /// Makes the map of each level that `dir` has none of (or only one of an older version),
 /// from the disc image `original`, and returns how many. The image is not opened if there is
 /// nothing to make. The other `.ctrmap` files of `dir` are deleted: the folder is ours, and an

@@ -1,6 +1,7 @@
 //! The SQLite store: players, every verified run, and rejections (telemetry, no run bytes).
 //!
 //! Integers SQLite can't hold unsigned (`map_hash`) are stored as their `i64` bit pattern.
+//! `runs.map_hash` is the run's `board_hash` (it was `Map::hash` before boards had their own).
 
 use std::path::Path;
 
@@ -36,7 +37,9 @@ CREATE TABLE IF NOT EXISTS runs (
   run          BLOB NOT NULL,
   signed_ts    INTEGER NOT NULL,
   signature    BLOB NOT NULL,
-  suspect_of   INTEGER REFERENCES runs(id) ON DELETE SET NULL
+  suspect_of   INTEGER REFERENCES runs(id) ON DELETE SET NULL,
+  -- The bytes `signature` covers, when `run` is them moved to another board (`migrate`).
+  signed_run   BLOB
 );
 CREATE INDEX IF NOT EXISTS runs_board
   ON runs (kind, map_hash, sim_version, laps, final_ms, submitted_at);
@@ -59,11 +62,10 @@ CREATE TABLE IF NOT EXISTS bans (
 
 /// What a database made before a column was added gets: `CREATE TABLE IF NOT EXISTS` leaves an
 /// existing table as it was.
-const ADDED_COLUMNS: &[(&str, &str, &str)] = &[(
-    "runs",
-    "suspect_of",
-    "INTEGER REFERENCES runs(id) ON DELETE SET NULL",
-)];
+const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
+    ("runs", "suspect_of", "INTEGER REFERENCES runs(id) ON DELETE SET NULL"),
+    ("runs", "signed_run", "BLOB"),
+];
 
 /// Each player's best run on the board `?1..?4` (the earliest of equal times), ranked. Ties
 /// after the time go by `id`, which is submit order. Banned players' runs are left out (kept, for
@@ -127,6 +129,16 @@ pub struct Suspect {
     pub of_nick: String,
     pub of_final_ms: i32,
     pub of_at: i64,
+}
+
+/// A run as `migrate` sees it.
+pub struct Stored {
+    pub id: i64,
+    pub kind: Kind,
+    pub board_hash: u64,
+    pub final_ms: i32,
+    pub perfect: bool,
+    pub run: Vec<u8>,
 }
 
 /// What the operator's `stats` prints.
@@ -264,7 +276,7 @@ impl Db {
         let mut boards = Vec::new();
         for (kind, map_hash, laps) in keys {
             let Some(kind) = kind_of_code(kind) else { continue };
-            let board = BoardId { kind, map_hash: map_hash as u64, sim_version, laps };
+            let board = BoardId { kind, board_hash: map_hash as u64, sim_version, laps };
             let (k, m, s, l) = board_args(board);
             let players: u32 = self.0.query_row(
                 "SELECT COUNT(DISTINCT player) FROM runs WHERE kind = ?1 AND map_hash = ?2
@@ -343,6 +355,49 @@ impl Db {
         self.0.execute("DELETE FROM runs WHERE id = ?1", [run_id]).map(|n| n > 0)
     }
 
+    /// Every run of `sim_version`, by board, then id.
+    pub fn runs_of_sim(&self, sim_version: u32) -> rusqlite::Result<Vec<Stored>> {
+        let mut stmt = self.0.prepare(
+            "SELECT id, kind, map_hash, final_ms, perfect, run FROM runs WHERE sim_version = ?1
+             ORDER BY kind, map_hash, id",
+        )?;
+        // (A kind no code names isn't any board's.)
+        let rows = stmt.query_map([sim_version], |row| {
+            let Some(kind) = kind_of_code(row.get(1)?) else {
+                return Ok(None);
+            };
+            Ok(Some(Stored {
+                id: row.get(0)?,
+                kind,
+                board_hash: row.get::<_, i64>(2)? as u64,
+                final_ms: row.get(3)?,
+                perfect: row.get(4)?,
+                run: row.get(5)?,
+            }))
+        })?;
+        rows.filter_map(Result::transpose).collect()
+    }
+
+    /// Run `id` put on the board of `board_hash` as `run`. The bytes first signed stay in
+    /// `signed_run`, through any number of moves. False if the player has the same pads on that
+    /// board already.
+    pub fn move_run(&self, id: i64, board_hash: u64, run: &[u8]) -> rusqlite::Result<bool> {
+        let moved = self.0.execute(
+            "UPDATE runs SET map_hash = ?2, run = ?3, signed_run = COALESCE(signed_run, run)
+             WHERE id = ?1",
+            params![id, board_hash as i64, run],
+        );
+        match moved {
+            Ok(_) => Ok(true),
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
+            {
+                Ok(false)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     /// The keys of players and bans whose bytes start with `prefix`.
     pub fn keys_starting(&self, prefix: &[u8]) -> rusqlite::Result<Vec<[u8; 32]>> {
         let mut stmt = self.0.prepare(
@@ -416,7 +471,7 @@ impl Db {
 
 /// `?1..?4` of a board query.
 fn board_args(b: BoardId) -> (i64, i64, u32, u8) {
-    (kind_code(b.kind), b.map_hash as i64, b.sim_version, b.laps)
+    (kind_code(b.kind), b.board_hash as i64, b.sim_version, b.laps)
 }
 
 /// A row of `ranked`.

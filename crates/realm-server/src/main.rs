@@ -1,6 +1,6 @@
 //! The realm server: every online service on one iroh endpoint, told apart by ALPN.
 //! - `realm-proto`: the directory of the public lobbies, for the clients to browse (`realm.rs`).
-//! - `score::proto`: the solo leaderboards (TIME-TRIAL-RELIC-LEADERBOARDS.md, `scores.rs`).
+//! - `score::proto`: the solo leaderboards (`scores.rs`).
 //! - `score::matching`: the quick-play matchmaker (MATCHMAKING.md, `matching.rs`, `matchmaker.rs`).
 //!
 //! The endpoint has no IP transports: it is reached through the relay only, so it never learns a
@@ -14,6 +14,7 @@ mod auth;
 mod db;
 mod matching;
 mod matchmaker;
+mod migrate;
 mod operator;
 mod realm;
 mod scores;
@@ -60,7 +61,7 @@ struct Args {
 }
 
 const USAGE: &str = "usage: realm-server --maps <dir> [--db <file>] [--key <file>] [--port <udp port>], \
-    or realm-server [--db <file>] <stats | suspects | ban <key> | unban <key> | delete <run id>>";
+    or realm-server [--db <file>] [--maps <dir>] <stats | suspects | ban <key> | unban <key> | delete <run id> | migrate [apply]>";
 
 /// The flags may come anywhere, so that an operator command can follow the image's entrypoint
 /// flags (`docker compose run realm stats`).
@@ -174,7 +175,7 @@ async fn run() -> Result<(), Error> {
     if !args.command.is_empty() {
         let db = Db::open(&args.db).map_err(|e| format!("{}: {e}", args.db.display()))?;
         let at = unix_now() as i64;
-        return operator::run(&db, &args.command, at).map_err(|e| format!("{e} ({USAGE})").into());
+        return operator::run(&db, &args.command, at, args.maps.as_deref()).map_err(|e| format!("{e} ({USAGE})").into());
     }
     let maps = args.maps.ok_or_else(|| format!("--maps is needed ({USAGE})"))?;
     let tracks = Tracks::load(&maps)?;

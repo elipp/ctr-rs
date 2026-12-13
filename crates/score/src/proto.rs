@@ -25,8 +25,8 @@ pub const MAX_TOP: u32 = 100;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Encode, Decode)]
 pub struct BoardId {
     pub kind: Kind,
-    /// `Map::hash()`, relic LEV included.
-    pub map_hash: u64,
+    /// `race::track::board_hash` of the level.
+    pub board_hash: u64,
     /// A bump starts fresh boards; old ones stay readable.
     pub sim_version: u32,
     pub laps: u8,
@@ -98,7 +98,7 @@ pub struct Entry {
     /// Unix seconds, as SQLite keeps them and `jiff::Timestamp::from_second` takes them.
     pub at: i64,
     /// Much like an earlier run of another player's, and as fast: maybe a copy of its ghost
-    /// (TIME-TRIAL-RELIC-LEADERBOARDS.md, "Run theft"). Shown, not hidden: the operator decides.
+    /// (`realm-server`'s `suspect.rs`). Shown, not hidden: the operator decides.
     pub suspect: bool,
 }
 

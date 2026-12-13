@@ -1,4 +1,4 @@
-//! The boards' reads (TIME-TRIAL-RELIC-LEADERBOARDS.md, "Client" 3 and 5): the server record
+//! The boards' reads: the server record
 //! ghost, the #1 of the solo race's board, and `/score top`. Anonymous, in the background; being
 //! offline only means the cached #1, or none.
 //!
@@ -62,7 +62,7 @@ impl Plugin for WorldRecordPlugin {
 fn board_of(race: &CurrentRace) -> Option<BoardId> {
     Some(BoardId {
         kind: race.solo?,
-        map_hash: race.hash,
+        board_hash: race.board_hash()?,
         sim_version: race::SIM_VERSION,
         laps: race.rules.laps,
     })
@@ -196,7 +196,7 @@ fn answer(
         Ok(Some((entry, Fetched::Run(bytes)))) => match Run::from_bytes(&bytes) {
             Ok(run)
                 if run.kind == board.kind
-                    && run.map_hash == board.map_hash
+                    && run.board_hash == board.board_hash
                     && run.laps == board.laps
                     && run.sim_version == board.sim_version =>
             {
@@ -285,10 +285,10 @@ fn top(
         };
         let id = track.unwrap_or(level.0);
         let asked = || -> Result<_, String> {
-            let map_hash = crate::maps::hash(id).ok_or("No map of this track")?;
+            let board_hash = crate::maps::board_hash(id, *kind).ok_or("No map of this track")?;
             let board = BoardId {
                 kind: *kind,
-                map_hash,
+                board_hash,
                 sim_version: race::SIM_VERSION,
                 laps: race::DEFAULT_LAPS,
             };
@@ -369,7 +369,7 @@ mod cache {
         };
         crate::paths::world_records().join(format!(
             "{:016x}-{}laps-{kind}-sim{}.wr",
-            board.map_hash, board.laps, board.sim_version
+            board.board_hash, board.laps, board.sim_version
         ))
     }
 

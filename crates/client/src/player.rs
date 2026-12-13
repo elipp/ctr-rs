@@ -1,4 +1,4 @@
-//! The player key: who we are on the leaderboards (TIME-TRIAL-RELIC-LEADERBOARDS.md, "Identity").
+//! The player key: who we are on the leaderboards.
 //! It only ever signs score requests (`score::Auth`); lobbies and the mesh keep their random
 //! per-session endpoint keys, so it never shows up in pkarr/DNS or to lobby peers.
 //!

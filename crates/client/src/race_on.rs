@@ -333,6 +333,12 @@ impl CurrentRace {
         }
     }
 
+    /// A solo race's `race::track::board_hash`: what its personal best and server board are
+    /// kept by.
+    pub fn board_hash(&self) -> Option<u64> {
+        crate::maps::board_hash(self.track, self.solo?)
+    }
+
     /// A race of our local players alone, `characters` (the first view's first).
     pub fn alone(
         characters: Vec<u8>,
@@ -345,9 +351,10 @@ impl CurrentRace {
         let hash = crate::maps::hash(track).unwrap_or(0);
         // The one place a solo race's rules are made: they don't change after, so `props.rs` and
         // `pb.rs` take the board's seed from them.
-        let rules = match solo {
-            Some(kind) => net::Rules {
-                seed: race::solo::board_seed(kind, hash, rules.laps),
+        let board = solo.and_then(|kind| Some((kind, crate::maps::board_hash(track, kind)?)));
+        let rules = match board {
+            Some((kind, board)) => net::Rules {
+                seed: race::solo::board_seed(kind, board, rules.laps),
                 ..rules
             },
             None => rules,
