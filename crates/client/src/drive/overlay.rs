@@ -234,7 +234,7 @@ pub(super) fn split_toast(
 }
 
 /// A race's split when we were the first there: neutral, as green reads as beating something.
-const LEAD_COLOR: Color = Color::srgb(0.75, 0.75, 0.75);
+const LEAD_COLOR: Color = Color::srgb(0.93, 0.93, 0.93);
 
 /// The toast of checkpoint `number` passed at `time`, `behind` the first kart there; `against`
 /// gives the run a solo attempt is against.
