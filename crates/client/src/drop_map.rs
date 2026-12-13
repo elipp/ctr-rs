@@ -45,7 +45,11 @@ fn failure(text: String) -> Toast {
 }
 
 /// Reads what was dropped, from the window or the page.
-fn collect(mut drops: MessageReader<FileDragAndDrop>, mut dropped: MessageWriter<Dropped>) {
+fn collect(
+    mut drops: MessageReader<FileDragAndDrop>,
+    mut dropped: MessageWriter<Dropped>,
+    mut toasts: MessageWriter<Toast>,
+) {
     for drop in drops.read() {
         let FileDragAndDrop::DroppedFile { path_buf, .. } = drop else {
             continue;
@@ -61,7 +65,8 @@ fn collect(mut drops: MessageReader<FileDragAndDrop>, mut dropped: MessageWriter
                 });
             }
             Err(e) => {
-                error!("{}: {e}", path_buf.display());
+                info!("dropped file {} could not be read: {e}", path_buf.display());
+                toasts.write(failure(format!("Couldn't open {name}: {e}")));
             }
         }
     }
@@ -88,8 +93,7 @@ fn start(
         let work: Box<dyn FnOnce() -> Made + Send> = match extension.as_str() {
             "xdelta" if cfg!(target_arch = "wasm32") => {
                 toasts.write(failure(format!(
-                    "{name}: a patch cannot be imported in a browser: drop its .ctrmap \
-                     (`ctr-map import` makes it)"
+                    "{name}: patches can't be imported in the browser. Drop a .ctrmap file instead."
                 )));
                 continue;
             }
@@ -103,11 +107,11 @@ fn start(
             }),
             _ => {
                 let what = if cfg!(target_arch = "wasm32") {
-                    "a .ctrmap"
+                    "a .ctrmap file"
                 } else {
-                    "an .xdelta patch or a .ctrmap"
+                    "an .xdelta or .ctrmap file"
                 };
-                toasts.write(failure(format!("{name}: drop {what}")));
+                toasts.write(failure(format!("{name} isn't a track. Drop {what}.")));
                 continue;
             }
         };
@@ -119,7 +123,7 @@ fn start(
 
 fn import_patch(name: String, patch: Arc<[u8]>) -> Made {
     let disc = crate::disc::image()
-        .ok_or("importing a patch needs the disc image (CTR_BIN, or \"iso\" in the config)")?;
+        .ok_or("the game's disc image wasn't found, so the patch can't be applied")?;
     let done = map::import::import_unattended(&disc, name, patch).map_err(|e| e.to_string())?;
     Ok((done.maps.into_iter().map(|m| m.map).collect(), done.unfollowed))
 }
@@ -132,36 +136,37 @@ fn finish(mut importing: ResMut<Importing>, mut toasts: MessageWriter<Toast>) {
         let (maps, unfollowed) = match result {
             Ok(made) => made,
             Err(why) => {
-                toasts.write(failure(format!("{label}: {why}")));
+                info!("import of {label} failed: {why}");
+                toasts.write(failure(format!("Couldn't import {label}: {why}")));
                 return false;
             }
         };
         let mut lines = Vec::new();
-        let mut last = None;
         for map in maps {
             let name = map.name.clone();
             match crate::maps::add(map) {
                 Ok((id, new)) => {
                     let slug = crate::maps::slug(id);
-                    let what = if new { "added" } else { "already there" };
-                    info!("custom track {name} ({id:#x}, {slug}): {what}");
-                    lines.push(format!("{} track {name}", if new { "Added" } else { "Already have" }));
-                    last = Some(slug);
+                    let what = if new { "imported" } else { "already imported" };
+                    info!("{label}: track \"{name}\" {what} (id {id:#x}, slug {slug})");
+                    lines.push(match new {
+                        true => format!("Imported {name}"),
+                        false => format!("{name} was already imported"),
+                    });
                 }
                 Err(why) => {
-                    toasts.write(failure(format!("{label}: {name}: {why}")));
+                    info!("{label}: track \"{name}\" could not be saved: {why}");
+                    toasts.write(failure(format!("Couldn't import {name}: {why}")));
                 }
             }
         }
         if !unfollowed.is_empty() {
-            warn!(
-                "{label} also changes what no map carries (the port plays retail rules there): {}",
+            info!(
+                "{label}: skipped changes outside the tracks, the original game is used for these: {}",
                 unfollowed.join(", ")
             );
-            lines.push(format!("It also changes {} other files or code (see the log)", unfollowed.len()));
         }
-        if let Some(slug) = last {
-            lines.push(format!("] steps to it; /cup create can use {slug}"));
+        if !lines.is_empty() {
             toasts.write(Toast::success(lines.join("\n"), 5000));
         }
         false
