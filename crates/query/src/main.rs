@@ -1538,21 +1538,20 @@ fn verify(run: &std::path::Path, maps: &std::path::Path) -> Result<(), String> {
     use race::solo::{Run, board_seed};
     let bytes = std::fs::read(run).map_err(|e| format!("{}: {e}", run.display()))?;
     let run = Run::from_bytes(&bytes)?;
-    let seed = board_seed(run.kind, run.board_hash, run.laps);
+    let seed = board_seed(run.kind, run.map_hash, run.laps);
     println!(
-        "{:?}, {} laps, character {}, board {:016x}, sim {} (ours {}), seed {}{}, {} ticks",
+        "{:?}, {} laps, character {}, map {:016x}, sim {} (ours {}), seed {}{}, {} ticks",
         run.kind,
         run.laps,
         run.demo.character,
-        run.board_hash,
+        run.map_hash,
         run.sim_version,
         race::SIM_VERSION,
         run.seed,
         if run.seed == seed { String::new() } else { format!(" (the board's is {seed})") },
         run.demo.length,
     );
-    let mode = run.kind.lev_mode();
-    let map = find_map(maps, run.board_hash, |m| Ok(race::track::board_hash(m, mode)))?;
+    let map = find_map(maps, run.map_hash)?;
     let track = race::track::track_of(&map).map_err(|e| e.to_string())?;
     let made = race::track::sim_level(&map, track, run.kind.lev_mode());
     for why in &made.left_out {
@@ -1614,7 +1613,7 @@ fn describe(rec: &race::multi::Recording) {
 fn replay(path: &std::path::Path, maps: &std::path::Path) -> Result<(), String> {
     let rec = read_recording(path)?;
     describe(&rec);
-    let map = find_map(maps, rec.setup.map_hash, map::Map::hash)?;
+    let map = find_map(maps, rec.setup.map_hash)?;
     let track = race::track::track_of(&map).map_err(|e| e.to_string())?;
     let made = race::track::sim_level(&map, track, Default::default());
     for why in &made.left_out {
@@ -1664,15 +1663,11 @@ fn diff(a: &std::path::Path, b: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
-/// `maps` if it is a map file, else the map of its folder whose `hash_of` is `hash`.
-fn find_map(
-    maps: &std::path::Path,
-    hash: u64,
-    hash_of: impl Fn(&map::Map) -> std::io::Result<u64>,
-) -> Result<map::Map, String> {
+/// `maps` if it is a map file, else the map of its folder whose hash is `hash`.
+fn find_map(maps: &std::path::Path, hash: u64) -> Result<map::Map, String> {
     let read = |path: &std::path::Path| {
         let map = map::Map::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let ours = hash_of(&map).map_err(|e| e.to_string())?;
+        let ours = map.hash().map_err(|e| e.to_string())?;
         Ok::<_, String>((map, ours))
     };
     if !maps.is_dir() {

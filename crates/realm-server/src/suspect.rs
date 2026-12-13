@@ -40,7 +40,7 @@ mod tests {
         Run {
             sim_version: race::SIM_VERSION,
             kind: Kind::Relic,
-            board_hash: 0,
+            map_hash: 0,
             laps: 3,
             seed: 0,
             demo: Demo { character: 0, changes, length: 4000 },

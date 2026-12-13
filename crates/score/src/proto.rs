@@ -25,8 +25,8 @@ pub const MAX_TOP: u32 = 100;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Encode, Decode)]
 pub struct BoardId {
     pub kind: Kind,
-    /// `race::track::board_hash` of the level.
-    pub board_hash: u64,
+    /// `Map::hash()`, relic LEV included.
+    pub map_hash: u64,
     /// A bump starts fresh boards; old ones stay readable.
     pub sim_version: u32,
     pub laps: u8,

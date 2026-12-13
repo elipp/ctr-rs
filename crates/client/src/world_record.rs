@@ -62,7 +62,7 @@ impl Plugin for WorldRecordPlugin {
 fn board_of(race: &CurrentRace) -> Option<BoardId> {
     Some(BoardId {
         kind: race.solo?,
-        board_hash: race.board_hash()?,
+        map_hash: race.hash,
         sim_version: race::SIM_VERSION,
         laps: race.rules.laps,
     })
@@ -196,7 +196,7 @@ fn answer(
         Ok(Some((entry, Fetched::Run(bytes)))) => match Run::from_bytes(&bytes) {
             Ok(run)
                 if run.kind == board.kind
-                    && run.board_hash == board.board_hash
+                    && run.map_hash == board.map_hash
                     && run.laps == board.laps
                     && run.sim_version == board.sim_version =>
             {
@@ -285,10 +285,10 @@ fn top(
         };
         let id = track.unwrap_or(level.0);
         let asked = || -> Result<_, String> {
-            let board_hash = crate::maps::board_hash(id, *kind).ok_or("No map of this track")?;
+            let map_hash = crate::maps::hash(id).ok_or("No map of this track")?;
             let board = BoardId {
                 kind: *kind,
-                board_hash,
+                map_hash,
                 sim_version: race::SIM_VERSION,
                 laps: race::DEFAULT_LAPS,
             };
@@ -369,7 +369,7 @@ mod cache {
         };
         crate::paths::world_records().join(format!(
             "{:016x}-{}laps-{kind}-sim{}.wr",
-            board.board_hash, board.laps, board.sim_version
+            board.map_hash, board.laps, board.sim_version
         ))
     }
 

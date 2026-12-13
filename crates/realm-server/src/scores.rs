@@ -70,13 +70,13 @@ async fn verify(app: &Arc<App>, bytes: &[u8], claimed_ms: i32) -> Result<Verifie
     let frames = *race::track::ANIM_NUM_FRAMES
         .get(run.demo.character)
         .ok_or_else(|| bad("character"))?;
-    if run.seed != board_seed(run.kind, run.board_hash, run.laps) {
+    if run.seed != board_seed(run.kind, run.map_hash, run.laps) {
         return Err(Rejected::WrongSeed.into());
     }
-    let track = app.tracks.get(run.kind, run.board_hash).ok_or(Rejected::UnknownMap)?;
+    let track = app.tracks.get(run.map_hash).ok_or(Rejected::UnknownMap)?;
     let board = BoardId {
         kind: run.kind,
-        board_hash: run.board_hash,
+        map_hash: run.map_hash,
         sim_version: run.sim_version,
         laps: run.laps,
     };
@@ -194,7 +194,7 @@ async fn submit(app: &Arc<App>, s: Submit) -> Response {
     info!(
         "{who} {:?} {:016x} {} laps: {} ms, run {run_id}, rank {}{}",
         v.board.kind,
-        v.board.board_hash,
+        v.board.map_hash,
         v.board.laps,
         v.outcome.final_ms,
         best.rank,

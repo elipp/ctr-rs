@@ -1,7 +1,6 @@
 //! The SQLite store: players, every verified run, and rejections (telemetry, no run bytes).
 //!
 //! Integers SQLite can't hold unsigned (`map_hash`) are stored as their `i64` bit pattern.
-//! `runs.map_hash` is the run's `board_hash` (it was `Map::hash` before boards had their own).
 
 use std::path::Path;
 
@@ -135,7 +134,7 @@ pub struct Suspect {
 pub struct Stored {
     pub id: i64,
     pub kind: Kind,
-    pub board_hash: u64,
+    pub map_hash: u64,
     pub final_ms: i32,
     pub perfect: bool,
     pub run: Vec<u8>,
@@ -276,7 +275,7 @@ impl Db {
         let mut boards = Vec::new();
         for (kind, map_hash, laps) in keys {
             let Some(kind) = kind_of_code(kind) else { continue };
-            let board = BoardId { kind, board_hash: map_hash as u64, sim_version, laps };
+            let board = BoardId { kind, map_hash: map_hash as u64, sim_version, laps };
             let (k, m, s, l) = board_args(board);
             let players: u32 = self.0.query_row(
                 "SELECT COUNT(DISTINCT player) FROM runs WHERE kind = ?1 AND map_hash = ?2
@@ -369,7 +368,7 @@ impl Db {
             Ok(Some(Stored {
                 id: row.get(0)?,
                 kind,
-                board_hash: row.get::<_, i64>(2)? as u64,
+                map_hash: row.get::<_, i64>(2)? as u64,
                 final_ms: row.get(3)?,
                 perfect: row.get(4)?,
                 run: row.get(5)?,
@@ -378,14 +377,14 @@ impl Db {
         rows.filter_map(Result::transpose).collect()
     }
 
-    /// Run `id` put on the board of `board_hash` as `run`. The bytes first signed stay in
+    /// Run `id` put on the board of `map_hash` as `run`. The bytes first signed stay in
     /// `signed_run`, through any number of moves. False if the player has the same pads on that
     /// board already.
-    pub fn move_run(&self, id: i64, board_hash: u64, run: &[u8]) -> rusqlite::Result<bool> {
+    pub fn move_run(&self, id: i64, map_hash: u64, run: &[u8]) -> rusqlite::Result<bool> {
         let moved = self.0.execute(
             "UPDATE runs SET map_hash = ?2, run = ?3, signed_run = COALESCE(signed_run, run)
              WHERE id = ?1",
-            params![id, board_hash as i64, run],
+            params![id, map_hash as i64, run],
         );
         match moved {
             Ok(_) => Ok(true),
@@ -471,7 +470,7 @@ impl Db {
 
 /// `?1..?4` of a board query.
 fn board_args(b: BoardId) -> (i64, i64, u32, u8) {
-    (kind_code(b.kind), b.board_hash as i64, b.sim_version, b.laps)
+    (kind_code(b.kind), b.map_hash as i64, b.sim_version, b.laps)
 }
 
 /// A row of `ranked`.

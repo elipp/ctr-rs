@@ -55,17 +55,17 @@ impl Kind {
     }
 }
 
-/// The seed of every run on a board (`kind`, `board_hash`, `laps`): the leaderboard refuses any
+/// The seed of every run on a board (`kind`, `map_hash`, `laps`): the leaderboard refuses any
 /// other. Relic and time trial hide the fruit and weapon crates, so the RNG is only read by a
 /// crash's tumble; it is pinned anyway, so that nobody can fish for a lucky seed if that changes.
 /// Spelled out (splitmix64) rather than `std::hash`, whose output may change between Rust
 /// versions: a change here voids every board.
-pub fn board_seed(kind: Kind, board_hash: u64, laps: u8) -> u16 {
+pub fn board_seed(kind: Kind, map_hash: u64, laps: u8) -> u16 {
     let kind = match kind {
         Kind::Relic => 0u64,
         Kind::TimeTrial => 1,
     };
-    let mut z = board_hash ^ (kind << 8 | u64::from(laps)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    let mut z = map_hash ^ (kind << 8 | u64::from(laps)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     z = (z ^ z >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     z = (z ^ z >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
     (z ^ z >> 31) as u16
@@ -91,8 +91,8 @@ pub struct Run {
     /// another time (or no finish) after a bump.
     pub sim_version: u32,
     pub kind: Kind,
-    /// `race::track::board_hash` of the level the run is on.
-    pub board_hash: u64,
+    /// `Map::hash()` of the level, relic LEV included.
+    pub map_hash: u64,
     pub laps: u8,
     pub seed: u16,
     /// From tick 0, the ceremony included (revving on the grid matters).
@@ -112,7 +112,7 @@ impl Run {
     /// The run of `race` (started by [`start`]) up to its finish: `demo` has its pads from tick 0
     /// on, and may go on past the finish (those pads changed nothing). None if it isn't a solo
     /// race, hasn't finished, or `demo` doesn't reach the finish.
-    pub fn of_finished(race: &Race, board_hash: u64, seed: u16, mut demo: Demo) -> Option<Run> {
+    pub fn of_finished(race: &Race, map_hash: u64, seed: u16, mut demo: Demo) -> Option<Run> {
         let (kind, laps) = Kind::of(race.mode)?;
         let finish_tick = *race.finish_ticks.first()?;
         if demo.length <= finish_tick {
@@ -122,7 +122,7 @@ impl Run {
         Some(Run {
             sim_version: SIM_VERSION,
             kind,
-            board_hash,
+            map_hash,
             laps,
             seed,
             demo,
@@ -235,7 +235,7 @@ mod tests {
         let run = Run {
             sim_version: SIM_VERSION,
             kind: Kind::TimeTrial,
-            board_hash: 0x0123_4567_89ab_cdef,
+            map_hash: 0x0123_4567_89ab_cdef,
             laps: 3,
             seed: 4242,
             demo,
