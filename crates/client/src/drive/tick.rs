@@ -192,7 +192,7 @@ pub(super) fn drive_tick(
         for mut text in &mut net_label {
             text.0 = race_on
                 .get()
-                .filter(|_| config.debug_hud)
+                .filter(|_| config.debug_hud.full())
                 .and_then(|race| race.summary(0, 0))
                 .unwrap_or_default();
         }
@@ -501,7 +501,7 @@ pub(super) fn drive_tick(
     for mut text in &mut net_label {
         text.0 = race_on
             .get()
-            .filter(|_| config.debug_hud)
+            .filter(|_| config.debug_hud.full())
             .and_then(|race| race.summary(tick, sim.race.unsettled()))
             .unwrap_or_default();
     }

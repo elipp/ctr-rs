@@ -66,6 +66,38 @@ use crate::lobby::Lobby;
 use crate::lobby::cup::Cups;
 use crate::toast::Toast;
 
+/// How much of the race's development text shows (`/debug hud`).
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum DebugHud {
+    Off,
+    /// The frame rate alone, for recording video.
+    Fps,
+    /// The frame rate, the kart's state, the boost reserves, the net summary, the routes...
+    Full,
+}
+
+impl DebugHud {
+    pub fn full(self) -> bool {
+        self == DebugHud::Full
+    }
+}
+
+/// `debug_hud` was a bool before `fps`: an old file must not reset the whole config.
+fn debug_hud_or_bool<'de, D: serde::Deserializer<'de>>(d: D) -> Result<DebugHud, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum File {
+        Old(bool),
+        Mode(DebugHud),
+    }
+    Ok(match File::deserialize(d)? {
+        File::Old(true) => DebugHud::Full,
+        File::Old(false) => DebugHud::Off,
+        File::Mode(mode) => mode,
+    })
+}
+
 #[derive(Resource, Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Config {
@@ -96,9 +128,9 @@ pub struct Config {
     pub global_voices: bool,
     /// The keyboard's driving keys.
     pub controls: Controls,
-    /// Whether the race shows the frame rate, the kart's state, the build and the boost reserves
-    /// (`/debug hud`).
-    pub debug_hud: bool,
+    /// What of the race's development text shows (`/debug hud`).
+    #[serde(deserialize_with = "debug_hud_or_bool")]
+    pub debug_hud: DebugHud,
     /// The part of the screen's resolution a browser draws at (`/config set render-scale`), which
     /// the page reads by this name.
     pub render_scale: f32,
@@ -150,7 +182,7 @@ impl Default for Config {
             volume_voice: 100,
             global_voices: true,
             controls: Controls::default(),
-            debug_hud: false,
+            debug_hud: DebugHud::Off,
             render_scale: 1.0,
             cups: Cups::default(),
             masked_weapons: Vec::new(),

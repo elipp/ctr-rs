@@ -21,7 +21,11 @@ pub(crate) fn debug_text_command(
 ) {
     for action in actions.read() {
         if let crate::command::Action::DebugHud(setting) = action {
-            config.debug_hud = setting.unwrap_or(!config.debug_hud);
+            use crate::config::DebugHud;
+            config.debug_hud = setting.unwrap_or(match config.debug_hud {
+                DebugHud::Off => DebugHud::Full,
+                DebugHud::Fps | DebugHud::Full => DebugHud::Off,
+            });
             if let Err(why) = config.save() {
                 toasts.write(crate::toast::Toast::error(why, 3000));
             }
@@ -123,7 +127,7 @@ pub(super) fn reward_hud(
 ) {
     for mut text in &mut text {
         let line = match brains.own_reward() {
-            Some(reward) if config.debug_hud => format!("Brain reward: {reward:.1} (click to reset)"),
+            Some(reward) if config.debug_hud.full() => format!("Brain reward: {reward:.1} (click to reset)"),
             _ => String::new(),
         };
         if text.0 != line {
@@ -267,7 +271,7 @@ pub(super) fn reserves_hud(
     mut text: Query<&mut Text, With<ReservesHud>>,
 ) {
     for mut text in &mut text {
-        text.0 = if config.debug_hud {
+        text.0 = if config.debug_hud.full() {
             format!("Reserves: {}", sim.driver().reserves)
         } else {
             String::new()
@@ -283,7 +287,7 @@ pub(super) fn hud(
     config: Res<crate::config::Config>,
     mut text: Query<&mut Text, With<Hud>>,
 ) {
-    if !config.debug_hud {
+    if config.debug_hud == crate::config::DebugHud::Off {
         for mut text in &mut text {
             if !text.0.is_empty() {
                 text.0.clear();
@@ -301,6 +305,14 @@ pub(super) fn hud(
         (Some(fps), Some(ms)) => format!("{fps:5.1} fps  {ms:5.2} ms"),
         _ => String::new(),
     };
+    if !config.debug_hud.full() {
+        for mut text in &mut text {
+            if text.0 != fps {
+                text.0 = fps.clone();
+            }
+        }
+        return;
+    }
     for mut text in &mut text {
         text.0 = format!(
             "{fps}\nspeed {:5}  {:?}{}{}{}",
@@ -324,7 +336,7 @@ pub(super) fn lobby_hud(
     mut text: Query<&mut Text, With<LobbyHud>>,
 ) {
     let line = match lobby.public_name() {
-        Some(name) if config.debug_hud => format!("lobby \"{name}\" (public)"),
+        Some(name) if config.debug_hud.full() => format!("lobby \"{name}\" (public)"),
         _ => String::new(),
     };
     for mut text in &mut text {
