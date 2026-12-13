@@ -1,4 +1,4 @@
-//! Talking to the leaderboards of `realm-server` (TIME-TRIAL-RELIC-LEADERBOARDS.md). Every job
+//! Talking to the leaderboards of `realm-server`. Every job
 //! binds an endpoint of its own with a random key, so the relay sees a throwaway key, never the
 //! player key, which only shows inside a signed request.
 

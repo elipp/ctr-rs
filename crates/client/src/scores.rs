@@ -1,4 +1,4 @@
-//! Sending personal bests to the score server (TIME-TRIAL-RELIC-LEADERBOARDS.md, "Client"), and
+//! Sending personal bests to the score server, and
 //! `/score forget`. Only ever when the player asks, and only the stored best: the board keeps
 //! each player's best, so any other run would be pointless to send. One signed request at a time
 //! (the server takes one submit at a time).

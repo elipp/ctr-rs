@@ -1,4 +1,4 @@
-//! The boards' reads (TIME-TRIAL-RELIC-LEADERBOARDS.md, "Client" 3 and 5): the server record
+//! The boards' reads: the server record
 //! ghost, the #1 of the solo race's board, and `/score top`. Anonymous, in the background; being
 //! offline only means the cached #1, or none.
 //!

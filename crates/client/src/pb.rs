@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use bevy::prelude::*;
-use race::solo::{Ghost, Kind, Outcome, Run};
+use race::solo::{Ghost, Kind, Outcome, Run, board_seed};
 
 use crate::props::Sim;
 use crate::race_on::CurrentRace;
@@ -410,6 +410,70 @@ pub fn forget_submitted() {
             Timed { run_id: None, ..timed }.save();
         }
     }
+}
+
+/// Moves the bests kept by the old maps of `remade` (track number, old `Map::hash`), which only
+/// this start knows, onto the new map of their track. Each is re-seeded and replayed (the seed may
+/// change what it does); its date, and its board id if the time holds, go with it, since the
+/// score server moves its runs the same way (`realm-server migrate`) and keeps their ids. The old
+/// files are left as they were: one whose move is there is passed over.
+pub fn moved_maps(remade: &[(u32, u64)]) {
+    if remade.is_empty() {
+        return;
+    }
+    let names = match store::names() {
+        Ok(names) => names,
+        Err(e) => {
+            warn!("personal bests: {e}");
+            return;
+        }
+    };
+    for name in names.iter().filter(|n| n.ends_with(".run")) {
+        let Some(run) = store::load(name).ok().flatten().and_then(|b| Run::from_bytes(&b).ok()) else {
+            continue;
+        };
+        let Some(&(id, old)) = remade.iter().find(|(_, old)| *old == run.map_hash) else {
+            continue;
+        };
+        if let Err(e) = move_best(id, old, run) {
+            warn!("personal best {name}: {e}");
+        }
+    }
+}
+
+fn move_best(id: u32, old: u64, mut run: Run) -> Result<(), String> {
+    let new = crate::maps::hash(id).ok_or("its track is gone")?;
+    let (kind, laps) = (run.kind, run.laps);
+    let name = format!("{}.run", stem(kind, new, laps));
+    if store::load(&name)?.is_some() {
+        return Ok(());
+    }
+    let old_stem = stem(kind, old, laps);
+    let old_bytes = store::load(&format!("{old_stem}.run"))?.ok_or("gone")?;
+    let old_timed = store::load(&format!("{old_stem}.time"))?
+        .as_deref()
+        .and_then(Timed::from_bytes)
+        .filter(|t| t.run_digest == map::fnv1a(&old_bytes));
+    // (A best from before board seeds is local-only, and keeps its seed.)
+    if run.seed == board_seed(kind, old, laps) {
+        run.seed = board_seed(kind, new, laps);
+    }
+    run.map_hash = new;
+    let map = crate::maps::get(id).ok_or("its map can't be read")?;
+    let (level, dram, _) = crate::assets::sim_level(&map, id, kind.lev_mode());
+    let objects = instance::Objects::new(&level, dram, kind.lev_mode());
+    let outcome = run.replay(&level, objects, racer_spec(run.demo.character));
+    let bytes = run.to_bytes();
+    store::save(&name, &bytes)?;
+    let was = old_timed.filter(|t| t.sim_version == race::SIM_VERSION);
+    let run_id = was.filter(|t| t.outcome == outcome).and_then(|t| t.run_id);
+    let set_at = old_timed.and_then(|t| t.set_at);
+    Timed { run_id, set_at, ..Timed::of(&run, &bytes, outcome) }.save();
+    match outcome {
+        Some(o) => info!("personal best {name}: moved from {old:016x}, {} ms", o.final_ms),
+        None => warn!("personal best {name}: moved from {old:016x}, and no longer finishes"),
+    }
+    Ok(())
 }
 
 /// The best stored for `kind`, `map_hash` and `laps`, and its [`Timed`]; if that is missing or

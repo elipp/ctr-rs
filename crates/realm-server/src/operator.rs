@@ -2,12 +2,15 @@
 //! `docker compose exec realm realm-server <command>` (the image's working dir has `scores.db`).
 //! A key is given as its hex, or a prefix of it (a fingerprint) that only one player or ban has.
 
+use std::path::Path;
+
 use data_encoding::{HEXLOWER, HEXLOWER_PERMISSIVE};
 use score::Rejected;
 
 use crate::db::Db;
+use crate::tracks::Tracks;
 
-pub fn run(db: &Db, command: &[String], now: i64) -> Result<(), String> {
+pub fn run(db: &Db, command: &[String], now: i64, maps: Option<&Path>) -> Result<(), String> {
     let words: Vec<&str> = command.iter().map(String::as_str).collect();
     let e = |e: rusqlite::Error| e.to_string();
     match words.as_slice() {
@@ -41,6 +44,10 @@ pub fn run(db: &Db, command: &[String], now: i64) -> Result<(), String> {
                 println!("there is no run {id}");
             }
             Ok(())
+        }
+        ["migrate"] | ["migrate", "apply"] => {
+            let maps = maps.ok_or("migrate needs --maps")?;
+            crate::migrate::run(db, &Tracks::load(maps)?, words.len() == 2)
         }
         _ => Err(format!("unknown command '{}'", words.join(" "))),
     }

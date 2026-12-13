@@ -1,4 +1,4 @@
-//! Near-duplicates (TIME-TRIAL-RELIC-LEADERBOARDS.md, "Run theft"): a copied ghost with one
+//! Near-duplicates (run theft): a copied ghost with one
 //! meaningless input changed gets past `runs_pads`, but still changes pads on almost the same
 //! ticks as the run it was copied from. Only marked, never refused: two good players can drive
 //! the same line, and the operator decides.

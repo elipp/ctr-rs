@@ -1,6 +1,6 @@
 //! A race alone against the clock (a relic race or a time trial), as a recorded run: the one place
-//! that sets it up, so that the client and a replay (local personal bests, later a leaderboard's
-//! verifier: TIME-TRIAL-RELIC-LEADERBOARDS.md) can never set it up differently.
+//! that sets it up, so that the client and a replay (local personal bests, the leaderboard's
+//! verifier) can never set it up differently.
 //!
 //! The file is [`MAGIC`], [`FORMAT`] (little-endian) and the [`Run`] in `bitcode`, compressed with
 //! zstd. Bitcode is not self-describing: any change to `Run` or `vehicle::demo` must bump

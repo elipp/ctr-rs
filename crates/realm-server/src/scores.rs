@@ -1,4 +1,4 @@
-//! The solo leaderboards (TIME-TRIAL-RELIC-LEADERBOARDS.md): runs come in over `score::proto` as
+//! The solo leaderboards: runs come in over `score::proto` as
 //! `race::solo::Run` bytes, are re-simmed on the server's own copy of the level, and ranked by what
 //! that replay times. Reads are open; submits are signed by a player key.
 

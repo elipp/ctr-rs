@@ -98,7 +98,7 @@ pub struct Entry {
     /// Unix seconds, as SQLite keeps them and `jiff::Timestamp::from_second` takes them.
     pub at: i64,
     /// Much like an earlier run of another player's, and as fast: maybe a copy of its ghost
-    /// (TIME-TRIAL-RELIC-LEADERBOARDS.md, "Run theft"). Shown, not hidden: the operator decides.
+    /// (`realm-server`'s `suspect.rs`). Shown, not hidden: the operator decides.
     pub suspect: bool,
 }
 

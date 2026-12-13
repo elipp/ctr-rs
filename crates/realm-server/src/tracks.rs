@@ -10,6 +10,8 @@ use tracing::{info, warn};
 
 pub struct Track {
     pub map: Map,
+    /// `Map::hash()`.
+    pub hash: u64,
     pub number: u32,
     pub file: String,
 }
@@ -41,7 +43,8 @@ impl Tracks {
             };
             let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
             info!("map {hash:016x} {file} ({})", map.name);
-            if let Some(other) = by_hash.insert(hash, Arc::new(Track { map, number, file })) {
+            let track = Arc::new(Track { map, hash, number, file });
+            if let Some(other) = by_hash.insert(hash, track) {
                 warn!("{} is the same map as {}", path.display(), other.file);
             }
         }
@@ -53,6 +56,10 @@ impl Tracks {
 
     pub fn get(&self, hash: u64) -> Option<Arc<Track>> {
         self.by_hash.get(&hash).cloned()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Arc<Track>> {
+        self.by_hash.values()
     }
 }
 

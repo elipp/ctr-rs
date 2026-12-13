@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 # Every online service on one endpoint: the public lobbies (`realm-proto`), the solo leaderboards
-# (TIME-TRIAL-RELIC-LEADERBOARDS.md) and the quick-play matchmaker (MATCHMAKING.md).
+# and the quick-play matchmaker (MATCHMAKING.md).
 [[bin]]
 name = "realm-server"
 path = "src/main.rs"

@@ -333,21 +333,27 @@ pub fn purge() -> Result<usize, String> {
 
 /// Makes the maps of the game's racing tracks that we lack, or have of an older version, from the
 /// disc, which takes a while the first time. (`disc::locate` has seen to it that there is a disc
-/// when there are any to make.)
-pub fn make_builtins() {
+/// when there are any to make.) Returns the tracks whose older maps were replaced, by track number,
+/// with the old map's hash: for `pb::moved_maps`, once the new ones are loaded.
+pub fn make_builtins() -> Vec<(u32, u64)> {
     let dir = builtin_directory();
     if map::builtin::missing_count(&dir) == 0 {
-        return;
+        return Vec::new();
     }
     let Some(image) = crate::disc::image() else {
         tell!("The game's own tracks are missing, and there is no disc image to make them from");
-        return;
+        return Vec::new();
     };
+    let outdated = map::builtin::outdated(&dir);
     tell!("Making the game's own tracks from the disc (this is done once)...");
     match map::builtin::export(&image, &dir) {
         Ok(made) => tell!("Made {made} tracks in {}", dir.display()),
-        Err(e) => tell!("Could not make the game's own tracks: {e}"),
+        Err(e) => {
+            tell!("Could not make the game's own tracks: {e}");
+            return Vec::new();
+        }
     }
+    outdated.into_iter().map(|(level, hash)| (level.0, hash)).collect()
 }
 
 /// The track numbers of the maps, by name. (Not the game's own tracks, which are maps too.)
