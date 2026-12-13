@@ -485,6 +485,7 @@ fn needs_reference_matches_reference_on_random_triangles() {
         water: Default::default(),
         scenery: Default::default(),
         config_flags: 0,
+        glow: Default::default(),
         jump_vertical_speed_cap: 0,
         split_lines: [0; 2],
         rain_buffer: Default::default(),

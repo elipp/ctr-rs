@@ -562,7 +562,7 @@ pub(crate) fn setup(
     mut subtract_materials: ResMut<Assets<SubtractMaterial>>,
     mut billboard_materials: ResMut<Assets<crate::billboard::BillboardMaterial>>,
     mut cloth_materials: ResMut<Assets<crate::banner::ClothMaterial>>,
-    mut sky_materials: ResMut<Assets<sky::SkyMaterial>>,
+    mut sky_assets: sky::SkyAssets,
     driving: Option<Res<drive::Drive>>,
     kart_parts: Res<crate::KartParts>,
     (start, config): (Option<Res<ViewerStart>>, Res<crate::config::Config>),
@@ -715,21 +715,7 @@ pub(crate) fn setup(
     commands.insert_resource(sim);
 
     // On layer 0, which every main camera draws (and the viewer's and the podium's).
-    let sky_clear = match &level.skybox {
-        Some(skybox)
-            if sky::spawn_dome(
-                &mut commands,
-                &mut meshes,
-                &mut sky_materials,
-                skybox,
-                RenderLayers::layer(0),
-                None,
-            ) =>
-        {
-            sky::clear_color(level.clear_colors[0])
-        }
-        _ => ClearColorConfig::Default,
-    };
+    sky::spawn(&mut commands, &mut meshes, &mut sky_assets, level, RenderLayers::layer(0), None);
     let spawn = level.driver_spawns[0].pos;
     let [x, y, z] = mesh::to_world(spawn);
     // The game projects with a screen distance of 256 for a 512 pixel wide
@@ -743,10 +729,7 @@ pub(crate) fn setup(
         let projection = Projection::Perspective(game_perspective);
         let mut main = commands.spawn((
             Camera3d::default(),
-            Camera {
-                clear_color: sky_clear,
-                ..default()
-            },
+            Camera::default(),
             projection.clone(),
             Transform::default(),
             drive::ChaseCamera::new(),
@@ -823,10 +806,7 @@ pub(crate) fn setup(
     } else if mode == Mode::Podium {
         commands.spawn((
             Camera3d::default(),
-            Camera {
-                clear_color: sky_clear,
-                ..default()
-            },
+            Camera::default(),
             Projection::Perspective(game_perspective),
             Transform::default(),
             crate::podium::PodiumCamera,
@@ -843,10 +823,7 @@ pub(crate) fn setup(
         };
         commands.spawn((
             Camera3d::default(),
-            Camera {
-                clear_color: sky_clear,
-                ..default()
-            },
+            Camera::default(),
             transform,
             FlyCamera {
                 yaw,

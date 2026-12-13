@@ -503,7 +503,7 @@ fn spawn_preview(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut subtract_materials: ResMut<Assets<SubtractMaterial>>,
-    mut sky_materials: ResMut<Assets<sky::SkyMaterial>>,
+    mut sky_assets: sky::SkyAssets,
     mut commands: Commands,
 ) {
     let Some(built) = check_ready(&mut building.0) else {
@@ -559,20 +559,18 @@ fn spawn_preview(
         fov: 2.0 * (0.75f32).atan(),
         ..default()
     };
-    if let Some(skybox) = &map.level.skybox {
-        sky::spawn_dome(
-            &mut commands,
-            &mut meshes,
-            &mut sky_materials,
-            skybox,
-            RenderLayers::layer(PREVIEW_LAYER),
-            Some(root),
-        );
-    }
+    sky::spawn(
+        &mut commands,
+        &mut meshes,
+        &mut sky_assets,
+        &map.level,
+        RenderLayers::layer(PREVIEW_LAYER),
+        Some(root),
+    );
     let cameras = vec![
         commands
             .spawn((
-                camera(-10, sky::clear_color(map.level.clear_colors[0]), &target),
+                camera(-10, ClearColorConfig::Default, &target),
                 Projection::Perspective(projection),
                 view,
                 RenderLayers::layer(PREVIEW_LAYER),
