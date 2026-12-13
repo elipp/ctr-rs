@@ -259,6 +259,7 @@ fn sky_summary(level: &Level) {
             None => println!("clear color {name}: off"),
         }
     }
+    println!("background (draw environment clear): {:?}", level.background);
     println!(
         "glow: {}",
         if level.config_flags & 1 != 0 { "on" } else { "off (retail's split screen draws them in place of the dome)" }

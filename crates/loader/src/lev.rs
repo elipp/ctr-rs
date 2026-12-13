@@ -513,6 +513,10 @@ pub struct Level {
     /// The flat colors behind the sky (`clearColor`): the top half of the screen, the bottom half
     /// and the glow gradient. `None` where the level does not enable them.
     pub clear_colors: [Option<[u8; 3]>; 3],
+    /// `clearColorRGBA`: what the screen is cleared to before anything draws (the draw
+    /// environment's background, `MainInit_FinalizeInit`), so what shows where neither a clear
+    /// color nor the dome does. Retail skips that clear in 1P when both halves are enabled.
+    pub background: [u8; 3],
     pub quad_blocks: Vec<QuadBlock>,
     pub vertices: Vec<LevVertex>,
     pub bsp: Vec<BspNode>,
@@ -619,6 +623,7 @@ const LEVEL_PATHS: usize = 0x144;
 const PATH_ENTRY_SIZE: usize = 8;
 const POS_ROT_SIZE: usize = 0xc;
 const LEVEL_DRIVER_SPAWN: usize = 0x6c;
+const LEVEL_BACKGROUND: usize = 0xd8;
 const LEVEL_CONFIG_FLAGS: usize = 0xdc;
 const LEVEL_GLOW: usize = 0x48;
 const GLOW_SIZE: usize = 12;
@@ -1067,6 +1072,11 @@ impl Level {
             paths: Self::parse_paths(&p)?,
             skybox: Self::parse_skybox(&p)?,
             clear_colors: Self::parse_clear_colors(&p)?,
+            background: [
+                p.u8(LEVEL_BACKGROUND)?,
+                p.u8(LEVEL_BACKGROUND + 1)?,
+                p.u8(LEVEL_BACKGROUND + 2)?,
+            ],
             quad_blocks,
             vertices,
             bsp,
