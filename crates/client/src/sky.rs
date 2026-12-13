@@ -1,101 +1,228 @@
-//! The sky dome (`DrawSky_Full`): gouraud triangles around the camera.
+//! The sky: the dome (`DrawSky_Full`) and what is behind it, the clear colors (`CAM_ClearScreen`)
+//! and the glow bands (`CAM_SkyboxGlow`).
 //!
-//! Retail projects it with the view's rotation only and links it into the farthest slot of the
-//! ordering table, so it is always behind everything and never gets closer. Here a camera of its
-//! own draws it first, at the origin, with the main camera's rotation, and the main camera then
-//! draws over it without clearing. Retail only draws the 4 of 8 segments nearest the heading; all
-//! 8 are drawn here, the depth buffer and the frustum do the rest.
+//! Retail links all three into the farthest slot of the ordering table, which draws them before
+//! everything else and in the reverse of their linking: the clear colors, the glow over them, the
+//! dome over the glow. Here they are drawn in each view's own pass, by one entity each for all the
+//! views: the dome (`sky.wesl`) around the eye of the view that draws it, with the view's rotation
+//! only, just in front of the far plane; the backdrop (`backdrop.wesl`), the clear colors and the
+//! glow, over the whole view on the far plane itself, so it shows only where nothing else drew,
+//! the dome included. Retail only draws the 4 of 8 dome segments nearest the heading; all 8 are
+//! drawn here.
 //!
-//! The hole at the top of the dome shows the level's top clear color (`CAM_ClearScreen` draws it
-//! behind everything); a level without one shows black, as the game's plain screen clear does.
-//!
-//! Not done: the glow gradients (`CAM_SkyboxGlow`, `Level::glowGradient`), and the clear colors'
-//! split between top and bottom that follows the camera pitch; the top color fills it all.
+//! Retail's split screen draws the glow in place of the dome (where the level has one); we draw
+//! every view as the 1P one, with the dome, and the glow only where the level enables it.
 
-use bevy::asset::RenderAssetUsages;
-use bevy::camera::visibility::RenderLayers;
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::asset::{RenderAssetUsages, embedded_asset};
+use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
+use bevy::ecs::system::SystemParam;
+use bevy::mesh::{Indices, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology};
+use bevy::pbr::{
+    ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+    MaterialPipeline, MaterialPipelineKey,
+};
 use bevy::prelude::*;
-use loader::lev::Skybox;
+use bevy::render::render_resource::{
+    AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, VertexFormat,
+};
+use bevy::shader::ShaderRef;
+use loader::lev::{Level, Skybox};
 use render::mesh::to_world;
 
-/// The render layer of the sky; the main cameras are not on it.
-const SKY_LAYER: usize = 2;
+/// Where a dome face is in retail's order of drawing them, from 0 (first) to under 1 (last).
+/// One depth for all of them would leave overlapping faces to the rounding of their depths.
+const ATTRIBUTE_SKY_LAYER: MeshVertexAttribute =
+    MeshVertexAttribute::new("SkyLayer", u32::from_be_bytes(*b"skyl") as u64, VertexFormat::Float32);
 
-#[derive(Component)]
-pub struct SkyCamera;
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+pub struct Sky {}
+
+impl MaterialExtension for Sky {
+    fn vertex_shader() -> ShaderRef {
+        concat!("embedded://", env!("CARGO_PKG_NAME"), "/sky.wesl").into()
+    }
+
+    fn enable_prepass() -> bool {
+        false
+    }
+
+    fn enable_shadows() -> bool {
+        false
+    }
+
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        mesh_layout: &MeshVertexBufferLayoutRef,
+        _key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        let buffer = mesh_layout.0.get_layout(&[
+            Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
+            Mesh::ATTRIBUTE_COLOR.at_shader_location(5),
+            ATTRIBUTE_SKY_LAYER.at_shader_location(8),
+        ])?;
+        descriptor.vertex.buffers = vec![buffer];
+        Ok(())
+    }
+}
+
+pub type SkyMaterial = ExtendedMaterial<StandardMaterial, Sky>;
+
+/// `Backdrop` of `backdrop.wesl`. Colors are the framebuffer's bytes over 255: the glow is mixed
+/// in those, as the GPU's gouraud did, and the shader makes them linear after.
+#[derive(ShaderType, Debug, Clone, Default)]
+struct BackdropUniform {
+    top: Vec4,
+    bottom: Vec4,
+    rows: [Vec4; 3],
+    color_from: [Vec4; 3],
+    color_to: [Vec4; 3],
+}
+
+#[derive(Asset, AsBindGroup, TypePath, Debug, Clone, Default)]
+pub struct BackdropMaterial {
+    #[uniform(0)]
+    backdrop: BackdropUniform,
+}
+
+impl Material for BackdropMaterial {
+    fn vertex_shader() -> ShaderRef {
+        concat!("embedded://", env!("CARGO_PKG_NAME"), "/backdrop.wesl").into()
+    }
+
+    fn fragment_shader() -> ShaderRef {
+        concat!("embedded://", env!("CARGO_PKG_NAME"), "/backdrop.wesl").into()
+    }
+
+    fn enable_prepass() -> bool {
+        false
+    }
+
+    fn enable_shadows() -> bool {
+        false
+    }
+
+    fn specialize(
+        _pipeline: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        mesh_layout: &MeshVertexBufferLayoutRef,
+        _key: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        // At depth 0 it passes the `GreaterEqual` test only where nothing drew, in any order.
+        if let Some(depth) = &mut descriptor.depth_stencil {
+            depth.depth_write_enabled = Some(false);
+        }
+        descriptor.primitive.cull_mode = None;
+        let buffer = mesh_layout
+            .0
+            .get_layout(&[Mesh::ATTRIBUTE_POSITION.at_shader_location(0)])?;
+        descriptor.vertex.buffers = vec![buffer];
+        Ok(())
+    }
+}
 
 pub struct SkyPlugin;
 
 impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
-        // After the cameras moved, before their transforms propagate (as `wheels::update`).
-        app.add_systems(PostUpdate, follow.before(TransformSystems::Propagate));
+        embedded_asset!(app, "sky.wesl");
+        embedded_asset!(app, "backdrop.wesl");
+        app.add_plugins(MaterialPlugin::<SkyMaterial>::default())
+            .add_plugins(MaterialPlugin::<BackdropMaterial>::default());
     }
 }
 
-/// Spawns the sky mesh and the camera that draws it. `projection` is the main camera's.
+#[derive(SystemParam)]
+pub struct SkyAssets<'w> {
+    domes: ResMut<'w, Assets<SkyMaterial>>,
+    backdrops: ResMut<'w, Assets<BackdropMaterial>>,
+}
+
+/// Spawns the level's sky, in `layers`.
 pub fn spawn(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    sky: &Skybox,
-    clear: Option<[u8; 3]>,
-    mut projection: PerspectiveProjection,
+    assets: &mut SkyAssets,
+    level: &Level,
+    layers: RenderLayers,
+    parent: Option<Entity>,
 ) {
-    let Some(radius) = spawn_dome(commands, meshes, materials, sky, SKY_LAYER, None) else {
-        return;
-    };
-    let [r, g, b] = clear.unwrap_or_default();
-    projection.far = projection.far.max(radius * 2.0);
-    commands.spawn(camera(
-        0,
-        -1,
-        ClearColorConfig::Custom(Color::srgb_u8(r, g, b)),
-        Projection::Perspective(projection),
-    ));
+    let mut entities = vec![spawn_backdrop(commands, meshes, assets, level, layers.clone())];
+    if let Some(sky) = &level.skybox {
+        entities.extend(spawn_dome(commands, meshes, assets, sky, layers));
+    }
+    if let Some(parent) = parent {
+        for entity in entities {
+            commands.entity(entity).insert(ChildOf(parent));
+        }
+    }
 }
 
-/// A camera that draws the dome for local player `view`, at `order`.
-pub fn camera(
-    view: usize,
-    order: isize,
-    clear_color: ClearColorConfig,
-    projection: Projection,
-) -> impl Bundle {
-    (
-        SkyCamera,
-        crate::drive::ViewOf(view),
-        Camera3d::default(),
-        Camera {
-            order,
-            clear_color,
-            ..default()
-        },
-        projection,
-        Transform::default(),
-        RenderLayers::layer(SKY_LAYER),
-    )
-}
-
-/// Spawns the sky mesh, in `layer`. Returns how far it reaches; none if it has nothing to draw.
-pub fn spawn_dome(
+fn spawn_backdrop(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
+    assets: &mut SkyAssets,
+    level: &Level,
+    layers: RenderLayers,
+) -> Entity {
+    let color = |c: Option<[u8; 3]>| {
+        let [r, g, b] = c.unwrap_or(level.background);
+        Vec4::new(r as f32, g as f32, b as f32, 255.0) / 255.0
+    };
+    let mut backdrop = BackdropUniform {
+        // Where a half is off, retail's draw environment clear shows.
+        top: color(level.clear_colors[0]),
+        bottom: color(level.clear_colors[1]),
+        ..default()
+    };
+    if level.config_flags & 1 != 0 {
+        for (i, band) in level.glow.iter().enumerate() {
+            backdrop.rows[i] = Vec4::new(band.from as f32, band.to as f32, 0.0, 0.0);
+            backdrop.color_from[i] = color(Some(band.color_from));
+            backdrop.color_to[i] = color(Some(band.color_to));
+        }
+    }
+    // One triangle over all of clip space.
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    );
+    mesh.insert_attribute(
+        Mesh::ATTRIBUTE_POSITION,
+        vec![[-1.0, -1.0, 0.0], [3.0, -1.0, 0.0], [-1.0, 3.0, 0.0]],
+    );
+    commands
+        .spawn((
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(assets.backdrops.add(BackdropMaterial { backdrop })),
+            NoFrustumCulling,
+            layers,
+        ))
+        .id()
+}
+
+fn spawn_dome(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    assets: &mut SkyAssets,
     sky: &Skybox,
-    layer: usize,
-    parent: Option<Entity>,
-) -> Option<f32> {
+    layers: RenderLayers,
+) -> Option<Entity> {
+    // Retail's order of drawing them: the farthest slot of the ordering table first, and in a
+    // slot the face linked last first (a link goes to the slot's head). Each face is a step
+    // nearer than the one before (`ATTRIBUTE_SKY_LAYER`), so the depth test keeps that order.
+    let mut faces: Vec<_> = sky.segments.iter().flatten().collect();
+    faces.reverse();
+    faces.sort_by_key(|face| std::cmp::Reverse(face.ot_offset));
+    let count = faces.len() as f32;
     let mut positions = Vec::new();
     let mut colors = Vec::new();
-    let mut radius = 0.0f32;
-    for tri in sky.segments.iter().flatten() {
-        for &i in tri {
+    let mut layer = Vec::new();
+    for (rank, face) in faces.into_iter().enumerate() {
+        for &i in &face.vertices {
+            layer.push(rank as f32 / count);
             let v = sky.vertices[i as usize];
-            let p = to_world(v.pos);
-            radius = radius.max(Vec3::from(p).length());
-            positions.push(p);
+            positions.push(to_world(v.pos));
             // Bytes of the framebuffer, like the clear color; the attribute is linear.
             let [r, g, b, _] = Color::srgb_u8(v.color[0], v.color[1], v.color[2])
                 .to_linear()
@@ -113,33 +240,24 @@ pub fn spawn_dome(
     let indices = (0..positions.len() as u32).collect();
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
+    mesh.insert_attribute(ATTRIBUTE_SKY_LAYER, layer);
     mesh.insert_indices(Indices::U32(indices));
-    let mut dome = commands.spawn((
+    let dome = commands.spawn((
         Mesh3d(meshes.add(mesh)),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::WHITE,
-            unlit: true,
-            // The game does not cull it: no NCLIP in `DrawSky_Piece`.
-            cull_mode: None,
-            double_sided: true,
-            ..default()
+        MeshMaterial3d(assets.domes.add(SkyMaterial {
+            base: StandardMaterial {
+                base_color: Color::WHITE,
+                unlit: true,
+                // The game does not cull it: no NCLIP in `DrawSky_Piece`.
+                cull_mode: None,
+                double_sided: true,
+                ..default()
+            },
+            extension: Sky {},
         })),
-        RenderLayers::layer(layer),
+        // Its bounds are around the origin, the views it is around are anywhere.
+        NoFrustumCulling,
+        layers,
     ));
-    if let Some(parent) = parent {
-        dome.insert(ChildOf(parent));
-    }
-    Some(radius)
-}
-
-/// Each sky camera turns as the main camera of its player does.
-fn follow(
-    main: Query<(&crate::drive::MainView, &GlobalTransform), Without<SkyCamera>>,
-    mut sky: Query<(&crate::drive::ViewOf, &mut Transform), With<SkyCamera>>,
-) {
-    for (view, mut transform) in &mut sky {
-        if let Some((_, at)) = main.iter().find(|(main, _)| main.0 == view.0) {
-            transform.rotation = at.rotation();
-        }
-    }
+    Some(dome.id())
 }

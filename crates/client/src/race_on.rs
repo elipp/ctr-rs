@@ -364,10 +364,11 @@ impl CurrentRace {
             None,
         );
         race.solo = solo;
+        let alone = race.characters.len() == 1;
         race.labels = (1..=race.characters.len())
             .map(|n| match (nick.is_empty(), n) {
                 (true, n) => format!("Player {n}"),
-                (false, 1) => nick.to_string(),
+                (false, 1) if alone => nick.to_string(),
                 (false, n) => format!("{nick}@{n}"),
             })
             .collect();

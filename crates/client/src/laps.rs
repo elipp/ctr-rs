@@ -20,7 +20,7 @@ use render::font::{Font, Gradient};
 use crate::font::CtrText;
 use crate::ghost::Source;
 use crate::hud;
-use crate::hud_view::{HudView, HudViews, Scope, ViewKart};
+use crate::hud_view::{HudView, HudViews, Scope, Top, ViewKart};
 use crate::subtract::SubtractMaterial;
 
 /// Where the blocks are: both from the top, TIME from the left and LAP from the right, in lines
@@ -264,8 +264,8 @@ fn show(
     let missing = hud.missing(time_blocks.iter().copied());
     if !missing.is_empty() {
         // The first frame, or of a new level (which took the nodes away).
-        for view in missing {
-            spawn(&mut commands, view);
+        for top in missing {
+            spawn(&mut commands, top);
         }
         return;
     }
@@ -452,8 +452,8 @@ fn show_bests(
     mut lines: Query<(&FreeLine, &mut Node), Without<FreeBest>>,
 ) {
     // They are the player's, not each local player's, and a split screen has no room for them.
-    for view in hud.missing_in(Scope::Unsplit, blocks.iter().map(|(v, _)| *v)) {
-        spawn_bests(&mut commands, view);
+    for top in hud.missing_in(Scope::Unsplit, blocks.iter().map(|(v, _)| *v)) {
+        spawn_bests(&mut commands, top);
     }
     // (A lobby's free drive has its own things up there.)
     if race_on.is_on() || lobby.is_some_and(|lobby| lobby.is_open()) {
@@ -551,14 +551,14 @@ fn free_relic(
             return;
         };
         let middle = (built.low + built.high) / 2.0;
-        for view in missing {
+        for top in missing {
             let pivot = commands
                 .spawn((
                     FreeRelicIcon {
                         tier,
                         height: built.high.y - built.low.y,
                     },
-                    HudView(view),
+                    HudView(top.view),
                     Scope::Unsplit,
                     // (Out of sight until placed over its slot.)
                     Transform::from_scale(Vec3::ZERO),
@@ -596,7 +596,7 @@ fn free_relic(
             window.height() / 2.0 - centre.y,
             -ICON_DEPTH,
         );
-        transform.scale = Vec3::splat(ICON_LINES * hud::PIXEL.y * ui.0 / icon.height);
+        transform.scale = Vec3::splat(ICON_LINES * kart.pixel().y / icon.height);
         transform.rotation = Quat::from_rotation_y(angle);
     }
 }
@@ -645,11 +645,11 @@ fn block(left: Option<f32>, right: Option<f32>, align: AlignItems) -> Node {
 }
 
 /// Both blocks of local player `view`, hidden, with no lap rows.
-fn spawn(commands: &mut Commands, view: usize) {
-    let view = HudView(view);
+fn spawn(commands: &mut Commands, top: Top) {
+    let view = HudView(top.view);
     commands.spawn((
         TimeBlock,
-        view,
+        top.node(),
         block(Some(TIME_LEFT), None, AlignItems::FlexStart),
         Visibility::Hidden,
         Pickable::IGNORE,
@@ -698,7 +698,7 @@ fn spawn(commands: &mut Commands, view: usize) {
     ));
     commands.spawn((
         LapBlock,
-        view,
+        top.node(),
         block(None, Some(LAP_RIGHT), AlignItems::FlexEnd),
         Visibility::Hidden,
         Pickable::IGNORE,
@@ -710,8 +710,8 @@ fn spawn(commands: &mut Commands, view: usize) {
 }
 
 /// The free drive's bests in view `view`, hidden.
-fn spawn_bests(commands: &mut Commands, view: usize) {
-    let view = HudView(view);
+fn spawn_bests(commands: &mut Commands, top: Top) {
+    let view = HudView(top.view);
     use race::solo::Kind;
     let line = || Node {
         align_items: AlignItems::Center,
@@ -720,7 +720,7 @@ fn spawn_bests(commands: &mut Commands, view: usize) {
     };
     commands.spawn((
         BestsBlock,
-        view,
+        top.node(),
         Scope::Unsplit,
         block(Some(TIME_LEFT), None, AlignItems::FlexStart),
         Visibility::Hidden,

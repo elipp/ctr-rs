@@ -562,6 +562,7 @@ pub(crate) fn setup(
     mut subtract_materials: ResMut<Assets<SubtractMaterial>>,
     mut billboard_materials: ResMut<Assets<crate::billboard::BillboardMaterial>>,
     mut cloth_materials: ResMut<Assets<crate::banner::ClothMaterial>>,
+    mut sky_assets: sky::SkyAssets,
     driving: Option<Res<drive::Drive>>,
     kart_parts: Res<crate::KartParts>,
     (start, config): (Option<Res<ViewerStart>>, Res<crate::config::Config>),
@@ -713,12 +714,8 @@ pub(crate) fn setup(
 
     commands.insert_resource(sim);
 
-    // The sky camera clears the picture; the main camera draws over it.
-    let sky_clear = if level.skybox.is_some() {
-        ClearColorConfig::None
-    } else {
-        ClearColorConfig::Default
-    };
+    // On layer 0, which every main camera draws (and the viewer's and the podium's).
+    sky::spawn(&mut commands, &mut meshes, &mut sky_assets, level, RenderLayers::layer(0), None);
     let spawn = level.driver_spawns[0].pos;
     let [x, y, z] = mesh::to_world(spawn);
     // The game projects with a screen distance of 256 for a 512 pixel wide
@@ -729,24 +726,10 @@ pub(crate) fn setup(
     };
     stage("setup: cameras");
     if mode == Mode::Drive {
-        let perspective = game_perspective;
-        if let Some(skybox) = &level.skybox {
-            sky::spawn(
-                &mut commands,
-                &mut meshes,
-                &mut materials,
-                skybox,
-                level.clear_colors[0],
-                perspective.clone(),
-            );
-        }
-        let projection = Projection::Perspective(perspective);
+        let projection = Projection::Perspective(game_perspective);
         let mut main = commands.spawn((
             Camera3d::default(),
-            Camera {
-                clear_color: sky_clear,
-                ..default()
-            },
+            Camera::default(),
             projection.clone(),
             Transform::default(),
             drive::ChaseCamera::new(),
@@ -821,38 +804,15 @@ pub(crate) fn setup(
             RenderLayers::none(),
         ));
     } else if mode == Mode::Podium {
-        if let Some(skybox) = &level.skybox {
-            sky::spawn(
-                &mut commands,
-                &mut meshes,
-                &mut materials,
-                skybox,
-                level.clear_colors[0],
-                game_perspective.clone(),
-            );
-        }
         commands.spawn((
             Camera3d::default(),
-            Camera {
-                clear_color: sky_clear,
-                ..default()
-            },
+            Camera::default(),
             Projection::Perspective(game_perspective),
             Transform::default(),
             crate::podium::PodiumCamera,
             drive::MainView(0),
         ));
     } else {
-        if let Some(skybox) = &level.skybox {
-            sky::spawn(
-                &mut commands,
-                &mut meshes,
-                &mut materials,
-                skybox,
-                level.clear_colors[0],
-                default(),
-            );
-        }
         let (transform, yaw, pitch) = match start {
             Some(start) => {
                 let (yaw, pitch, _) = start.0.rotation.to_euler(EulerRot::YXZ);
@@ -863,10 +823,7 @@ pub(crate) fn setup(
         };
         commands.spawn((
             Camera3d::default(),
-            Camera {
-                clear_color: sky_clear,
-                ..default()
-            },
+            Camera::default(),
             transform,
             FlyCamera {
                 yaw,

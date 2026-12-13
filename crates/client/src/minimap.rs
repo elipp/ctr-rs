@@ -158,10 +158,10 @@ fn build(
     let material = materials.add(MapMaterial {
         picture: atlas_image(picture, &mut images),
     });
-    for view in missing {
+    for top in missing {
         commands.spawn((
             Map { layout, size },
-            HudView(view),
+            top.node(),
             // Retail has none in a split screen (it has a progress bar there, which is not made
             // yet).
             Scope::Unsplit,

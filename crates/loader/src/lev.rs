@@ -235,14 +235,35 @@ pub struct SkyVertex {
     pub color: [u8; 3],
 }
 
+/// A band of the sky's glow (`glowGradient`, drawn by `CAM_SkyboxGlow`): a gradient across the
+/// screen, `from` and `to` rows above the horizon, which the camera's pitch moves and its roll
+/// tilts. The colors are at those rows.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Glow {
+    pub from: i16,
+    pub to: i16,
+    pub color_from: [u8; 3],
+    pub color_to: [u8; 3],
+}
+
 /// The sky dome (`struct Skybox`): gouraud triangles around the camera, split into
 /// 8 segments by heading. The game draws the 4 segments nearest the camera's yaw;
 /// the rest are out of view anyway.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Skybox {
     pub vertices: Vec<SkyVertex>,
-    /// Per segment, triangles as indices into [`Skybox::vertices`].
-    pub segments: [Vec<[u16; 3]>; 8],
+    pub segments: [Vec<SkyFace>; 8],
+}
+
+/// A triangle of the sky dome (`struct SkyboxFace`).
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SkyFace {
+    /// Indices into [`Skybox::vertices`].
+    pub vertices: [u16; 3],
+    /// Where `DrawSky_Piece` links it: a byte offset from the farthest slot of the ordering table,
+    /// which is drawn first. The dome is all at one depth, this is what layers it (the mountains
+    /// of Dingo Canyon over the sky behind them).
+    pub ot_offset: i16,
 }
 
 /// A point of a recorded path (`struct SpawnPosRot`).
@@ -492,6 +513,10 @@ pub struct Level {
     /// The flat colors behind the sky (`clearColor`): the top half of the screen, the bottom half
     /// and the glow gradient. `None` where the level does not enable them.
     pub clear_colors: [Option<[u8; 3]>; 3],
+    /// `clearColorRGBA`: what the screen is cleared to before anything draws (the draw
+    /// environment's background, `MainInit_FinalizeInit`), so what shows where neither a clear
+    /// color nor the dome does. Retail skips that clear in 1P when both halves are enabled.
+    pub background: [u8; 3],
     pub quad_blocks: Vec<QuadBlock>,
     pub vertices: Vec<LevVertex>,
     pub bsp: Vec<BspNode>,
@@ -505,6 +530,9 @@ pub struct Level {
     pub water: Water,
     pub scenery: Scenery,
     pub config_flags: u32,
+    /// Drawn in one player's view where `config_flags & 1`; retail's split screen draws them in
+    /// every view, in place of the dome.
+    pub glow: [Glow; 3],
     pub jump_vertical_speed_cap: u8,
     /// `splitLines`: the heights, in level units, of the surfaces that reflect (ice) or hide
     /// what is under them (mud, water); a quad block picks one with `REFLECT_SPLIT_LINE_0` or `_1`.
@@ -595,7 +623,10 @@ const LEVEL_PATHS: usize = 0x144;
 const PATH_ENTRY_SIZE: usize = 8;
 const POS_ROT_SIZE: usize = 0xc;
 const LEVEL_DRIVER_SPAWN: usize = 0x6c;
+const LEVEL_BACKGROUND: usize = 0xd8;
 const LEVEL_CONFIG_FLAGS: usize = 0xdc;
+const LEVEL_GLOW: usize = 0x48;
+const GLOW_SIZE: usize = 12;
 const LEVEL_CLEAR_COLORS: usize = 0x160;
 const LEVEL_RESTART_COUNT: usize = 0x148;
 const LEVEL_RESTART_PTR: usize = 0x14c;
@@ -618,6 +649,21 @@ const SKY_VERTEX_SIZE: usize = 12;
 const SKY_FACE_SIZE: usize = 8;
 
 impl Level {
+    fn parse_glow(p: &Payload) -> io::Result<[Glow; 3]> {
+        let mut glow = [Glow::default(); 3];
+        for (i, band) in glow.iter_mut().enumerate() {
+            let at = LEVEL_GLOW + i * GLOW_SIZE;
+            let rgb = |at| p.bytes(at, 3).map(|c| [c[0], c[1], c[2]]);
+            *band = Glow {
+                from: p.i16(at)?,
+                to: p.i16(at + 2)?,
+                color_from: rgb(at + 4)?,
+                color_to: rgb(at + 8)?,
+            };
+        }
+        Ok(glow)
+    }
+
     fn parse_clear_colors(p: &Payload) -> io::Result<[Option<[u8; 3]>; 3]> {
         let mut colors = [None; 3];
         for (i, color) in colors.iter_mut().enumerate() {
@@ -645,7 +691,7 @@ impl Level {
                 color: [c[0], c[1], c[2]],
             })
         })?;
-        let mut segments: [Vec<[u16; 3]>; 8] = Default::default();
+        let mut segments: [Vec<SkyFace>; 8] = Default::default();
         for (i, segment) in segments.iter_mut().enumerate() {
             let count = p.i16(sky + 8 + i * 2)?.max(0) as usize;
             if count == 0 {
@@ -662,7 +708,10 @@ impl Level {
                     }
                     *v = index as u16;
                 }
-                Ok(tri)
+                Ok(SkyFace {
+                    vertices: tri,
+                    ot_offset: p.i16(at + 6)?,
+                })
             })?;
         }
         Ok(Some(Skybox { vertices, segments }))
@@ -1023,6 +1072,11 @@ impl Level {
             paths: Self::parse_paths(&p)?,
             skybox: Self::parse_skybox(&p)?,
             clear_colors: Self::parse_clear_colors(&p)?,
+            background: [
+                p.u8(LEVEL_BACKGROUND)?,
+                p.u8(LEVEL_BACKGROUND + 1)?,
+                p.u8(LEVEL_BACKGROUND + 2)?,
+            ],
             quad_blocks,
             vertices,
             bsp,
@@ -1033,6 +1087,7 @@ impl Level {
             water: Water::parse(&file.data, verts_at, num_verts)?,
             scenery: Scenery::parse(&file.data, verts_at, num_verts)?,
             config_flags: p.u32(LEVEL_CONFIG_FLAGS)?,
+            glow: Self::parse_glow(&p)?,
             jump_vertical_speed_cap: p.u8(LEVEL_JUMP_SPEED_CAP)?,
             split_lines: [p.i16(LEVEL_SPLIT_LINES)?, p.i16(LEVEL_SPLIT_LINES + 2)?],
         })

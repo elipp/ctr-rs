@@ -15,7 +15,7 @@ use vehicle::calc::map_to_range;
 use crate::config::Config;
 use crate::controls::Control;
 use crate::hud;
-use crate::hud_view::{HudView, HudViews};
+use crate::hud_view::{HudView, HudViews, MinScale, Top};
 use crate::hud::{atlas_image, pack_icons};
 use crate::pause::PauseMenu;
 
@@ -220,8 +220,8 @@ fn show(
     if !missing.is_empty() {
         // (The new needles are at rest.)
         drawn_angles.clear();
-        for view in missing {
-            spawn(&mut commands, &art, &mut materials, view);
+        for top in missing {
+            spawn(&mut commands, &art, &mut materials, top);
         }
         return;
     }
@@ -298,8 +298,9 @@ fn spawn(
     commands: &mut Commands,
     art: &Art,
     materials: &mut Assets<NeedleMaterial>,
-    view: usize,
+    top: Top,
 ) {
+    let view = top.view;
     let place = Node {
         position_type: PositionType::Absolute,
         right: hud::x((hud::WIDTH - LEFT - WIDTH as i32) as f32),
@@ -312,7 +313,8 @@ fn spawn(
         |image: &Handle<Image>| ImageNode::new(image.clone()).with_mode(NodeImageMode::Stretch);
     commands.spawn((
         Part,
-        HudView(view),
+        top.node(),
+        MinScale(crate::slide_meter::MIN_SCALE),
         picture(&art.dial),
         place.clone(),
         ZIndex(0),
@@ -322,7 +324,8 @@ fn spawn(
     let overlay = commands
         .spawn((
             Part,
-            HudView(view),
+            top.node(),
+            MinScale(crate::slide_meter::MIN_SCALE),
             place,
             ZIndex(crate::slide_meter::Z + 1),
             Visibility::Hidden,

@@ -122,7 +122,7 @@ fn panel(
     mut lines: Query<(&Line, &mut CtrText, &mut Node)>,
 ) {
     let mut panels = panels;
-    for view in hud.missing(panels.iter().map(|(v, _)| *v)) {
+    for top in hud.missing(panels.iter().map(|(v, _)| *v)) {
         let line = |line: Line| {
             // (The large font has no parentheses.)
             let font = if line == Line::Perfect {
@@ -147,7 +147,7 @@ fn panel(
         };
         commands.spawn((
             Panel,
-            HudView(view),
+            top.node(),
             Node {
                 row_gap: hud::y(ROW_GAP),
                 ..crate::bands::Band::SoloEnd.node()
@@ -314,7 +314,6 @@ fn relic(
     between: crate::between::Between,
     hud: HudViews,
     windows: Query<&Window, With<PrimaryWindow>>,
-    ui: Res<UiScale>,
     mut relics: Query<(Entity, &Relic, &HudView, &mut Transform)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
@@ -340,14 +339,14 @@ fn relic(
         };
         sounds.play_fx(RELIC_SFX);
         let middle = (built.low + built.high) / 2.0;
-        for view in missing {
+        for top in missing {
             let pivot = commands
                 .spawn((
                     Relic {
                         tier,
                         height: built.high.y - built.low.y,
                     },
-                    HudView(view),
+                    HudView(top.view),
                     Transform::from_scale(Vec3::ZERO),
                     Visibility::default(),
                 ))
@@ -372,7 +371,7 @@ fn relic(
         };
         // The HUD camera looks at the middle of the window, with y up, in its logical pixels.
         let rect = kart.rect();
-        let pixel = hud::PIXEL * ui.0;
+        let pixel = kart.pixel();
         transform.translation = Vec3::new(
             rect.center().x - window.width() / 2.0,
             window.height() / 2.0 - rect.min.y - RELIC_Y * pixel.y,

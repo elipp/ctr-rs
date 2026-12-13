@@ -17,7 +17,7 @@ use vehicle::item::held;
 
 use crate::font::CtrText;
 use crate::hud;
-use crate::hud_view::{HudView, HudViews, Under};
+use crate::hud_view::{HudView, HudViews, Top};
 use crate::hud::{atlas_image, pack_icons};
 
 /// The pictures of the weapons and of the glow, loaded when the first race needs them.
@@ -143,11 +143,11 @@ fn show(
                 weapons
             }
         };
-        for view in missing {
+        for top in missing {
         let root = commands
             .spawn((
                 WeaponHud,
-                HudView(view),
+                top.node(),
                 // Stretch: `Auto` would keep the picture's own proportions inside the node.
                 ImageNode::new(atlas.clone()).with_mode(NodeImageMode::Stretch),
                 Visibility::Hidden,
@@ -227,8 +227,8 @@ fn show(
 /// The UI is drawn by the camera of the highest order, which is the fruit's own: the glows would
 /// be drawn over the fruit and blend with it. They are drawn under the cameras that draw the fruit
 /// (and the kart) instead: by the main camera, or by the one that puts the picture on the window
-/// when the pixel scale is on, and in a split screen by the player's own camera for them (`Under`,
-/// `hud_view`).
+/// when the pixel scale is on, and in a split screen by the player's own camera for them
+/// (`hud_view::Top::under`).
 fn shine(
     mut commands: Commands,
     views: HudViews,
@@ -246,11 +246,10 @@ fn shine(
             .map(|(_, view, ..)| *view),
     );
     if !missing.is_empty() {
-        let glow = |shine: Shine, view: usize, node: Node| {
+        let glow = |shine: Shine, top: Top, node: Node| {
             (
                 shine,
-                HudView(view),
-                Under,
+                top.under(),
                 ImageNode::new(icons.shine.clone()).with_mode(NodeImageMode::Stretch),
                 Visibility::Hidden,
                 node,
@@ -267,10 +266,10 @@ fn shine(
         };
         let weapon = shine_size(&Shine::Weapon);
         let wumpa = shine_size(&Shine::Wumpa);
-        for view in missing {
+        for top in missing {
             commands.spawn(glow(
                 Shine::Weapon,
-                view,
+                top,
                 size(
                     &Shine::Weapon,
                     Node {
@@ -283,7 +282,7 @@ fn shine(
             ));
             commands.spawn(glow(
                 Shine::Wumpa,
-                view,
+                top,
                 size(
                     &Shine::Wumpa,
                     // Behind the fruit only, not the count.
