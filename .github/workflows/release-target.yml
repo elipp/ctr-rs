@@ -1,21 +1,24 @@
 name: release target
+run-name: release ${{ inputs.target }} ${{ github.ref_name }}
 
 on:
-  workflow_call:
+  workflow_dispatch:
     inputs:
-      os:
-        type: string
-        required: true
       target:
-        type: string
+        type: choice
         required: true
+        options:
+          - x86_64-unknown-linux-gnu
+          - aarch64-apple-darwin
+          - x86_64-pc-windows-msvc
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: ${{ inputs.os }}
+    # The oldest glibc we build on is the oldest a player's can be.
+    runs-on: ${{ inputs.target == 'aarch64-apple-darwin' && 'macos-latest' || inputs.target == 'x86_64-pc-windows-msvc' && 'windows-latest' || 'ubuntu-22.04' }}
     defaults:
       run:
         shell: bash
