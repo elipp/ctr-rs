@@ -150,8 +150,8 @@ fn finish(mut importing: ResMut<Importing>, mut toasts: MessageWriter<Toast>) {
                     let what = if new { "imported" } else { "already imported" };
                     info!("{label}: track \"{name}\" {what} (id {id:#x}, slug {slug})");
                     lines.push(match new {
-                        true => format!("Imported {name}"),
-                        false => format!("{name} was already imported"),
+                        true => format!("{name} imported!"),
+                        false => format!("{name} was already imported!"),
                     });
                 }
                 Err(why) => {
