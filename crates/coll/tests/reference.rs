@@ -472,6 +472,7 @@ fn needs_reference_matches_reference_on_random_triangles() {
         fly_in: None,
         skybox: None,
         clear_colors: [None; 3],
+        background: [0; 3],
         quad_blocks: Vec::new(),
         vertices: Vec::new(),
         bsp: Vec::new(),

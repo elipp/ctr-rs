@@ -166,11 +166,11 @@ fn spawn_backdrop(
     layers: RenderLayers,
 ) -> Entity {
     let color = |c: Option<[u8; 3]>| {
-        let [r, g, b] = c.unwrap_or_default();
+        let [r, g, b] = c.unwrap_or(level.background);
         Vec4::new(r as f32, g as f32, b as f32, 255.0) / 255.0
     };
     let mut backdrop = BackdropUniform {
-        // Retail does not clear where a color is off; black is what a plain clear shows.
+        // Where a half is off, retail's draw environment clear shows.
         top: color(level.clear_colors[0]),
         bottom: color(level.clear_colors[1]),
         ..default()
