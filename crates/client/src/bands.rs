@@ -26,6 +26,8 @@ pub(crate) enum Band {
     Placing,
     /// Retail's "WRONG WAY!": 30 of its lines above the middle.
     WrongWay,
+    /// "Press any button to join" (`drive/join.rs`): the middle of the view.
+    Join,
     /// The podium's "press any key": retail's line 0xbe of 216 (`CS_PODIUM_CONTINUE_TEXT_Y`).
     PodiumContinue,
     /// From the bottom: who the camera follows (`names.rs`), or the replay's banner, which are
@@ -55,6 +57,10 @@ impl Band {
             Band::WrongWay => {
                 node.top = Val::Percent(50.0);
                 node.margin = UiRect::top(-hud::y(30.0));
+            }
+            Band::Join => {
+                node.top = Val::Percent(50.0);
+                node.margin = UiRect::top(-hud::y(8.0));
             }
             Band::PodiumContinue => node.top = Val::Percent(0xbe as f32 / 216.0 * 100.0),
             Band::Watching => node.bottom = Val::Px(60.0),

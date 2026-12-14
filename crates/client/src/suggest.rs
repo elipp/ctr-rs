@@ -543,7 +543,11 @@ pub(crate) const COMMANDS: &[Spec] = &[
             node(
                 "hud",
                 "The race's dev text (alone: toggle)",
-                &[leaf("on", "Show it"), leaf("off", "Hide it")],
+                &[
+                    leaf("full", "Show all of it"),
+                    leaf("fps", "The frame rate alone, for video"),
+                    leaf("off", "Hide it"),
+                ],
             ),
             takes("toast", "Show a text as a toast", "<text>"),
             node(

@@ -140,7 +140,7 @@ fn keys(
         return;
     };
     // (Read even with no replay, so that a stick already pushed as one starts is no tap.)
-    let taps = controller.menu(&view.device, &[], &mut stick);
+    let taps = controller.menu(&view.device, &mut stick);
     let Some(replay) = race_on.get_mut().and_then(|race| race.replay.as_mut()) else {
         return;
     };

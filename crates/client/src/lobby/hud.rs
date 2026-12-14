@@ -204,7 +204,9 @@ pub(super) fn waiting(
     mut waiting_label: Query<&mut Visibility, (With<WaitingHud>, Without<PausedHud>)>,
     mut paused_label: Query<&mut Visibility, With<PausedHud>>,
 ) {
-    let waiting = lobby.joined && !lobby.quick_play && lobby.is_waiting(&race_on);
+    // Between a cup's races the next one counts down by itself: the host starts nothing.
+    let between_cup_races = lobby.standings.as_ref().is_some_and(|s| s.next.is_some());
+    let waiting = lobby.joined && !lobby.quick_play && !between_cup_races && lobby.is_waiting(&race_on);
     let paused = race_on.net().is_some_and(|net| net.pause_at.is_some());
     let on = crate::blink::on(time.elapsed_secs(), BLINK_SECONDS);
     let visibility_of = |show: bool| {

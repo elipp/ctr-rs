@@ -173,9 +173,9 @@ pub enum Action {
     /// (Debug) Show the podium of a cup's end in Gem Stone Valley with these characters on its
     /// steps, top first (none: us and the next two), or go back from it (`podium.rs`).
     DebugPodium(Vec<u8>),
-    /// (Debug) Show or hide the development text of the race (position, speed, reserves), or
-    /// toggle it (`None`). The frame rate stays.
-    DebugHud(Option<bool>),
+    /// (Debug) Show all of the development text of the race, the frame rate alone or none, or
+    /// toggle between all and none (`None`).
+    DebugHud(Option<crate::config::DebugHud>),
     /// (Debug) Show that text as a toast, to see how it is written.
     DebugToast(String),
     /// (Debug) Change how the level is built, or toast how it is (`None`).
@@ -298,7 +298,7 @@ const PLAYERS_USAGE: &str = "Usage: /players [1 to 8]";
 const SPLIT_USAGE: &str = "Usage: /split [wide | tall]";
 const PRACTICE_USAGE: &str = "Usage: /practice set | run-up (keys F and T, or L3 and R3, at first)";
 const CUP_USAGE: &str = "Usage: /cup create <name> <track,track,...> <laps> | start <name> | random <tracks> [laps] | pause | resume | next | previous | stop | delete <name>\nA track is its name, its short name (dingo_canyon), or its number (/track list)";
-const DEBUG_USAGE: &str = "Usage: /debug wumpa <0 to 10> | weapon <0 to 4 or 6 to 11> | stall <duration, like 3s> | lag <delay> [jitter] | lag off | viewer | podium [first] [second] [third] | ranking | hud [on|off] | toast <text> | level hidden|cull|colors|crate-fixup | crate bias <number> | fx [...] | navpaths";
+const DEBUG_USAGE: &str = "Usage: /debug wumpa <0 to 10> | weapon <0 to 4 or 6 to 11> | stall <duration, like 3s> | lag <delay> [jitter] | lag off | viewer | podium [first] [second] [third] | ranking | hud [full|fps|off] | toast <text> | level hidden|cull|colors|crate-fixup | crate bias <number> | fx [...] | navpaths";
 const NET_USAGE: &str =
     "Usage: /net info | smoothing ping|replay|<duration, like 120ms> | relay add <url> | relay clear | relay only on|off";
 
@@ -836,8 +836,9 @@ impl Action {
             "standings" => Ok(Action::DebugStandings),
             "hud" => match rest {
                 "" => Ok(Action::DebugHud(None)),
-                "on" => Ok(Action::DebugHud(Some(true))),
-                "off" => Ok(Action::DebugHud(Some(false))),
+                "full" => Ok(Action::DebugHud(Some(crate::config::DebugHud::Full))),
+                "fps" => Ok(Action::DebugHud(Some(crate::config::DebugHud::Fps))),
+                "off" => Ok(Action::DebugHud(Some(crate::config::DebugHud::Off))),
                 _ => Err(DEBUG_USAGE.into()),
             },
             "toast" if !rest.is_empty() => Ok(Action::DebugToast(rest.to_string())),
@@ -2292,8 +2293,9 @@ mod tests {
         let mut line = typed("/debug hud ");
         line.step(true);
         line.step(true);
+        line.step(true);
         line.enter();
-        assert_eq!(line.text, "/debug hud on");
+        assert_eq!(line.text, "/debug hud full");
         // Nothing picked: the command as it is.
         let mut line = typed("/debug fx ");
         line.enter();

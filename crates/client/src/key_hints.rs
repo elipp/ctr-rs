@@ -90,6 +90,10 @@ fn show(
         },
         |kart| {
             let device = &drive.views().get(kart.view).filter(|_| shown)?.device;
+            // (The join prompt is up.)
+            if *device == Device::Unclaimed {
+                return None;
+            }
             let controls = match device {
                 Device::Keys(controls) => controls,
                 _ => &config.controls,

@@ -7,14 +7,12 @@ use bevy::prelude::*;
 use race::KartSpec;
 use serde::{Deserialize, Serialize};
 
-use super::input::Device;
+use super::input::Seats;
 use super::local::LocalView;
-use super::{ChaseCamera, Drive, Extra, LocalPlayers, MainView, Pads, ViewOf};
+use super::{ChaseCamera, Drive, Extra, LocalPlayers, MainView, ViewOf};
 use crate::pixel::RenderSize;
 use crate::{OverlayCamera, Track, player_layer};
-use crate::controls::Controls;
 use crate::kart::{KartBuilder, KartSlot};
-use crate::toast::Toast;
 
 /// The camera that draws the HUD of local player `.0`, in the player's part of the window (a UI
 /// that has it as its `UiTargetCamera` is laid out there). Ours is the scene's, the others' come
@@ -28,10 +26,10 @@ pub struct HudCamera(pub usize);
 pub struct UnderCamera(pub usize);
 
 /// Makes the players on the screen as many as `/players` says: the others' karts and views, and
-/// what each drives with. A pad if there is one that no player has, else (for the second player)
-/// the keyboard's second set of keys. Not before the level is up. In an online race the players
-/// are the ones the roster gave us (`CurrentRace::locals`): the views follow those slots, and the
-/// karts are the characters the host said.
+/// what each drives with, as [`Seats`] has it (a new player joins with a press, `join.rs`). Not
+/// before the level is up. In an online race the players are the ones the roster gave us
+/// (`CurrentRace::locals`): the views follow those slots, and the karts are the characters the
+/// host said.
 pub(super) fn sync(
     wanted: Res<LocalPlayers>,
     chosen: Res<super::Chosen>,
@@ -42,10 +40,9 @@ pub(super) fn sync(
     extras: Query<Entity, With<Extra>>,
     karts: Query<&KartSlot, With<Extra>>,
     main: Query<(&Projection, &Camera), (With<ChaseCamera>, With<MainView>)>,
-    pads: Pads,
+    mut seats: ResMut<Seats>,
     config: Res<crate::config::Config>,
     mut builder: KartBuilder,
-    mut toasts: MessageWriter<Toast>,
 ) {
     if loading.is_some() {
         return;
@@ -66,6 +63,15 @@ pub(super) fn sync(
             .unzip(),
     };
     let n = slots.len();
+    if seats.all().len() != if n > 1 { n } else { 0 } {
+        seats.reset(n);
+    }
+    for view in 0..drive.views.len() {
+        let wanted = seats.device(view);
+        if drive.views[view].device != wanted {
+            drive.views[view].device = wanted;
+        }
+    }
     // Both are there, as they should be: a new level takes the karts with the rest of the scene
     // (and starts a `Drive` of one view), a change of count leaves a mismatch.
     let slots_right = (1..n).all(|view| karts.iter().any(|k| k.0 == slots[view]))
@@ -81,8 +87,6 @@ pub(super) fn sync(
         builder.commands.entity(entity).try_despawn();
     }
     drive.views.truncate(1);
-    let mut free: Vec<Entity> = pads.entities().map(|(entity, _)| entity).collect();
-    free.reverse();
     // The HUD's cameras of the others (ours is the scene's, `scene::setup`), and the ones that go
     // under the figures of each, when there are several.
     if n > 1 {
@@ -142,17 +146,7 @@ pub(super) fn sync(
             line: None,
         };
         let birth = race::Kart::birth(&track.0, slot, &spec);
-        let device = match free.pop() {
-            Some(pad) => Device::Pad(pad),
-            None if view == 1 => Device::Keys(Box::new(Controls::second())),
-            None => {
-                toasts.write(Toast::new(
-                    format!("Player {} has no pad: connect one, then /players again", view + 1),
-                    4000,
-                ));
-                Device::Keys(Box::new(Controls::none()))
-            }
-        };
+        let device = seats.device(view);
         let kart = builder.spawn_in(
             &kit,
             Transform::default(),

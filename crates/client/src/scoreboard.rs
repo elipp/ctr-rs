@@ -383,7 +383,7 @@ fn show(
     let finished = (lobby.standings.as_ref()).is_some_and(|s| s.stopped || s.next.is_none());
     let standings = (lobby.standings.as_ref()).filter(|_| !finished || now < shown.until);
     let held = key.held(&lobby);
-    let routes = key.config.debug_hud;
+    let routes = key.config.debug_hud.full();
     // Holding the key in a lobby asks for the lobby's table, so it wins over a board.
     let table = if menu.open {
         None

@@ -192,7 +192,7 @@ pub(super) fn drive_tick(
         for mut text in &mut net_label {
             text.0 = race_on
                 .get()
-                .filter(|_| config.debug_hud)
+                .filter(|_| config.debug_hud.full())
                 .and_then(|race| race.summary(0, 0))
                 .unwrap_or_default();
         }
@@ -369,14 +369,12 @@ pub(super) fn drive_tick(
         return;
     }
     waits.0 = 0;
-    // The pads that are one player's own: the others do not read them.
-    let taken: Vec<Entity> = drive.views.iter().filter_map(|v| v.device.pad()).collect();
     // Which way R1 and L1 were tapped this tick, to change the kart the camera follows.
     let mut cycle = 0;
     // A spectator has no pad to play, nor does a finished player that the sim ignores, but their
     // R1 and L1 pick the kart to follow all the same.
     if watches {
-        let held = controller.read(&drive.views[0].device, &taken, waits.1).buttons_held;
+        let held = controller.read(&drive.views[0].device, waits.1).buttons_held;
         let taps = held & !waits.1;
         waits.1 = held;
         cycle = (taps & buttons::R1 != 0) as i32 - (taps & buttons::L1 != 0) as i32;
@@ -434,7 +432,7 @@ pub(super) fn drive_tick(
         let pad = if view.chooser.open {
             Pad::default()
         } else {
-            Pad::of_input(&controller.read(&view.device, &taken, held))
+            Pad::of_input(&controller.read(&view.device, held))
         };
         sim.race
             .confirm(view.slot, tick, pad)
@@ -468,13 +466,13 @@ pub(super) fn drive_tick(
         } else if let Some(pad) = auto_pad {
             pad
         } else {
-            Pad::of_input(&controller.read(&drive.views[0].device, &taken, held))
+            Pad::of_input(&controller.read(&drive.views[0].device, held))
         };
         if !watches {
             // (The taps are the controller's even when the policy drives: its pad is not ours.)
             let buttons_held = match auto_pad {
                 Some(_) => controller
-                    .read(&drive.views[0].device, &taken, waits.1)
+                    .read(&drive.views[0].device, waits.1)
                     .buttons_held,
                 None => pad.held,
             };
@@ -501,7 +499,7 @@ pub(super) fn drive_tick(
     for mut text in &mut net_label {
         text.0 = race_on
             .get()
-            .filter(|_| config.debug_hud)
+            .filter(|_| config.debug_hud.full())
             .and_then(|race| race.summary(tick, sim.race.unsettled()))
             .unwrap_or_default();
     }
@@ -630,7 +628,7 @@ pub(super) fn drive_tick(
     let own_camera = if hold.has_controls(shared) || drive.views[0].chooser.open {
         Default::default()
     } else {
-        controller.camera(&drive.views[0].device, &taken)
+        controller.camera(&drive.views[0].device)
     };
     drive.own().follow(
         &track,
@@ -665,7 +663,7 @@ pub(super) fn drive_tick(
         let camera = if view.chooser.open {
             Default::default()
         } else {
-            controller.camera(&view.device, &taken)
+            controller.camera(&view.device)
         };
         view.follow(
             &track,

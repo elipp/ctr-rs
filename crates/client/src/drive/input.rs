@@ -36,6 +36,22 @@ impl Pads<'_, '_> {
             pad.digital_mut().clear();
         }
     }
+
+    /// The first pad a button went down on this frame of those `wanted`, which forgets its
+    /// buttons as if they were never pressed: the press was for whoever takes the pad, and held
+    /// it would drive them.
+    pub(crate) fn take_press(&mut self, wanted: impl Fn(Entity) -> bool) -> Option<Entity> {
+        if !self.windows.iter().any(|w| w.focused) {
+            return None;
+        }
+        for (entity, mut pad) in &mut self.pads {
+            if wanted(entity) && pad.digital().get_just_pressed().next().is_some() {
+                pad.digital_mut().reset_all();
+                return Some(entity);
+            }
+        }
+        None
+    }
 }
 
 /// Clears taps a menu has taken, so that what reads them later in the frame (the speedometer's
@@ -52,22 +68,21 @@ impl Consume<'_, '_> {
     pub(crate) fn tap(
         &mut self,
         device: &Device,
-        taken: &[Entity],
         control: Control,
         button: GamepadButton,
     ) {
         let keys = match device {
-            Device::Primary => self.config.controls.keys(control),
+            Device::Primary | Device::Bound => self.config.controls.keys(control),
             Device::Keys(controls) => controls.keys(control),
-            Device::Pad(_) => &[],
+            Device::Pad(_) | Device::Unclaimed => &[],
         };
         for &key in keys {
             self.keys.clear_just_pressed(key);
         }
         for (entity, mut pad) in &mut self.pads {
             let ours = match device {
-                Device::Primary => !taken.contains(&entity),
-                Device::Keys(_) => false,
+                Device::Primary => true,
+                Device::Bound | Device::Keys(_) | Device::Unclaimed => false,
                 Device::Pad(wanted) => entity == *wanted,
             };
             if ours {
@@ -84,22 +99,54 @@ impl Consume<'_, '_> {
 /// What a local player drives with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Device {
-    /// Our own: the keys the config binds (the pause menu changes them), and every pad that
-    /// is not another player's.
+    /// Ours while we play alone: the keys the config binds (the pause menu changes them), and
+    /// every pad.
     Primary,
+    /// The keys the config binds, and no pad: a split screen's player who joined with them.
+    Bound,
     /// A set of keys of its own, and no pad.
     Keys(Box<Controls>),
     /// One pad, and no keys.
     Pad(Entity),
+    /// Nothing yet: the player joins with the first press of a pad or of a set of keys nobody
+    /// has (`join.rs`). Their kart coasts until then.
+    Unclaimed,
 }
 
 impl Device {
-    /// The pad this device is, which no other player reads.
-    pub(crate) fn pad(&self) -> Option<Entity> {
-        match self {
-            Device::Pad(pad) => Some(*pad),
-            _ => None,
+    /// Whether it reads the keys the config binds, whose Enter takes a menu's pick.
+    pub(crate) fn bound_keys(&self) -> bool {
+        matches!(self, Device::Primary | Device::Bound)
+    }
+}
+
+/// What each local player drives with, by view, while the screen is split; none while we play
+/// alone (we are [`Device::Primary`]). Kept over levels, as `Chosen` is; a change of the count
+/// has everyone join anew (`split::sync`), so that the first player can pick up a pad too.
+#[derive(Resource, Default)]
+pub(crate) struct Seats(Vec<Device>);
+
+impl Seats {
+    /// What local player `view` drives with.
+    pub(crate) fn device(&self, view: usize) -> Device {
+        match self.0.get(view) {
+            Some(device) => device.clone(),
+            None if self.0.is_empty() && view == 0 => Device::Primary,
+            None => Device::Unclaimed,
         }
+    }
+
+    /// Everyone of `n` players joins anew.
+    pub(super) fn reset(&mut self, n: usize) {
+        self.0 = if n > 1 { vec![Device::Unclaimed; n] } else { Vec::new() };
+    }
+
+    pub(super) fn all(&self) -> &[Device] {
+        &self.0
+    }
+
+    pub(super) fn all_mut(&mut self) -> &mut [Device] {
+        &mut self.0
     }
 }
 
@@ -112,22 +159,13 @@ pub(crate) struct Controller<'w, 's> {
 }
 
 impl Controller<'_, '_> {
-    /// The keys and the pads `device` reads. `taken` are the pads that are other players' (the
-    /// primary device leaves them alone).
-    fn sources<'a>(
-        &'a self,
-        device: &'a Device,
-        taken: &[Entity],
-    ) -> (Option<&'a Controls>, Vec<&'a Gamepad>) {
+    /// The keys and the pads `device` reads.
+    fn sources<'a>(&'a self, device: &'a Device) -> (Option<&'a Controls>, Vec<&'a Gamepad>) {
         match device {
-            Device::Primary => (
-                Some(&self.config.controls),
-                (self.pads.entities())
-                    .filter(|(entity, _)| !taken.contains(entity))
-                    .map(|(_, pad)| pad)
-                    .collect(),
-            ),
+            Device::Primary => (Some(&self.config.controls), self.pads.iter().collect()),
+            Device::Bound => (Some(&self.config.controls), Vec::new()),
             Device::Keys(controls) => (Some(controls), Vec::new()),
+            Device::Unclaimed => (None, Vec::new()),
             Device::Pad(wanted) => (
                 None,
                 (self.pads.entities())
@@ -139,15 +177,15 @@ impl Controller<'_, '_> {
     }
 
     /// What `device` is giving now.
-    pub fn read(&self, device: &Device, taken: &[Entity], previous_held: u32) -> Input {
-        let (controls, pads) = self.sources(device, taken);
+    pub fn read(&self, device: &Device, previous_held: u32) -> Input {
+        let (controls, pads) = self.sources(device);
         read_input(&self.keys, controls, &pads, previous_held)
     }
 
     /// The camera's buttons `device` holds now. They are not in the pad: the camera is the
     /// player's own, never the sim's nor the others'.
-    pub(super) fn camera(&self, device: &Device, taken: &[Entity]) -> CameraButtons {
-        let (controls, pads) = self.sources(device, taken);
+    pub(super) fn camera(&self, device: &Device) -> CameraButtons {
+        let (controls, pads) = self.sources(device);
         let key = |control| controls.is_some_and(|c| c.held(control, &self.keys));
         let pad = |button| pads.iter().any(|p| p.pressed(button));
         CameraButtons {
@@ -159,8 +197,8 @@ impl Controller<'_, '_> {
     /// What `device` tapped this frame, to work a menu with: the driving keys and buttons, as
     /// the pause menu's are not for one player. `stick` is which way the left stick was
     /// pushed last frame (-1, 0 or 1 up), which the caller keeps to tap with it.
-    pub fn menu(&self, device: &Device, taken: &[Entity], stick: &mut IVec2) -> MenuTaps {
-        let (controls, pads) = self.sources(device, taken);
+    pub fn menu(&self, device: &Device, stick: &mut IVec2) -> MenuTaps {
+        let (controls, pads) = self.sources(device);
         let key = |control| controls.is_some_and(|c| c.just_pressed(control, &self.keys));
         let pad = |button| pads.iter().any(|p| p.just_pressed(button));
         let at = pads
@@ -179,7 +217,7 @@ impl Controller<'_, '_> {
             down: key(Control::Brake) || pad(GamepadButton::DPadDown) || tapped_y(-1),
             left: key(Control::Left) || pad(GamepadButton::DPadLeft) || tapped_x(-1),
             right: key(Control::Right) || pad(GamepadButton::DPadRight) || tapped_x(1),
-            take: if matches!(device, super::Device::Primary) {
+            take: if device.bound_keys() {
                 (self.keys).any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter])
             } else {
                 key(Control::Hop)
