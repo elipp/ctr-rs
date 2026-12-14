@@ -456,6 +456,9 @@ impl Setting {
                 _ => {}
             }
         }
+        if cfg!(target_os = "android") && key == "resolution" {
+            return Err("On Android, the screen's size is the resolution".into());
+        }
         if cfg!(not(target_arch = "wasm32")) && key == "render-scale" {
             return Err("Render scale is only for the browser build".into());
         }
@@ -544,7 +547,8 @@ pub struct ConfigPlugin;
 
 impl Plugin for ConfigPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, (no_gpu_clustering, recommended_relays))
+        app.init_resource::<ResolutionAsked>()
+            .add_systems(Startup, (no_gpu_clustering, recommended_relays))
             .add_systems(
                 Update,
                 (apply, present_mode, net_transport, msaa),
@@ -557,7 +561,9 @@ impl Plugin for ConfigPlugin {
             .add_systems(PreUpdate, window_mode.before(crate::pixel::Follow))
             .add_observer(new_camera_defaults);
         #[cfg(not(target_arch = "wasm32"))]
-        app.add_systems(Update, fullscreen_key).add_systems(
+        app.add_systems(Update, fullscreen_key);
+        // (Where no resolution can be set, `Setting::parse`, it does nothing.)
+        app.add_systems(
             PreUpdate,
             window_size.after(window_mode).before(crate::pixel::Follow),
         );
@@ -637,9 +643,9 @@ fn window_mode(config: Res<Config>, mut windows: Query<&mut Window>) {
 /// keeps a window's logical size across a scale change, as when it starts on a Retina screen or
 /// moves to another, so not its pixels. Bevy creates it at its logical size: this is the only
 /// place that sets it.)
-#[cfg(not(target_arch = "wasm32"))]
 fn window_size(
     config: Res<Config>,
+    mut asked: ResMut<ResolutionAsked>,
     mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>,
     mut applied: Local<Option<(bool, Option<[u32; 2]>, u32)>>,
 ) {
@@ -647,7 +653,8 @@ fn window_size(
         return;
     };
     let key = (config.fullscreen, config.resolution, window.scale_factor().to_bits());
-    if *applied == Some(key) {
+    let asked = std::mem::take(&mut asked.0);
+    if *applied == Some(key) && !asked {
         return;
     }
     *applied = Some(key);
@@ -666,6 +673,11 @@ fn fullscreen_key(keys: Res<ButtonInput<KeyCode>>, mut actions: MessageWriter<Ac
     }
 }
 
+/// A resolution was set: [`window_size`] applies it even if it is the one set already, as the
+/// window may have been dragged to another size since.
+#[derive(Resource, Default)]
+struct ResolutionAsked(bool);
+
 /// Does what `/config set` asks: changes the setting, keeps it, and tells whoever it concerns.
 fn apply(
     mut actions: MessageReader<Action>,
@@ -674,6 +686,7 @@ fn apply(
     time: Res<Time<Real>>,
     mut nickname_changed: Local<Option<f32>>,
     mut toasts: MessageWriter<Toast>,
+    mut resolution_asked: ResMut<ResolutionAsked>,
 ) {
     let now = time.elapsed_secs();
     for action in actions.read() {
@@ -730,6 +743,7 @@ fn apply(
             }
             Setting::Resolution(size) => {
                 config.resolution = *size;
+                resolution_asked.0 = true;
                 if let Err(why) = config.save() {
                     toasts.write(refuse(why));
                 }

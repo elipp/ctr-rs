@@ -64,9 +64,7 @@ fn input(
     if pause.open || pause.takes_keys() {
         return;
     }
-    let others: Vec<Entity> =
-        drive.iter().flat_map(|d| d.views().iter().filter_map(|v| v.device.pad())).collect();
-    if !input.p0().menu(&view.device, &others, &mut stick).triangle {
+    if !input.p0().menu(&view.device, &mut stick).triangle {
         return;
     }
     actions.write(if lobby.again {
@@ -77,5 +75,5 @@ fn input(
     if let Some(sounds) = &sounds {
         sounds.menu(crate::sound::MENU_TAKE_SFX);
     }
-    input.p1().tap(&view.device, &others, Control::Speedometer, GamepadButton::North);
+    input.p1().tap(&view.device, Control::Speedometer, GamepadButton::North);
 }

@@ -28,6 +28,7 @@
 mod chooser;
 mod follow;
 mod input;
+mod join;
 mod local;
 mod overlay;
 mod pose;
@@ -49,7 +50,7 @@ pub(crate) use follow::push_buffer_view;
 pub use chooser::Chosen;
 pub use practice::PracticeAsk;
 pub(crate) use practice::{Practice, RunUpKart};
-pub(crate) use input::{Consume, Controller, Device, MENU_STICK, Pads};
+pub(crate) use input::{Consume, Controller, Device, MENU_STICK, Pads, Seats};
 pub(crate) use local::LocalView;
 pub(crate) use split::{Grid, HudCamera, SplitLayout, UnderCamera, window_rect};
 pub(crate) use overlay::spawn_hud;
@@ -149,6 +150,14 @@ impl Plugin for DrivePlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(LocalPlayers(1))
             .init_resource::<Chosen>()
+            .init_resource::<Seats>()
+            .add_systems(
+                PreUpdate,
+                join::claim
+                    .after(bevy::input::InputSystems)
+                    .before(crate::last_input::track)
+                    .run_if(driving),
+            )
             .init_resource::<practice::Practice>()
             .init_resource::<crate::pb::BestSplits>()
             .add_systems(Update, (practice::input, practice::build).run_if(driving))
@@ -156,7 +165,7 @@ impl Plugin for DrivePlugin {
             .init_resource::<chooser::RacerMenuAsked>()
             .add_systems(
                 Update,
-                (chooser::ask, chooser::input, chooser::sync, chooser::show)
+                (chooser::ask, chooser::input, chooser::sync, chooser::show, chooser::debug_sizes)
                     .chain()
                     .before(crate::command::open)
                     .before(crate::speedometer::toggle)
@@ -213,6 +222,7 @@ impl Plugin for DrivePlugin {
                     split::sync,
                     // (After the views and the gaps that `sync` makes are in.)
                     split::layout.after(split::sync),
+                    join::prompt.after(split::sync),
                     crate::shadow::update.after(crate::kart::show),
                     crate::flame::update,
                     crate::skid::update.after(crate::kart::show),

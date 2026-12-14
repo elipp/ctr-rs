@@ -5,8 +5,9 @@
 //! builds on a stale value.
 //!
 //! A browser has no vsync, msaa, full screen (the page's F11), resolution or pixel scale, but a
-//! render scale:
-//! the rows are those `Setting::parse` accepts there.
+//! render scale; Android has no resolution. The rows are those `Setting::parse` accepts there.
+
+use bevy::math::UVec2;
 
 use crate::command::Action;
 use crate::config::{Config, Setting};
@@ -41,7 +42,9 @@ const RENDER_SCALES: [f32; 4] = [0.25, 0.5, 0.75, 1.0];
 
 const ON_OFF: [&str; 2] = ["Off", "On"];
 
-pub(crate) fn items(config: &Config) -> Vec<Entry> {
+/// `window`: its size in pixels now, which the resolution row shows (Auto, or a window dragged to
+/// another size, are whatever that is).
+pub(crate) fn items(config: &Config, window: Option<UVec2>) -> Vec<Entry> {
     let row = |item, label, value: String| Entry::new(Item::Video(item), label, Kind::Cycle(value));
     let on_off = |on: bool| ON_OFF[on as usize].to_string();
     let mut items = Vec::new();
@@ -54,13 +57,16 @@ pub(crate) fn items(config: &Config) -> Vec<Entry> {
             )
             .help("Also: F11."),
         );
-        let resolution = match config.resolution {
-            None => "Auto".to_string(),
+        let resolution = match current(config, window) {
             Some([w, h]) => format!("{w}x{h}"),
+            None => "Auto".to_string(),
         };
-        items.push(
-            row(VideoItem::Resolution, "Resolution", resolution).disabled_if(config.fullscreen),
-        );
+        if cfg!(not(target_os = "android")) {
+            items.push(
+                row(VideoItem::Resolution, "Resolution", resolution)
+                    .disabled_if(config.fullscreen),
+            );
+        }
         items.push(
             row(VideoItem::Vsync, "Vsync", on_off(config.vsync))
                 .help("On: frames wait for the display, so no tearing occurs."),
@@ -111,13 +117,24 @@ pub(crate) fn items(config: &Config) -> Vec<Entry> {
     items
 }
 
-/// The lists clamp, as the bots' count does; the toggles flip.
-pub(crate) fn step(item: VideoItem, way: i32, config: &Config) -> Option<Action> {
+/// The window's size, else the one set.
+fn current(config: &Config, window: Option<UVec2>) -> Option<[u32; 2]> {
+    window.map(|w| w.to_array()).or(config.resolution)
+}
+
+/// The lists clamp, as the bots' count does; the toggles flip. The resolution steps from the
+/// window's size to the next listed one that way.
+pub(crate) fn step(
+    item: VideoItem,
+    way: i32,
+    config: &Config,
+    window: Option<UVec2>,
+) -> Option<Action> {
     let setting = match item {
         VideoItem::Fullscreen => Setting::Fullscreen(Some(!config.fullscreen)),
         VideoItem::Vsync => Setting::Vsync(!config.vsync),
         VideoItem::Resolution => {
-            let at = config.resolution.map_or(0, pixels);
+            let at = current(config, window).map_or(0, pixels);
             let to = match neighbour(&RESOLUTIONS.map(pixels), at, way) {
                 Some(to) => RESOLUTIONS.into_iter().find(|&r| pixels(r) == to),
                 // (Below the smallest is Auto.)

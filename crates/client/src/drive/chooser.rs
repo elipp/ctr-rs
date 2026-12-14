@@ -180,7 +180,6 @@ pub(super) fn input(
         }
     };
     let locked = race_on.is_on() || lobby.characters_locked();
-    let taken: Vec<Entity> = drive.views.iter().filter_map(|v| v.device.pad()).collect();
     let pointed = pointer.pointed.take();
     let pointer_taken = pointer.taken.take();
     // (Taken even when it is open already: left set, it would open it again once closed.)
@@ -196,7 +195,7 @@ pub(super) fn input(
     for view in 0..drive.views.len() {
         let device = drive.views[view].device.clone();
         let mut stick = drive.views[view].chooser.stick;
-        let taps = controller.menu(&device, &taken, &mut stick);
+        let taps = controller.menu(&device, &mut stick);
         let current = if view == 0 {
             drive.character
         } else {
@@ -249,7 +248,7 @@ pub(super) fn input(
         input.p1().key(KeyCode::NumpadEnter);
     }
     for device in backed {
-        input.p1().tap(&device, &taken, crate::controls::Control::Speedometer, GamepadButton::North);
+        input.p1().tap(&device, crate::controls::Control::Speedometer, GamepadButton::North);
     }
     for (view, character) in picked {
         if view == 0 {
@@ -402,25 +401,33 @@ pub(super) struct ChooserBar {
 struct Layout {
     portrait: UVec2,
     profile: usize,
+    /// The panel is drawn this much as big, about its middle: below 1 where even the smallest
+    /// portraits' panel does not fit (eight players).
+    scale: f32,
 }
 
-/// The largest portraits whose panel fits `area`, or the smallest. `label`: the widest stat
-/// label; `name`: the widest racer name.
+/// The largest portraits whose panel fits `area`, or the smallest, shrunk to fit. `label`: the
+/// widest stat label; `name`: the widest racer name.
 fn fit(area: Vec2, label: usize, name: usize) -> Layout {
     let profile = name.max(label + 4 + BAR);
     let line = Font::Middle.line_height();
     // The name, the stats, and the hint, whose keycap is a little taller than a line.
     let profile_height = line + 3 + STATS.len() * (line + 3) + HINT_GAP + line + 3;
-    let layout = |portrait| Layout { portrait, profile };
-    for portrait in PORTRAIT_SIZES {
+    let panel = |portrait| {
         let grid = icon_grid::extent(CHARACTERS.len(), COLUMNS, portrait, true);
         let wide = 2 * PADDING + 2 + grid.x as usize + GAP + profile;
         let tall = 2 * PADDING + 2 + line + 3 + (grid.y as usize).max(profile_height);
-        if wide as f32 <= area.x && tall as f32 <= area.y {
-            return layout(portrait);
+        Vec2::new(wide as f32, tall as f32)
+    };
+    let layout = |portrait, scale| Layout { portrait, profile, scale };
+    for portrait in PORTRAIT_SIZES {
+        if panel(portrait).cmple(area).all() {
+            return layout(portrait, 1.0);
         }
     }
-    layout(PORTRAIT_SIZES[PORTRAIT_SIZES.len() - 1])
+    let smallest = PORTRAIT_SIZES[PORTRAIT_SIZES.len() - 1];
+    let fits = area / panel(smallest);
+    layout(smallest, fits.min_element().min(1.0))
 }
 
 /// Puts each open menu up (in the player's part of the window, which `hud_view::target` sees to)
@@ -484,7 +491,8 @@ pub(super) fn show(
             let widest = |texts: &mut dyn Iterator<Item = &str>| {
                 texts.map(|t| atlas.layout(t).width).max().unwrap_or(0)
             };
-            let area = super::window_rect(view, grid, &render).size() / size.0;
+            // (`TexelSize` is in UI units: `UiScale` logical pixels.)
+            let area = super::window_rect(view, grid, &render).size() / ui.0 / size.0;
             let layout = fit(
                 area,
                 widest(&mut STATS.iter().map(|(label, _)| *label)),
@@ -498,6 +506,20 @@ pub(super) fn show(
                 ..default()
             };
             place(view, &mut node);
+            let rect = super::window_rect(view, grid, &render);
+            info!(
+                "chooser {view}: window {:?} logical, {:?} physical (x{}), ui scale {}, texel {:?} | view {:?} logical, area {:?} texels (with ui scale: {:?}) | fit: portrait {:?}, scale {}",
+                render.window,
+                render.physical,
+                render.scale_factor,
+                ui.0,
+                size.0,
+                rect.size(),
+                area,
+                rect.size() / ui.0 / size.0,
+                layout.portrait,
+                layout.scale,
+            );
             spawn(&mut commands, ChooserUi { view, grid }, node, &local.chooser, &size, &layout, sheet);
         }
     }
@@ -531,6 +553,36 @@ pub(super) fn show(
     icon_grid::update(pick, &mut frames, &mut captions);
 }
 
+/// Prints the open menus' sizes as laid out, when they change.
+pub(super) fn debug_sizes(
+    roots: Query<(&ChooserUi, &ComputedNode, &Children)>,
+    panels: Query<(&ComputedNode, &UiGlobalTransform), With<Panel>>,
+    mut printed: Local<Vec<(usize, Vec2, Vec2, Vec2)>>,
+) {
+    for (root, computed, children) in &roots {
+        let Some((panel, transform)) = children.iter().find_map(|c| panels.get(c).ok()) else {
+            continue;
+        };
+        let view_size = computed.size() * computed.inverse_scale_factor();
+        let panel_size = panel.size() * panel.inverse_scale_factor();
+        let (scale, _, _) = transform.to_scale_angle_translation();
+        let now = (root.view, view_size, panel_size, scale);
+        if printed.contains(&now) {
+            continue;
+        }
+        printed.retain(|p| p.0 != root.view);
+        printed.push(now);
+        info!(
+            "chooser {}: laid out: view {:?}, panel {:?} unscaled, drawn x{:?} = {:?} (UI units)",
+            root.view,
+            view_size,
+            panel_size,
+            scale,
+            panel_size * scale,
+        );
+    }
+}
+
 /// The menu of player `view`: a panel in the middle of the player's part, with its title, the
 /// grid and the profile. `node` is the part.
 fn spawn(
@@ -562,6 +614,7 @@ fn spawn(
                 border: UiRect::axes(size.x(1), size.y(1)),
                 ..default()
             },
+            UiTransform::from_scale(Vec2::splat(layout.scale)),
             Panel,
             BackgroundColor(PANEL),
             BorderColor::all(BORDER),
@@ -692,6 +745,10 @@ mod tests {
         assert_eq!(fit(Vec2::new(480.0, 240.0), label, name).portrait, PORTRAIT_SIZES[0]);
         assert_eq!(fit(Vec2::new(640.0, 120.0), label, name).portrait, PORTRAIT_SIZES[1]);
         assert_eq!(fit(Vec2::new(240.0, 120.0), label, name).portrait, PORTRAIT_SIZES[2]);
+        // Eight players in 3 by 3: shrunk, not spilling into the neighbours' parts.
+        let tiny = fit(Vec2::new(160.0, 80.0), label, name);
+        assert_eq!(tiny.portrait, PORTRAIT_SIZES[2]);
+        assert!(tiny.scale < 1.0);
     }
 
     #[test]

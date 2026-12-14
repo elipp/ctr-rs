@@ -422,6 +422,11 @@ impl Entry {
     }
 }
 
+/// The window's size in pixels, for the Video page's resolution.
+fn window(windows: &Query<&Window, With<bevy::window::PrimaryWindow>>) -> Option<UVec2> {
+    windows.single().ok().map(|w| w.physical_size())
+}
+
 pub(crate) fn entry(item: Item, label: impl Into<String>) -> Entry {
     Entry::new(item, label, Kind::Button)
 }
@@ -435,6 +440,7 @@ fn items(
     public: &PublicLobbies,
     config: &Config,
     players: usize,
+    window: Option<UVec2>,
 ) -> (String, Vec<Entry>) {
     match menu.view {
         View::PlaySolo => {
@@ -533,7 +539,7 @@ fn items(
         }
         View::Options => return ("Options".into(), options_items()),
         View::Controls => return ("Controls".into(), controls_items(config, menu.capturing)),
-        View::Video => return ("Video".into(), video_menu::items(config)),
+        View::Video => return ("Video".into(), video_menu::items(config, window)),
         View::About => return ("About".into(), vec![entry(Item::Back, "Back")]),
         View::CupWizard => {
             let items = cup_wizard::items(&menu.cup, lobby, race_on, config);
@@ -917,10 +923,11 @@ pub(crate) fn input(
     size: Res<TexelSize>,
     mut pads: crate::drive::Pads,
     lobby: Res<Lobby>,
-    (race_on, level, players): (
+    (race_on, level, players, windows): (
         Res<RaceOn>,
         Res<LevelNumber>,
         Res<crate::drive::LocalPlayers>,
+        Query<&Window, With<bevy::window::PrimaryWindow>>,
     ),
     mut public: ResMut<PublicLobbies>,
     mut config: ResMut<Config>,
@@ -1054,7 +1061,7 @@ pub(crate) fn input(
             }
             Some(Typed::Moved(text, way)) => {
                 commit(item, text, false, &mut menu, &config, &mut actions);
-                let (_, items) = items(&lobby, &race_on, &menu, &public, &config, players.0);
+                let (_, items) = items(&lobby, &race_on, &menu, &public, &config, players.0, window(&windows));
                 navigate(&mut menu, &items, IVec2::new(0, way));
                 menu.follow = true;
                 sound(MENU_MOVE_SFX);
@@ -1089,7 +1096,7 @@ pub(crate) fn input(
         save(&mut menu, &config, &mut toasts);
         return finish(was_open, &menu, &mut keys, &mut pads);
     } else if menu.open {
-        let (_, items) = items(&lobby, &race_on, &menu, &public, &config, players.0);
+        let (_, items) = items(&lobby, &race_on, &menu, &public, &config, players.0, window(&windows));
         let enter = key(&[KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space])
             || pad(GamepadButton::South);
         let about = menu.view == View::About;
@@ -1145,7 +1152,7 @@ pub(crate) fn input(
                 way,
                 &mut menu,
                 &mut config,
-                (&lobby, players.0),
+                (&lobby, players.0, window(&windows)),
                 &mut actions,
             )
         {
@@ -1189,7 +1196,7 @@ pub(crate) fn input(
                     1,
                     &mut menu,
                     &mut config,
-                    (&lobby, players.0),
+                    (&lobby, players.0, window(&windows)),
                     &mut actions,
                 ) {
                     sound(MENU_MOVE_SFX);
@@ -1492,7 +1499,7 @@ fn step(
     way: i32,
     menu: &mut PauseMenu,
     config: &mut Config,
-    (lobby, players): (&Lobby, usize),
+    (lobby, players, window): (&Lobby, usize, Option<UVec2>),
     actions: &mut MessageWriter<Action>,
 ) -> bool {
     match item {
@@ -1503,7 +1510,7 @@ fn step(
         }
         Item::Cup(item) => cup_wizard::step(item, way, &mut menu.cup, config, &mut menu.unsaved),
         Item::Bots(item) => write(actions, bots_menu::step(item, way, lobby.bots)),
-        Item::Video(item) => write(actions, video_menu::step(item, way, config)),
+        Item::Video(item) => write(actions, video_menu::step(item, way, config, window)),
         Item::NewLobby => {
             menu.private_lobby ^= true;
             true
@@ -1744,7 +1751,11 @@ fn show(
     mut menu: ResMut<PauseMenu>,
     (lobby, race_on, players): (Res<Lobby>, Res<RaceOn>, Res<crate::drive::LocalPlayers>),
     public: Res<PublicLobbies>,
-    (config, last): (Res<Config>, Res<crate::last_input::LastInput>),
+    (config, last, windows): (
+        Res<Config>,
+        Res<crate::last_input::LastInput>,
+        Query<&Window, With<bevy::window::PrimaryWindow>>,
+    ),
     (size, fonts, level): (Res<TexelSize>, Res<Fonts>, Res<LevelNumber>),
     mut art: Art,
     shown: Query<(Entity, &Shown)>,
@@ -1777,7 +1788,7 @@ fn show(
     mut captions: icon_grid::Captions<PauseMenu>,
 ) {
     let wanted = menu.open.then(|| {
-        let (title, items) = items(&lobby, &race_on, &menu, &public, &config, players.0);
+        let (title, items) = items(&lobby, &race_on, &menu, &public, &config, players.0, window(&windows));
         let subtitle = matches!(menu.view, View::PlaySolo | View::Leaderboards)
             .then(|| crate::maps::name(level.0).to_uppercase());
         Shown {
