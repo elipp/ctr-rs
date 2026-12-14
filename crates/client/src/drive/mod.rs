@@ -153,10 +153,8 @@ impl Plugin for DrivePlugin {
             .init_resource::<Seats>()
             .add_systems(
                 PreUpdate,
-                join::claim
-                    .after(bevy::input::InputSystems)
-                    .before(crate::last_input::track)
-                    .run_if(driving),
+                // (After the pause menu, which takes the presses while it or the console is open.)
+                join::claim.after(crate::pause::input).run_if(driving),
             )
             .init_resource::<practice::Practice>()
             .init_resource::<crate::pb::BestSplits>()

@@ -230,7 +230,7 @@ pub(super) fn input(
             chooser.pick = icon;
         }
         if taps.take || clicked.is_some() {
-            entered |= taps.take && matches!(device, super::Device::Primary);
+            entered |= taps.take && device.bound_keys();
             chooser.open = false;
             picked.push((view, chooser.pick));
             hold_sound(MENU_TAKE_SFX);

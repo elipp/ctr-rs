@@ -210,7 +210,7 @@ mod tests {
             fps_max: 240,
             ..Config::default()
         };
-        let to = |config: &Config, way| match step(VideoItem::FpsMax, way, config) {
+        let to = |config: &Config, way| match step(VideoItem::FpsMax, way, config, None) {
             Some(Action::SetConfig(Setting::FpsMax(n))) => Some(n),
             _ => None,
         };

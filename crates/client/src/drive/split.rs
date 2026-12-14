@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use race::KartSpec;
 use serde::{Deserialize, Serialize};
 
-use super::input::{Device, Seats};
+use super::input::Seats;
 use super::local::LocalView;
 use super::{ChaseCamera, Drive, Extra, LocalPlayers, MainView, ViewOf};
 use crate::pixel::RenderSize;
@@ -63,11 +63,10 @@ pub(super) fn sync(
             .unzip(),
     };
     let n = slots.len();
-    // A player who leaves gives their device up: one coming in joins anew.
-    if seats.others().len() != n.saturating_sub(1) {
-        seats.others_mut().resize(n.saturating_sub(1), Device::Unclaimed);
+    if seats.all().len() != if n > 1 { n } else { 0 } {
+        seats.reset(n);
     }
-    for view in 1..drive.views.len() {
+    for view in 0..drive.views.len() {
         let wanted = seats.device(view);
         if drive.views[view].device != wanted {
             drive.views[view].device = wanted;

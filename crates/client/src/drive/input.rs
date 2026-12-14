@@ -61,7 +61,6 @@ pub(crate) struct Consume<'w, 's> {
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     pads: Query<'w, 's, (Entity, &'static mut Gamepad)>,
     config: Res<'w, Config>,
-    seats: Res<'w, Seats>,
 }
 
 impl Consume<'_, '_> {
@@ -73,7 +72,7 @@ impl Consume<'_, '_> {
         button: GamepadButton,
     ) {
         let keys = match device {
-            Device::Primary => self.config.controls.keys(control),
+            Device::Primary | Device::Bound => self.config.controls.keys(control),
             Device::Keys(controls) => controls.keys(control),
             Device::Pad(_) | Device::Unclaimed => &[],
         };
@@ -82,8 +81,8 @@ impl Consume<'_, '_> {
         }
         for (entity, mut pad) in &mut self.pads {
             let ours = match device {
-                Device::Primary => self.seats.ours(entity),
-                Device::Keys(_) | Device::Unclaimed => false,
+                Device::Primary => true,
+                Device::Bound | Device::Keys(_) | Device::Unclaimed => false,
                 Device::Pad(wanted) => entity == *wanted,
             };
             if ours {
@@ -100,57 +99,54 @@ impl Consume<'_, '_> {
 /// What a local player drives with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Device {
-    /// Our own: the keys the config binds (the pause menu changes them), and the pads
-    /// [`Seats::ours`] says.
+    /// Ours while we play alone: the keys the config binds (the pause menu changes them), and
+    /// every pad.
     Primary,
+    /// The keys the config binds, and no pad: a split screen's player who joined with them.
+    Bound,
     /// A set of keys of its own, and no pad.
     Keys(Box<Controls>),
     /// One pad, and no keys.
     Pad(Entity),
-    /// Nothing yet: the player joins with the first press of a pad or of the second set of keys
-    /// nobody has (`join.rs`). Their kart coasts until then.
+    /// Nothing yet: the player joins with the first press of a pad or of a set of keys nobody
+    /// has (`join.rs`). Their kart coasts until then.
     Unclaimed,
 }
 
-/// What the other local players drive with, by view from the second, and the pad of ours we
-/// last drove with. Kept over levels and `/players`, as `Chosen` is: a player keeps their pad
-/// until they leave.
-#[derive(Resource, Default)]
-pub(crate) struct Seats {
-    others: Vec<Device>,
-    own: Option<Entity>,
+impl Device {
+    /// Whether it reads the keys the config binds, whose Enter takes a menu's pick.
+    pub(crate) fn bound_keys(&self) -> bool {
+        matches!(self, Device::Primary | Device::Bound)
+    }
 }
 
+/// What each local player drives with, by view, while the screen is split; none while we play
+/// alone (we are [`Device::Primary`]). Kept over levels, as `Chosen` is; a change of the count
+/// has everyone join anew (`split::sync`), so that the first player can pick up a pad too.
+#[derive(Resource, Default)]
+pub(crate) struct Seats(Vec<Device>);
+
 impl Seats {
-    /// Whether our own device reads `pad`: every pad while we play alone; while the screen is
-    /// split, only ours, as the rest are the others' or wait for one of them to join with them.
-    pub(crate) fn ours(&self, pad: Entity) -> bool {
-        self.others.is_empty() || self.own == Some(pad)
-    }
-
-    pub(crate) fn own(&self) -> Option<Entity> {
-        self.own
-    }
-
-    /// `pad` is ours now: the last we drove with while alone, or one nobody had (`join::claim`).
-    pub(crate) fn set_own(&mut self, pad: Entity) {
-        self.own = Some(pad);
-    }
-
     /// What local player `view` drives with.
     pub(crate) fn device(&self, view: usize) -> Device {
-        match view {
-            0 => Device::Primary,
-            _ => self.others.get(view - 1).cloned().unwrap_or(Device::Unclaimed),
+        match self.0.get(view) {
+            Some(device) => device.clone(),
+            None if self.0.is_empty() && view == 0 => Device::Primary,
+            None => Device::Unclaimed,
         }
     }
 
-    pub(super) fn others(&self) -> &[Device] {
-        &self.others
+    /// Everyone of `n` players joins anew.
+    pub(super) fn reset(&mut self, n: usize) {
+        self.0 = if n > 1 { vec![Device::Unclaimed; n] } else { Vec::new() };
     }
 
-    pub(super) fn others_mut(&mut self) -> &mut Vec<Device> {
-        &mut self.others
+    pub(super) fn all(&self) -> &[Device] {
+        &self.0
+    }
+
+    pub(super) fn all_mut(&mut self) -> &mut [Device] {
+        &mut self.0
     }
 }
 
@@ -160,20 +156,14 @@ pub(crate) struct Controller<'w, 's> {
     pub keys: Res<'w, ButtonInput<KeyCode>>,
     pads: Pads<'w, 's>,
     config: Res<'w, Config>,
-    seats: Res<'w, Seats>,
 }
 
 impl Controller<'_, '_> {
     /// The keys and the pads `device` reads.
     fn sources<'a>(&'a self, device: &'a Device) -> (Option<&'a Controls>, Vec<&'a Gamepad>) {
         match device {
-            Device::Primary => (
-                Some(&self.config.controls),
-                (self.pads.entities())
-                    .filter(|&(entity, _)| self.seats.ours(entity))
-                    .map(|(_, pad)| pad)
-                    .collect(),
-            ),
+            Device::Primary => (Some(&self.config.controls), self.pads.iter().collect()),
+            Device::Bound => (Some(&self.config.controls), Vec::new()),
             Device::Keys(controls) => (Some(controls), Vec::new()),
             Device::Unclaimed => (None, Vec::new()),
             Device::Pad(wanted) => (
@@ -227,7 +217,7 @@ impl Controller<'_, '_> {
             down: key(Control::Brake) || pad(GamepadButton::DPadDown) || tapped_y(-1),
             left: key(Control::Left) || pad(GamepadButton::DPadLeft) || tapped_x(-1),
             right: key(Control::Right) || pad(GamepadButton::DPadRight) || tapped_x(1),
-            take: if matches!(device, super::Device::Primary) {
+            take: if device.bound_keys() {
                 (self.keys).any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter])
             } else {
                 key(Control::Hop)

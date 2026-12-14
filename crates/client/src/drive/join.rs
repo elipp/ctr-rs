@@ -1,7 +1,7 @@
-//! Press to join: a local player with nothing to drive with ([`Device::Unclaimed`], as each new
-//! one of `/players` starts) takes the first pad pressed that nobody has, or the keyboard's
-//! second set of keys. Their view says so until then, and their kart coasts. A pad pressed while
-//! nobody waits becomes ours. (Not retail: there the pads are the ports.)
+//! Press to join: while the screen is split, each local player ([`Device::Unclaimed`], as all
+//! are after a change of `/players`) takes, in turn from the first, the first pad pressed that
+//! nobody has, or a set of keys nobody has: the config's or the second. Their view says so until
+//! then, and their kart coasts. (Not retail: there the pads are the ports.)
 
 use bevy::prelude::*;
 use render::font::{Font, Gradient};
@@ -21,48 +21,47 @@ pub(super) fn claim(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     config: Res<Config>,
 ) {
-    if seats.others().is_empty() {
-        return;
-    }
-    let free =
-        |pad: Entity| seats.own() != Some(pad) && !seats.others().contains(&Device::Pad(pad));
-    let Some(waiting) = seats.others().iter().position(|d| *d == Device::Unclaimed) else {
-        if let Some(pad) = pads.take_press(free) {
-            seats.set_own(pad);
-        }
+    let Some(waiting) = seats.all().iter().position(|d| *d == Device::Unclaimed) else {
         return;
     };
-    let device = match pads.take_press(free) {
-        Some(pad) => Device::Pad(pad),
-        None if !keys_taken(&seats) => {
-            let second = Controls::second();
-            // (A key the config binds too is ours.)
-            let pressed: Vec<KeyCode> = (Control::ALL.iter())
-                .flat_map(|&control| second.keys(control))
-                .copied()
-                .filter(|&key| keys.just_pressed(key))
-                .filter(|&key| {
-                    !Control::ALL
-                        .iter()
-                        .any(|&c| config.controls.keys(c).contains(&key))
-                })
-                .collect();
-            if pressed.is_empty() {
-                return;
-            }
-            for key in pressed {
-                keys.reset(key);
-            }
-            Device::Keys(Box::new(second))
-        }
-        None => return,
+    let device = if let Some(pad) = pads.take_press(|pad| !seats.all().contains(&Device::Pad(pad)))
+    {
+        Device::Pad(pad)
+    } else if !bound_taken(&seats) && take_keys(&mut keys, &config.controls, None) {
+        Device::Bound
+    } else if !second_taken(&seats)
+        && take_keys(&mut keys, &Controls::second(), Some(&config.controls))
+    {
+        Device::Keys(Box::new(Controls::second()))
+    } else {
+        return;
     };
-    seats.others_mut()[waiting] = device;
+    seats.all_mut()[waiting] = device;
 }
 
-/// Whether a player has the second set of keys.
-fn keys_taken(seats: &Seats) -> bool {
-    seats.others().iter().any(|d| matches!(d, Device::Keys(_)))
+/// Whether a key of `controls` went down this frame, and forgets those that did (held, they would
+/// drive the player who joined). Not the keys of `except`, whose they are.
+fn take_keys(keys: &mut ButtonInput<KeyCode>, controls: &Controls, except: Option<&Controls>) -> bool {
+    let theirs = |key: &KeyCode| {
+        except.is_some_and(|other| Control::ALL.iter().any(|&c| other.keys(c).contains(key)))
+    };
+    let pressed: Vec<KeyCode> = (Control::ALL.iter())
+        .flat_map(|&control| controls.keys(control))
+        .filter(|&key| keys.just_pressed(*key) && !theirs(key))
+        .copied()
+        .collect();
+    for &key in &pressed {
+        keys.reset(key);
+    }
+    !pressed.is_empty()
+}
+
+fn bound_taken(seats: &Seats) -> bool {
+    seats.all().contains(&Device::Bound)
+}
+
+fn second_taken(seats: &Seats) -> bool {
+    seats.all().iter().any(|d| matches!(d, Device::Keys(_)))
 }
 
 /// The prompt's blink, on for the first half.
@@ -74,13 +73,21 @@ pub(super) struct JoinPrompt;
 pub(super) fn prompt(
     seats: Res<Seats>,
     drive: Res<Drive>,
+    config: Res<Config>,
     time: Res<Time<Real>>,
     mut lines: ViewTexts<JoinPrompt>,
 ) {
     let on = time.elapsed().as_millis() % BLINK_MS < BLINK_MS / 2;
     let gradient = Gradient::ORANGE;
-    let key = Controls::second().keys(Control::Hop).first().copied();
-    let text = match key.filter(|_| crate::last_input::KEYCAPS && !keys_taken(&seats)) {
+    let hop = |controls: &Controls| controls.keys(Control::Hop).first().copied();
+    let key = if !bound_taken(&seats) {
+        hop(&config.controls)
+    } else if !second_taken(&seats) {
+        hop(&Controls::second())
+    } else {
+        None
+    };
+    let text = match key.filter(|_| crate::last_input::KEYCAPS) {
         Some(key) => format!(
             "PRESS ANY BUTTON OR {{key:{}}} TO JOIN",
             crate::controls::label(key)
