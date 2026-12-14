@@ -506,20 +506,6 @@ pub(super) fn show(
                 ..default()
             };
             place(view, &mut node);
-            let rect = super::window_rect(view, grid, &render);
-            info!(
-                "chooser {view}: window {:?} logical, {:?} physical (x{}), ui scale {}, texel {:?} | view {:?} logical, area {:?} texels (with ui scale: {:?}) | fit: portrait {:?}, scale {}",
-                render.window,
-                render.physical,
-                render.scale_factor,
-                ui.0,
-                size.0,
-                rect.size(),
-                area,
-                rect.size() / ui.0 / size.0,
-                layout.portrait,
-                layout.scale,
-            );
             spawn(&mut commands, ChooserUi { view, grid }, node, &local.chooser, &size, &layout, sheet);
         }
     }
@@ -551,36 +537,6 @@ pub(super) fn show(
         }
     }
     icon_grid::update(pick, &mut frames, &mut captions);
-}
-
-/// Prints the open menus' sizes as laid out, when they change.
-pub(super) fn debug_sizes(
-    roots: Query<(&ChooserUi, &ComputedNode, &Children)>,
-    panels: Query<(&ComputedNode, &UiGlobalTransform), With<Panel>>,
-    mut printed: Local<Vec<(usize, Vec2, Vec2, Vec2)>>,
-) {
-    for (root, computed, children) in &roots {
-        let Some((panel, transform)) = children.iter().find_map(|c| panels.get(c).ok()) else {
-            continue;
-        };
-        let view_size = computed.size() * computed.inverse_scale_factor();
-        let panel_size = panel.size() * panel.inverse_scale_factor();
-        let (scale, _, _) = transform.to_scale_angle_translation();
-        let now = (root.view, view_size, panel_size, scale);
-        if printed.contains(&now) {
-            continue;
-        }
-        printed.retain(|p| p.0 != root.view);
-        printed.push(now);
-        info!(
-            "chooser {}: laid out: view {:?}, panel {:?} unscaled, drawn x{:?} = {:?} (UI units)",
-            root.view,
-            view_size,
-            panel_size,
-            scale,
-            panel_size * scale,
-        );
-    }
 }
 
 /// The menu of player `view`: a panel in the middle of the player's part, with its title, the
