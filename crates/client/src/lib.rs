@@ -92,8 +92,6 @@ mod nav;
 mod nav_edit;
 mod ordered;
 mod pad_glyph;
-#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
-pub mod pad_mappings;
 mod paths;
 mod pause;
 mod place;
