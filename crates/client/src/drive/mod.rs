@@ -163,7 +163,7 @@ impl Plugin for DrivePlugin {
             .init_resource::<chooser::RacerMenuAsked>()
             .add_systems(
                 Update,
-                (chooser::ask, chooser::input, chooser::sync, chooser::show, chooser::debug_sizes)
+                (chooser::ask, chooser::input, chooser::sync, chooser::show)
                     .chain()
                     .before(crate::command::open)
                     .before(crate::speedometer::toggle)
