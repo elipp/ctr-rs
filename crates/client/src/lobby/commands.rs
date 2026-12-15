@@ -727,6 +727,7 @@ pub(super) fn run(
             | Action::DebugFx(_)
             | Action::DebugNavPaths
             | Action::DebugCopyLog
+            | Action::DebugPanic
             | Action::SetConfig(_)
             | Action::Character(_)
             | Action::RacerMenu

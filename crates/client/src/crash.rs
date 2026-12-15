@@ -25,7 +25,7 @@ pub struct CrashPlugin;
 
 impl Plugin for CrashPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, tell).add_systems(Update, copy);
+        app.add_systems(Startup, tell).add_systems(Update, (copy, panic));
     }
 }
 
@@ -50,6 +50,13 @@ fn copy(mut actions: MessageReader<Action>, mut toasts: MessageWriter<Toast>) {
         return;
     }
     toasts.write(Toast::new("No crash log to copy", 2500));
+}
+
+/// `/debug panic`.
+fn panic(mut actions: MessageReader<Action>) {
+    if actions.read().any(|action| matches!(action, Action::DebugPanic)) {
+        panic!("/debug panic");
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -88,7 +95,7 @@ pub fn install() {
             "ctr-rs {}, thread '{}': {info}\n\n{}\n",
             crate::version::VERSION,
             thread.name().unwrap_or("<unnamed>"),
-            std::backtrace::Backtrace::force_capture()
+            backtrace()
         );
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -108,4 +115,37 @@ pub fn install() {
                 .show();
         }
     }));
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+fn backtrace() -> String {
+    std::backtrace::Backtrace::force_capture().to_string()
+}
+
+/// As a tombstone has it, which `ndk-stack -sym` and `llvm-addr2line` take: the APK's `libctr.so`
+/// is stripped, so std's backtrace has no names, and it prints no addresses to look them up by.
+#[cfg(target_os = "android")]
+fn backtrace() -> String {
+    use std::ffi::{CStr, c_void};
+    use std::fmt::Write;
+    let mut ips = Vec::new();
+    backtrace::trace(|frame| {
+        ips.push(frame.ip() as usize);
+        ips.len() < 256
+    });
+    let mut text = String::new();
+    for (i, ip) in ips.into_iter().enumerate() {
+        // SAFETY: `dladdr` only fills `info`, which is plain data.
+        let mut info: libc::Dl_info = unsafe { std::mem::zeroed() };
+        let found = unsafe { libc::dladdr(ip as *const c_void, &mut info) } != 0;
+        if !found || info.dli_fname.is_null() {
+            let _ = writeln!(text, "  #{i:02} pc {ip:016x}  <unknown>");
+            continue;
+        }
+        // SAFETY: a C string of the loader's, for as long as the library stays loaded.
+        let file = unsafe { CStr::from_ptr(info.dli_fname) }.to_string_lossy();
+        let pc = ip - info.dli_fbase as usize;
+        let _ = writeln!(text, "  #{i:02} pc {pc:016x}  {file}");
+    }
+    text
 }

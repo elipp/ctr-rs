@@ -186,6 +186,8 @@ pub enum Action {
     DebugFx(crate::fx::Fx),
     /// (Debug) Draw the bot paths in the race too, not only in the viewer (`nav.rs`). A toggle.
     DebugNavPaths,
+    /// (Debug) Panic on the main thread, to try the crash log (`crash.rs`).
+    DebugPanic,
     /// Temporary: the console's lines onto the clipboard (`/debug log`, Android only).
     DebugCopyLog,
     /// Toast how each peer is connected: direct or by relay, the round trip time, losses.
@@ -300,7 +302,7 @@ const PLAYERS_USAGE: &str = "Usage: /players [1 to 8]";
 const SPLIT_USAGE: &str = "Usage: /split [wide | tall]";
 const PRACTICE_USAGE: &str = "Usage: /practice set | run-up (keys F and T, or L3 and R3, at first)";
 const CUP_USAGE: &str = "Usage: /cup create <name> <track,track,...> <laps> | start <name> | random <tracks> [laps] | pause | resume | next | previous | stop | delete <name>\nA track is its name, its short name (dingo_canyon), or its number (/track list)";
-const DEBUG_USAGE: &str = "Usage: /debug wumpa <0 to 10> | weapon <0 to 4 or 6 to 11> | stall <duration, like 3s> | lag <delay> [jitter] | lag off | viewer | podium [first] [second] [third] | ranking | hud [full|fps|off] | toast <text> | level hidden|cull|colors|crate-fixup | crate bias <number> | fx [...] | navpaths";
+const DEBUG_USAGE: &str = "Usage: /debug wumpa <0 to 10> | weapon <0 to 4 or 6 to 11> | stall <duration, like 3s> | lag <delay> [jitter] | lag off | viewer | podium [first] [second] [third] | ranking | hud [full|fps|off] | toast <text> | level hidden|cull|colors|crate-fixup | crate bias <number> | fx [...] | navpaths | panic";
 const NET_USAGE: &str =
     "Usage: /net info | smoothing ping|replay|<duration, like 120ms> | relay add <url> | relay clear | relay only on|off";
 
@@ -850,6 +852,7 @@ impl Action {
             "level" => Action::level(rest),
             "fx" => Action::fx(rest).map(Action::DebugFx),
             "navpaths" => Ok(Action::DebugNavPaths),
+            "panic" => Ok(Action::DebugPanic),
             "log" if cfg!(target_os = "android") => Ok(Action::DebugCopyLog),
             "crate" => {
                 const USAGE: &str = "Usage: /debug crate bias [number]";
