@@ -88,6 +88,12 @@ public class MainActivity extends GameActivity implements InputManager.InputDevi
         finish();
     }
 
+    // From the game's thread (`crash.rs`), which ends this process once this returns.
+    public void showCrash(String log) {
+        startActivity(new Intent(this, CrashActivity.class).putExtra(CrashActivity.LOG, log));
+        finish();
+    }
+
     // Without a preference the phone lowers the refresh rate for us (to 60 Hz on one that is at
     // 120 elsewhere), going by how often frames come: under vsync they never come faster than that.
     // (`getDefaultDisplay`, as `getDisplay` needs API 30.)

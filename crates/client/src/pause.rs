@@ -293,6 +293,7 @@ pub(crate) enum Item {
     Help,
     /// Shows the version and the licenses.
     About,
+    CopyCrashLog,
     CupWizard,
     Cup(CupItem),
     BotsMenu,
@@ -617,6 +618,12 @@ fn items(
     items.push(entry(Item::Options, "Options"));
     items.push(entry(Item::Help, "Help"));
     items.push(entry(Item::About, "About"));
+    if crate::crash::crashed_last_time() {
+        items.push(
+            entry(Item::CopyCrashLog, "Copy crash log")
+                .help("The game crashed last time. Copy the details and send them to the developer."),
+        );
+    }
     // A page cannot close its tab: in a browser quitting would only stop the game, on its last
     // frame.
     if cfg!(not(target_arch = "wasm32")) {
@@ -1351,6 +1358,9 @@ pub(crate) fn input(
                 menu.view = View::About;
                 menu.selected = 0;
                 menu.about.get_or_insert_with(|| about::list(ABOUT_LINES));
+            }
+            Some(Item::CopyCrashLog) => {
+                actions.write(Action::CopyCrashLog);
             }
             Some(Item::Refresh) => public.refresh(),
             Some(Item::Back) => {

@@ -1,4 +1,4 @@
-//! Temporary, for `/debug log`: the system clipboard through JNI, without any Java of our own.
+//! The system clipboard through JNI, without any Java of our own (`clipboard.rs`).
 
 use bevy::android::ANDROID_APP;
 use jni::objects::{JObject, JValue};

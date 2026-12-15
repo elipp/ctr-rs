@@ -12,42 +12,6 @@ use crate::race_on::{CurrentRace, RaceOn};
 use crate::toast::Toast;
 use bevy::prelude::*;
 
-/// Puts `text` on the system clipboard. It is done on a thread of its own: on Linux the clipboard's
-/// owner has to stay up to serve the paste (until something else is copied), and a failure is only
-/// reported on the console.
-#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
-pub(super) fn copy_to_clipboard(text: String) {
-    std::thread::spawn(move || {
-        let result = arboard::Clipboard::new().and_then(|mut clipboard| {
-            #[cfg(target_os = "linux")]
-            {
-                use arboard::SetExtLinux;
-                clipboard.set().wait().text(text)
-            }
-            #[cfg(not(target_os = "linux"))]
-            {
-                clipboard.set_text(text)
-            }
-        });
-        if let Err(e) = result {
-            warn!("could not copy to the clipboard: {e}");
-        }
-    });
-}
-
-/// The page's clipboard, in a browser.
-#[cfg(target_arch = "wasm32")]
-pub(super) fn copy_to_clipboard(text: String) {
-    crate::web::copy(&text);
-}
-
-#[cfg(target_os = "android")]
-pub(super) fn copy_to_clipboard(text: String) {
-    if let Err(e) = crate::android_clipboard::copy(&text) {
-        warn!("could not copy to the clipboard: {e}");
-    }
-}
-
 /// Why `action` cannot be done now, if it cannot.
 pub(crate) fn refusal(action: &Action, lobby: &Lobby, race_on: &RaceOn) -> Option<&'static str> {
     let racing = race_on.is_on();
@@ -362,7 +326,7 @@ pub(super) fn run(
             }
             Action::CopyLobbyAddress => {
                 if let Some(ticket) = lobby.address() {
-                    copy_to_clipboard(format!("/lobby join {ticket}"));
+                    crate::clipboard::copy(format!("/lobby join {ticket}"));
                     logs.write(Log::info(
                         "lobby",
                         "The lobby address was copied to the clipboard!",
@@ -763,11 +727,13 @@ pub(super) fn run(
             | Action::DebugFx(_)
             | Action::DebugNavPaths
             | Action::DebugCopyLog
+            | Action::DebugPanic
             | Action::SetConfig(_)
             | Action::Character(_)
             | Action::RacerMenu
             | Action::Track(_)
             | Action::Version
+            | Action::CopyCrashLog
             | Action::Help(_)
             | Action::ScoreKeyExport
             | Action::ScoreKeyImport(_)

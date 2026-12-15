@@ -24,6 +24,8 @@ macro_rules! tell {
 
 mod about;
 #[cfg(target_os = "android")]
+mod android_activity;
+#[cfg(target_os = "android")]
 mod android_clipboard;
 #[cfg(target_os = "android")]
 pub mod android_disc;
@@ -48,6 +50,7 @@ mod console;
 mod controls;
 mod crash;
 mod bots_menu;
+mod clipboard;
 mod cup_wizard;
 mod disc;
 mod drop_map;
@@ -450,6 +453,7 @@ pub fn run() {
         track_picture::TrackPicturePlugin,
         track_badges::TrackBadgesPlugin,
         mesh_stats::MeshStatsPlugin,
+        crash::CrashPlugin,
     ));
     app.add_systems(Update, fly.run_if(in_state(Mode::Viewer)))
         .init_resource::<scene::Picked>()

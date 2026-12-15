@@ -186,6 +186,8 @@ pub enum Action {
     DebugFx(crate::fx::Fx),
     /// (Debug) Draw the bot paths in the race too, not only in the viewer (`nav.rs`). A toggle.
     DebugNavPaths,
+    /// (Debug) Panic on the main thread, to try the crash log (`crash.rs`).
+    DebugPanic,
     /// Temporary: the console's lines onto the clipboard (`/debug log`, Android only).
     DebugCopyLog,
     /// Toast how each peer is connected: direct or by relay, the round trip time, losses.
@@ -196,6 +198,8 @@ pub enum Action {
     SetConfig(crate::config::Setting),
     /// Toast the version of this build (`version.rs`).
     Version,
+    /// Copy `last-crash.log` to the clipboard (`crash.rs`).
+    CopyCrashLog,
     /// Open the help box (`help.rs`), at that page or the welcome.
     Help(Option<crate::help::Page>),
     /// Print the player key (`player.rs`).
@@ -298,7 +302,7 @@ const PLAYERS_USAGE: &str = "Usage: /players [1 to 8]";
 const SPLIT_USAGE: &str = "Usage: /split [wide | tall]";
 const PRACTICE_USAGE: &str = "Usage: /practice set | run-up (keys F and T, or L3 and R3, at first)";
 const CUP_USAGE: &str = "Usage: /cup create <name> <track,track,...> <laps> | start <name> | random <tracks> [laps] | pause | resume | next | previous | stop | delete <name>\nA track is its name, its short name (dingo_canyon), or its number (/track list)";
-const DEBUG_USAGE: &str = "Usage: /debug wumpa <0 to 10> | weapon <0 to 4 or 6 to 11> | stall <duration, like 3s> | lag <delay> [jitter] | lag off | viewer | podium [first] [second] [third] | ranking | hud [full|fps|off] | toast <text> | level hidden|cull|colors|crate-fixup | crate bias <number> | fx [...] | navpaths";
+const DEBUG_USAGE: &str = "Usage: /debug wumpa <0 to 10> | weapon <0 to 4 or 6 to 11> | stall <duration, like 3s> | lag <delay> [jitter] | lag off | viewer | podium [first] [second] [third] | ranking | hud [full|fps|off] | toast <text> | level hidden|cull|colors|crate-fixup | crate bias <number> | fx [...] | navpaths | panic";
 const NET_USAGE: &str =
     "Usage: /net info | smoothing ping|replay|<duration, like 120ms> | relay add <url> | relay clear | relay only on|off";
 
@@ -389,6 +393,8 @@ impl Action {
             "config" => Action::config(rest),
             "version" if rest.is_empty() => Ok(Action::Version),
             "version" => Err("Usage: /version".into()),
+            "crashlog" if rest.is_empty() => Ok(Action::CopyCrashLog),
+            "crashlog" => Err("Usage: /crashlog".into()),
             "help" if rest.is_empty() => Ok(Action::Help(None)),
             "help" => crate::help::Page::ALL
                 .into_iter()
@@ -846,6 +852,7 @@ impl Action {
             "level" => Action::level(rest),
             "fx" => Action::fx(rest).map(Action::DebugFx),
             "navpaths" => Ok(Action::DebugNavPaths),
+            "panic" => Ok(Action::DebugPanic),
             "log" if cfg!(target_os = "android") => Ok(Action::DebugCopyLog),
             "crate" => {
                 const USAGE: &str = "Usage: /debug crate bias [number]";
@@ -2203,6 +2210,7 @@ mod tests {
         ));
         assert!(Action::parse("config set msaa 8").is_err());
         assert!(matches!(Action::parse("version"), Ok(Action::Version)));
+        assert!(matches!(Action::parse("crashlog"), Ok(Action::CopyCrashLog)));
         assert!(matches!(Action::parse("score key export"), Ok(Action::ScoreKeyExport)));
         assert!(matches!(Action::parse("score key import ab12"), Ok(Action::ScoreKeyImport(k)) if k == "ab12"));
         assert!(Action::parse("score key import").is_err());

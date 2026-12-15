@@ -15,10 +15,7 @@ use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-use bevy::android::ANDROID_APP;
-use jni::objects::{JObject, JValue};
-use jni::refs::Global;
-use jni::{JavaVM, jni_sig, jni_str};
+use jni::jni_str;
 
 enum Picked {
     Open { file: File, name: String },
@@ -73,22 +70,7 @@ fn read(at: u64, buf: &mut [u8]) -> io::Result<()> {
 /// Shows the picker (saying `why`, if there is a reason), and ends this process: the game starts
 /// again with the picked image.
 pub(crate) fn ask(why: Option<String>) -> ! {
-    let app = ANDROID_APP.get().expect("`android_main` keeps the app before `run`");
-    // SAFETY: the app's VM, valid while `app` is.
-    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
-    let asked = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
-        let raw = app.activity_as_ptr() as jni::sys::jobject;
-        // SAFETY: a global reference that `app` owns, valid while it is.
-        let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
-        let why = env.new_string(why.unwrap_or_default())?;
-        env.call_method(
-            &activity,
-            jni_str!("askForDisc"),
-            jni_sig!("(Ljava/lang/String;)V"),
-            &[JValue::Object(&why)],
-        )?;
-        Ok(())
-    });
+    let asked = crate::android_activity::call(jni_str!("askForDisc"), &why.unwrap_or_default());
     match asked {
         Ok(()) => std::process::exit(0),
         Err(e) => {
