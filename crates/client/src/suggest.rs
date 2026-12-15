@@ -558,7 +558,6 @@ pub(crate) const COMMANDS: &[Spec] = &[
             ),
             leaf("ranking", "Random ranking (host)"),
             leaf("navpaths", "Draw the bot paths in the race too (toggle)"),
-            leaf("panic", "Crash the game, to test the crash log"),
             takes("stall", "Freeze this client, online", "<duration, like 3s>"),
             Spec {
                 name: "lag",
@@ -717,6 +716,7 @@ mod tests {
                 "character",
                 "config",
                 "version",
+                "crashlog",
                 "help",
                 "clear",
                 "net",
