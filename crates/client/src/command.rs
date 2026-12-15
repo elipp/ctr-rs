@@ -196,6 +196,8 @@ pub enum Action {
     SetConfig(crate::config::Setting),
     /// Toast the version of this build (`version.rs`).
     Version,
+    /// Copy `last-crash.log` to the clipboard (`crash.rs`).
+    CopyCrashLog,
     /// Open the help box (`help.rs`), at that page or the welcome.
     Help(Option<crate::help::Page>),
     /// Print the player key (`player.rs`).
@@ -389,6 +391,8 @@ impl Action {
             "config" => Action::config(rest),
             "version" if rest.is_empty() => Ok(Action::Version),
             "version" => Err("Usage: /version".into()),
+            "crashlog" if rest.is_empty() => Ok(Action::CopyCrashLog),
+            "crashlog" => Err("Usage: /crashlog".into()),
             "help" if rest.is_empty() => Ok(Action::Help(None)),
             "help" => crate::help::Page::ALL
                 .into_iter()
@@ -2203,6 +2207,7 @@ mod tests {
         ));
         assert!(Action::parse("config set msaa 8").is_err());
         assert!(matches!(Action::parse("version"), Ok(Action::Version)));
+        assert!(matches!(Action::parse("crashlog"), Ok(Action::CopyCrashLog)));
         assert!(matches!(Action::parse("score key export"), Ok(Action::ScoreKeyExport)));
         assert!(matches!(Action::parse("score key import ab12"), Ok(Action::ScoreKeyImport(k)) if k == "ab12"));
         assert!(Action::parse("score key import").is_err());

@@ -400,6 +400,7 @@ pub(crate) const COMMANDS: &[Spec] = &[
         )],
     ),
     leaf("version", "Show the version of this build"),
+    leaf("crashlog", "Copy the last crash log to the clipboard"),
     node(
         "help",
         "Open the help box",

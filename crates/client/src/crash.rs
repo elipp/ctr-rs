@@ -7,6 +7,51 @@
 //! message goes to the browser's console, and to the page (`web.rs`), which says the game has
 //! crashed and offers to start it again.
 
+use std::sync::OnceLock;
+
+use bevy::prelude::*;
+
+use crate::command::Action;
+use crate::toast::Toast;
+
+/// Whether the run before this one left a `crash.log`; set once by `install`, before the app.
+static CRASHED_LAST_TIME: OnceLock<bool> = OnceLock::new();
+
+pub fn crashed_last_time() -> bool {
+    CRASHED_LAST_TIME.get().copied().unwrap_or(false)
+}
+
+pub struct CrashPlugin;
+
+impl Plugin for CrashPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, tell).add_systems(Update, copy);
+    }
+}
+
+fn tell(mut toasts: MessageWriter<Toast>) {
+    if crashed_last_time() {
+        toasts.write(Toast::warning(
+            "The game crashed last time.\nUse Copy crash log in the menu to send the details.",
+            8000,
+        ));
+    }
+}
+
+/// `/crashlog`.
+fn copy(mut actions: MessageReader<Action>, mut toasts: MessageWriter<Toast>) {
+    if !actions.read().any(|action| matches!(action, Action::CopyCrashLog)) {
+        return;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Ok(text) = std::fs::read_to_string(crate::paths::last_crash_log()) {
+        crate::clipboard::copy(text);
+        toasts.write(Toast::success("Crash log copied to the clipboard", 3000));
+        return;
+    }
+    toasts.write(Toast::new("No crash log to copy", 2500));
+}
+
 #[cfg(target_arch = "wasm32")]
 pub fn install() {
     std::panic::set_hook(Box::new(|info| {
@@ -17,15 +62,40 @@ pub fn install() {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn install() {
+    use std::io::Write;
+    // Fresh per run, then appended to: a panic in a destructor while unwinding panics again, and
+    // the first panic is the one that tells what went wrong. Moved aside, not removed, so that
+    // `/crashlog` can still copy it, and only when there is one: a clean run keeps the last.
+    let crashed =
+        std::fs::rename(crate::paths::crash_log(), crate::paths::last_crash_log()).is_ok();
+    let _ = CRASHED_LAST_TIME.set(crashed);
+    // Natively, before the game: a game that crashes early never gets to show its own menu.
+    // `CrashActivity.java` is in a process of its own, as `DiscActivity.java` is (`android_disc.rs`).
+    #[cfg(target_os = "android")]
+    if crashed {
+        let log = crate::paths::last_crash_log();
+        match crate::android_activity::call(jni::jni_str!("showCrash"), &log.to_string_lossy()) {
+            Ok(()) => std::process::exit(0),
+            Err(e) => tell!("Could not show the crash log: {e}"),
+        }
+    }
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         default(info);
         let path = crate::paths::crash_log();
-        let text = format!("{info}\n\n{}", std::backtrace::Backtrace::force_capture());
+        let thread = std::thread::current();
+        let text = format!(
+            "ctr-rs {}, thread '{}': {info}\n\n{}\n",
+            crate::version::VERSION,
+            thread.name().unwrap_or("<unnamed>"),
+            std::backtrace::Backtrace::force_capture()
+        );
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let _ = std::fs::write(&path, &text);
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+            let _ = file.write_all(text.as_bytes());
+        }
         #[cfg(all(windows, not(debug_assertions)))]
         if std::thread::current().name() == Some("main") {
             rfd::MessageDialog::new()

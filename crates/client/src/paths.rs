@@ -45,6 +45,12 @@ pub fn crash_log() -> PathBuf {
     root().join("crash.log")
 }
 
+/// `crash_log` of the last run that had one, moved aside when the next run starts.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn last_crash_log() -> PathBuf {
+    root().join("last-crash.log")
+}
+
 /// What is made from the disc image (`prepare`'s output), which can all go to make it again.
 pub fn disc() -> PathBuf {
     root().join("disc")

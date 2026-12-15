@@ -36,5 +36,13 @@
             android:exported="false"
             android:process=":disc"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- The last run's crash log (`CrashActivity.java`): in a process of its own, as the
+             disc picker. Not recreated on a turn, which would show the dialog twice. -->
+        <activity
+            android:name=".CrashActivity"
+            android:exported="false"
+            android:process=":crash"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden" />
     </application>
 </manifest>
