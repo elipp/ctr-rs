@@ -22,6 +22,17 @@ macro_rules! tell {
     }};
 }
 
+/// `tell!` for a step of making the files from the disc, which on Android
+/// `PrepareActivity.java` also shows: the only thing on screen while it takes.
+macro_rules! progress {
+    ($($arg:tt)*) => {{
+        let text = format!($($arg)*);
+        tell!("{text}");
+        #[cfg(target_os = "android")]
+        crate::android_prepare::show(text);
+    }};
+}
+
 mod about;
 #[cfg(target_os = "android")]
 mod android_activity;
@@ -32,7 +43,11 @@ pub mod android_disc;
 #[cfg(target_os = "android")]
 pub mod android_keyboard;
 #[cfg(target_os = "android")]
+mod android_output;
+#[cfg(target_os = "android")]
 pub mod android_pad;
+#[cfg(target_os = "android")]
+pub mod android_prepare;
 #[cfg(target_os = "android")]
 mod touch_pad;
 mod accordion;
@@ -189,6 +204,8 @@ fn log_filter() -> String {
 
 /// The whole program: `main.rs` on the desktop and in a browser, `crates/android` on Android.
 pub fn run() {
+    #[cfg(target_os = "android")]
+    android_output::redirect();
     crash::install();
     scene::stage("main: start");
     #[cfg(target_arch = "wasm32")]
@@ -240,6 +257,15 @@ pub fn run() {
     let plugins = DefaultPlugins
         .set(bevy::log::LogPlugin {
             custom_layer: console::layer,
+            // Android's stderr is the output log: no colour codes in it.
+            #[cfg(target_os = "android")]
+            fmt_layer: |_| {
+                Some(Box::new(
+                    bevy::log::tracing_subscriber::fmt::Layer::default()
+                        .with_ansi(false)
+                        .with_writer(std::io::stderr),
+                ))
+            },
             filter: log_filter(),
             ..default()
         })

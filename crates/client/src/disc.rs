@@ -27,7 +27,7 @@ pub fn source() -> loader::source::Source {
 }
 
 /// Whether everything the client reads from the disc has been made, so that it needs no image.
-fn made() -> bool {
+pub(crate) fn made() -> bool {
     use loader::source::{Check, Source};
     Source::new(paths::disc(), None).check() == Check::Ready
         && map::builtin::missing_count(&paths::builtin_maps()) == 0
@@ -41,22 +41,22 @@ pub fn prepare() {
     let source = source();
     let why = match source.check() {
         Check::Ready => return,
-        Check::NotPrepared => "making the files of the disc (this is done once)".to_string(),
-        Check::Stale(why) => format!("making the files of the disc again: {why}"),
-        Check::Missing(needs) => format!("making {} more files of the disc", needs.len()),
+        Check::NotPrepared => "Making the files of the disc (this is done once)".to_string(),
+        Check::Stale(why) => format!("Making the files of the disc again: {why}"),
+        Check::Missing(needs) => format!("Making {} more files of the disc", needs.len()),
     };
-    tell!("{}...", why);
+    progress!("{why}...");
     let mut told = 0;
     let made = source.prepare(|done, of| {
         let tenth = (done * 10).checked_div(of).unwrap_or(10);
         if tenth > told {
             told = tenth;
-            tell!("  {}%", tenth * 10);
+            progress!("{why}... {}%", tenth * 10);
         }
     });
     match made {
-        Ok(made) => tell!("Made {made} files in {}", paths::disc().display()),
-        Err(e) => tell!("Could not make the files of the disc: {e}"),
+        Ok(made) => progress!("Made {made} files in {}", paths::disc().display()),
+        Err(e) => progress!("Could not make the files of the disc: {e}"),
     }
 }
 
@@ -91,6 +91,11 @@ pub fn locate(config: &mut Config) {
         );
         std::process::exit(1);
     };
+    keep(path);
+}
+
+/// The disc image from now on, instead of `locate`'s.
+pub(crate) fn keep(path: PathBuf) {
     DISC.set(Some(path)).expect("the disc is located once");
 }
 
@@ -137,20 +142,10 @@ fn ask() -> Option<PathBuf> {
     }
 }
 
-/// The one picked with the system's picker (`android_disc`), asked for until it is a disc.
+/// The system's picker, which `PrepareActivity.java` gets the answer of (`android_prepare`).
 #[cfg(target_os = "android")]
 fn ask() -> Option<PathBuf> {
-    let why = match crate::android_disc::take() {
-        Ok(path) => match open_bigfile(&path) {
-            Ok(_) => return Some(path),
-            Err(e) => Some(format!(
-                "{} is not a Crash Team Racing (USA) disc image: {e}",
-                path.display()
-            )),
-        },
-        Err(why) => why,
-    };
-    crate::android_disc::ask(why)
+    crate::android_disc::ask()
 }
 
 /// The page asks on a reload: there is nothing to wait for here.

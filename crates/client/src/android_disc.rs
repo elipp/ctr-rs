@@ -5,8 +5,9 @@
 //! The picker cannot be shown while the game waits for it: GameActivity's glue blocks the UI
 //! thread until this thread takes each lifecycle event (the surface's without a timeout), and
 //! taking them here would keep them from winit. So `ask` hands over to `DiscActivity.java`, in a
-//! process of its own, and this one exits; that starts `MainActivity` again with the picked
-//! document, which it opens and hands to `picked` before the game starts.
+//! process of its own, and this one exits; that starts `PrepareActivity.java` with the picked
+//! document, which it opens and hands to `picked` before making the files from it
+//! (`android_prepare`), and then starts the game again.
 
 use std::fs::File;
 use std::io;
@@ -26,7 +27,7 @@ static PICKED: Mutex<Option<Picked>> = Mutex::new(None);
 /// The picked image once it is kept: `read` is a plain `fn`, so it is found here.
 static IMAGE: OnceLock<File> = OnceLock::new();
 
-/// `MainActivity.java` opened the document it was started with: `fd`, which is ours from now on,
+/// `PrepareActivity.java` opened the document it was started with: `fd`, which is ours from now on,
 /// or -1 and why it could not (`error`).
 pub fn picked(fd: RawFd, name: String, error: String) {
     let picked = if fd < 0 {
@@ -40,25 +41,30 @@ pub fn picked(fd: RawFd, name: String, error: String) {
 }
 
 /// The picked image, kept to be read in place at a path of its name. `Err` with why there is none
-/// to read, if one was picked.
-pub(crate) fn take() -> Result<PathBuf, Option<String>> {
+/// to read.
+pub(crate) fn take() -> Result<PathBuf, String> {
     match PICKED.lock().unwrap().take() {
-        None => Err(None),
-        Some(Picked::Failed(why)) => Err(Some(why)),
+        None => Err("No disc image was picked.".to_string()),
+        Some(Picked::Failed(why)) => Err(why),
         Some(Picked::Open { file, name }) => {
             // A cloud document comes as a pipe, which cannot be read at an offset.
             let len = match file.metadata() {
                 Ok(meta) if meta.is_file() => meta.len(),
                 _ => {
-                    return Err(Some(format!(
+                    return Err(format!(
                         "{name} can't be read where it is. Copy it onto the device first."
-                    )));
+                    ));
                 }
             };
             IMAGE.set(file).expect("a picked image is kept once");
-            let path = PathBuf::from(name);
+            let path = PathBuf::from(&name);
             loader::disc::keep_external(path.clone(), len, read);
-            Ok(path)
+            match loader::disc::open_bigfile(&path) {
+                Ok(_) => Ok(path),
+                Err(e) => Err(format!(
+                    "{name} is not a Crash Team Racing (USA) disc image: {e}"
+                )),
+            }
         }
     }
 }
@@ -67,10 +73,9 @@ fn read(at: u64, buf: &mut [u8]) -> io::Result<()> {
     IMAGE.get().expect("read once kept").read_exact_at(buf, at)
 }
 
-/// Shows the picker (saying `why`, if there is a reason), and ends this process: the game starts
-/// again with the picked image.
-pub(crate) fn ask(why: Option<String>) -> ! {
-    let asked = crate::android_activity::call(jni_str!("askForDisc"), &why.unwrap_or_default());
+/// Shows the picker and ends this process: `PrepareActivity.java` takes it from there.
+pub(crate) fn ask() -> ! {
+    let asked = crate::android_activity::call(jni_str!("askForDisc"), "");
     match asked {
         Ok(()) => std::process::exit(0),
         Err(e) => {

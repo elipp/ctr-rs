@@ -36,6 +36,15 @@
             android:exported="false"
             android:process=":disc"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- Making the files of the picked disc image (`PrepareActivity.java`): in a process of
+             its own, which ends with it. Not recreated on any change, which would start it over;
+             black from the start, as its text is. -->
+        <activity
+            android:name=".PrepareActivity"
+            android:exported="false"
+            android:process=":prepare"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
         <!-- The last run's crash log (`CrashActivity.java`): in a process of its own, as the
              disc picker. Not recreated on a turn, which would show the dialog twice. -->
         <activity

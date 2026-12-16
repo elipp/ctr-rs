@@ -7,8 +7,8 @@ import android.widget.Toast;
 
 // The system's picker for the disc image, for the game's `android_disc.rs`, which has ended the
 // game's process to show it: GameActivity's glue would block on the game while it is shown. In a
-// process of its own (the manifest), so that it outlives that one. The picked document goes to a
-// new `MainActivity` as its intent's data.
+// process of its own (the manifest), so that it outlives that one. The picked document goes to
+// `PrepareActivity` as its intent's data.
 public class DiscActivity extends Activity {
     // Why the picker is shown again: the last picked document could not be read, or was not a disc.
     static final String WHY = "why";
@@ -41,7 +41,7 @@ public class DiscActivity extends Activity {
         }
         // Cancelled: no game without a disc.
         if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-            startActivity(new Intent(this, MainActivity.class)
+            startActivity(new Intent(this, PrepareActivity.class)
                     .setData(data.getData())
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
         }
