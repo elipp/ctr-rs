@@ -1,5 +1,7 @@
-//! `MainActivity.java`'s disc image native, for `client::android_disc`. Called on the UI thread,
-//! before the game starts.
+//! `PrepareActivity.java`'s natives: the picked disc image for `client::android_disc`, and making
+//! the files from it (`client::android_prepare`), on a thread of its own.
+
+use std::path::PathBuf;
 
 use jni::EnvUnowned;
 use jni::errors::ThrowRuntimeExAndDefault;
@@ -8,7 +10,7 @@ use jni::sys::jint;
 
 /// `fd` is -1 when the document could not be opened, and `error` says why ("" otherwise).
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_elipp_ctr_1rs_MainActivity_discPicked<'caller>(
+pub extern "system" fn Java_elipp_ctr_1rs_PrepareActivity_discPicked<'caller>(
     mut env: EnvUnowned<'caller>,
     _class: JClass<'caller>,
     fd: jint,
@@ -18,6 +20,32 @@ pub extern "system" fn Java_elipp_ctr_1rs_MainActivity_discPicked<'caller>(
     env.with_env(|_| -> jni::errors::Result<()> {
         client::android_disc::picked(fd, name.to_string(), error.to_string());
         Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// What to tell the player when asking for the image again, "" once all is made.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_elipp_ctr_1rs_PrepareActivity_prepare<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    root: JString<'caller>,
+) -> JString<'caller> {
+    env.with_env(|env| -> jni::errors::Result<_> {
+        let why = client::android_prepare::run(PathBuf::from(root.to_string())).err();
+        env.new_string(why.unwrap_or_default())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// The step `prepare` is at, as it would be told.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_elipp_ctr_1rs_PrepareActivity_status<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+) -> JString<'caller> {
+    env.with_env(|env| -> jni::errors::Result<_> {
+        env.new_string(client::android_prepare::status())
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }

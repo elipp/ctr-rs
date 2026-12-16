@@ -341,15 +341,15 @@ pub fn make_builtins() -> Vec<(u32, u64)> {
         return Vec::new();
     }
     let Some(image) = crate::disc::image() else {
-        tell!("The game's own tracks are missing, and there is no disc image to make them from");
+        progress!("The game's own tracks are missing, and there is no disc image to make them from");
         return Vec::new();
     };
     let outdated = map::builtin::outdated(&dir);
-    tell!("Making the game's own tracks from the disc (this is done once)...");
+    progress!("Making the game's own tracks from the disc (this is done once)...");
     match map::builtin::export(&image, &dir) {
-        Ok(made) => tell!("Made {made} tracks in {}", dir.display()),
+        Ok(made) => progress!("Made {made} tracks in {}", dir.display()),
         Err(e) => {
-            tell!("Could not make the game's own tracks: {e}");
+            progress!("Could not make the game's own tracks: {e}");
             return Vec::new();
         }
     }

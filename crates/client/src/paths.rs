@@ -19,13 +19,25 @@ pub fn root() -> PathBuf {
 }
 
 #[cfg(target_os = "android")]
+static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// `PrepareActivity.java`'s process has no `AndroidApp` to ask: it gives the same folder.
+#[cfg(target_os = "android")]
+pub fn set_root(root: PathBuf) {
+    ROOT.set(root).expect("the root is set once, before it is read");
+}
+
+#[cfg(target_os = "android")]
 pub fn root() -> PathBuf {
-    let app = bevy::android::ANDROID_APP
-        .get()
-        .expect("`android_main` keeps the app before `run`");
-    app.external_data_path()
-        .or_else(|| app.internal_data_path())
-        .expect("an Android app has a folder of its own")
+    ROOT.get_or_init(|| {
+        let app = bevy::android::ANDROID_APP
+            .get()
+            .expect("`android_main` keeps the app before `run`");
+        app.external_data_path()
+            .or_else(|| app.internal_data_path())
+            .expect("an Android app has a folder of its own")
+    })
+    .clone()
 }
 
 /// The settings, see `config.rs`. (Not in a browser, which keeps them in the page's storage.)
@@ -43,6 +55,30 @@ pub fn player_key() -> PathBuf {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn crash_log() -> PathBuf {
     root().join("crash.log")
+}
+
+/// Where stdout and stderr go on Android, which has neither (`android_output.rs`), and the run
+/// before this one's: in the shared `Documents/`, which any file manager shows, when `root` is
+/// in shared storage (`<storage>/Android/data/<package>/files`).
+#[cfg(target_os = "android")]
+pub fn shared_output_logs() -> Option<(PathBuf, PathBuf)> {
+    let root = root();
+    let storage = root.ancestors().nth(4)?;
+    if !root.starts_with(storage.join("Android/data")) {
+        return None;
+    }
+    let documents = storage.join("Documents");
+    Some((
+        documents.join("ctr-rs.output.txt"),
+        documents.join("ctr-rs.last-output.txt"),
+    ))
+}
+
+/// `shared_output_logs` when those can't be written: before Android 11, which wants a permission
+/// for them, or after a reinstall, as the files are the old install's.
+#[cfg(target_os = "android")]
+pub fn private_output_logs() -> (PathBuf, PathBuf) {
+    (root().join("output.log"), root().join("last-output.log"))
 }
 
 /// `crash_log` of the last run that had one, moved aside when the next run starts.
