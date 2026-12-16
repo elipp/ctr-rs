@@ -23,3 +23,14 @@ inherits = "release"
 lto = "fat"
 codegen-units = 1
 strip = "debuginfo"
+
+# Descriptor pool fragmentation recovery (gfx-rs/wgpu#10264) backported onto 30.0.1: Mali drivers
+# fail allocations wgpu 30 treats as unreachable!(). Drop once bevy pulls a wgpu with it.
+# wgpu-hal path-depends on its siblings, so they must come from the same checkout or the graph
+# ends up with two incompatible copies of each.
+[patch.crates-io]
+wgpu-hal = { git = "https://github.com/elipp/wgpu", branch = "v30.0.1-fragmented-pool" }
+wgpu-types = { git = "https://github.com/elipp/wgpu", branch = "v30.0.1-fragmented-pool" }
+wgpu-naga-bridge = { git = "https://github.com/elipp/wgpu", branch = "v30.0.1-fragmented-pool" }
+naga = { git = "https://github.com/elipp/wgpu", branch = "v30.0.1-fragmented-pool" }
+naga-types = { git = "https://github.com/elipp/wgpu", branch = "v30.0.1-fragmented-pool" }
