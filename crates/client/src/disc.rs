@@ -5,7 +5,7 @@
 //! answer is kept in the config (on Android the picked document is not: see `android_disc.rs`); if
 //! that is cancelled, the client says how to give the path and exits.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use loader::disc::open_usa;
@@ -70,23 +70,30 @@ pub fn prepare() -> bool {
 /// Finds the disc and keeps the answer for `image`, or exits the program if it is needed and
 /// there is none.
 pub fn locate(config: &mut Config) {
-    let found = loader::disc::external()
+    // (A saved one that is gone was moved: no reason to stop.)
+    let given = loader::disc::external()
         .or_else(|| std::env::var_os("CTR_BIN").map(PathBuf::from))
-        .filter(|p| match open_usa(p) {
-            Ok(_) => true,
-            Err(e) => {
-                tell!("{}: {e}", p.display());
-                false
-            }
-        })
-        .or_else(|| config.iso.clone().filter(|p| is_disc(p)))
+        .or_else(|| config.iso.clone().filter(|p| p.exists()))
         .or_else(dev_default);
-    if found.is_none() && made() {
+    // A given image that is not the USA disc is told of and another asked for, rather than the
+    // files made before used without it as if none was given.
+    let mut why = None;
+    let found = given.filter(|p| match open_usa(p) {
+        Ok(_) => true,
+        Err(e) => {
+            why = Some(format!("{}: {e}", p.display()));
+            false
+        }
+    });
+    if found.is_none() && why.is_none() && made() {
         DISC.set(None).expect("the disc is located once");
         return;
     }
+    if let Some(why) = &why {
+        tell!("{why}");
+    }
     let found = found.or_else(|| {
-        let picked = ask()?;
+        let picked = ask(why)?;
         // (One read in place is not there to open again on the next start.)
         if loader::disc::external().as_ref() != Some(&picked) {
             config.iso = Some(picked.clone());
@@ -118,14 +125,10 @@ pub(crate) fn keep(path: PathBuf) {
     DISC.set(Some(path)).expect("the disc is located once");
 }
 
-fn is_disc(path: &Path) -> bool {
-    open_usa(path).is_ok()
-}
-
 #[cfg(debug_assertions)]
 fn dev_default() -> Option<PathBuf> {
     Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/ctr-u.bin"))
-        .filter(|p| p.exists() && is_disc(p))
+        .filter(|p| p.exists())
 }
 
 #[cfg(not(debug_assertions))]
@@ -133,10 +136,10 @@ fn dev_default() -> Option<PathBuf> {
     None
 }
 
-/// Asks until the file is a disc; none if the dialog is cancelled.
+/// Asks until the file is a disc, saying `why` first if there is a reason to; none if the
+/// dialog is cancelled.
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
-fn ask() -> Option<PathBuf> {
-    let mut why = None;
+fn ask(mut why: Option<String>) -> Option<PathBuf> {
     loop {
         if let Some(why) = why.take() {
             rfd::MessageDialog::new()
@@ -163,13 +166,16 @@ fn ask() -> Option<PathBuf> {
 
 /// The system's picker, which `PrepareActivity.java` gets the answer of (`android_prepare`).
 #[cfg(target_os = "android")]
-fn ask() -> Option<PathBuf> {
-    crate::android_disc::ask()
+fn ask(why: Option<String>) -> Option<PathBuf> {
+    crate::android_disc::ask(why.as_deref().unwrap_or_default())
 }
 
 /// The page asks on a reload: there is nothing to wait for here.
 #[cfg(target_arch = "wasm32")]
-fn ask() -> Option<PathBuf> {
-    crate::web::need_disc("The files made from the disc are missing or out of date");
+fn ask(why: Option<String>) -> Option<PathBuf> {
+    crate::web::need_disc(
+        why.as_deref()
+            .unwrap_or("The files made from the disc are missing or out of date"),
+    );
     None
 }

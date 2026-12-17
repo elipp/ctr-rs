@@ -75,9 +75,10 @@ fn read(at: u64, buf: &mut [u8]) -> io::Result<()> {
     IMAGE.get().expect("read once kept").read_exact_at(buf, at)
 }
 
-/// Shows the picker and ends this process: `PrepareActivity.java` takes it from there.
-pub(crate) fn ask() -> ! {
-    let asked = crate::android_activity::call(jni_str!("askForDisc"), "");
+/// Shows the picker, with `why` if it isn't empty, and ends this process: `PrepareActivity.java`
+/// takes it from there.
+pub(crate) fn ask(why: &str) -> ! {
+    let asked = crate::android_activity::call(jni_str!("askForDisc"), why);
     match asked {
         Ok(()) => std::process::exit(0),
         Err(e) => {
