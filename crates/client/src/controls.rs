@@ -277,6 +277,7 @@ pub fn taken(key: KeyCode) -> Option<&'static str> {
         KeyCode::F3 => "opens the effects panel",
         KeyCode::Home => "resets the camera",
         KeyCode::F11 => "toggles full screen",
+        KeyCode::F12 => "takes a screenshot",
         KeyCode::PageUp | KeyCode::PageDown => "turns the help box's pages",
         _ => return None,
     })

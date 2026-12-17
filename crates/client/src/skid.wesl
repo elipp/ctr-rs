@@ -54,8 +54,11 @@ fn vertex(in: SkidVertex) -> ViewOutput {
     let world = mesh_position_local_to_world(local_to_world, vec4<f32>(in.position, 1.0));
     let anchor = mesh_position_local_to_world(local_to_world, vec4<f32>(in.anchor, 1.0));
     // The primitive's colour scales the texture.
-    let value = brightness(anchor.xyz) >> u32(in.color.x);
-    let gain = f32(value) / 128.0 * in.color.y;
+    // A fractional age blends retail's two whole-tick values around it.
+    let full = brightness(anchor.xyz);
+    let age = u32(in.color.x);
+    let value = mix(f32(full >> age), f32(full >> (age + 1u)), fract(in.color.x));
+    let gain = value / 128.0 * in.color.y;
     return view_output(
         in.instance_index,
         world.xyz,

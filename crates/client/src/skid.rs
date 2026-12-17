@@ -242,7 +242,12 @@ pub fn update(
                 // A segment is as bright as its newer end, fading to its older one: the brightness
                 // is halved `age` times at the newer end and one less at the older (the first
                 // segments of a run have the same at both). Where that is gone, so is the segment.
-                let (near, far) = (s.age as f32, s.age.saturating_sub(1) as f32);
+                // Drawn `behind` of a tick in the past, the ages are that much younger, for the
+                // fade to slide between ticks instead of halving all at once on each.
+                let (near, far) = (
+                    (s.age as f32 - behind).max(0.0),
+                    (s.age.saturating_sub(1) as f32 - behind).max(0.0),
+                );
                 // A strip's corners are the newer end's two, then the older end's.
                 let shifts = [near, near, far, far];
                 let mut corners = s.corners.map(point);
