@@ -23,6 +23,13 @@ pub fn redirect() {
         libc::dup2(file.as_raw_fd(), libc::STDOUT_FILENO);
         libc::dup2(file.as_raw_fd(), libc::STDERR_FILENO);
     }
+    if let Some(external) = crate::paths::unwritable_external() {
+        eprintln!(
+            "{} can't be written to: the game's files are in {} instead",
+            external.display(),
+            crate::paths::root().display()
+        );
+    }
 }
 
 fn create(path: &Path, last: &Path) -> Option<std::fs::File> {

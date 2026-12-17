@@ -17,10 +17,10 @@ pub fn status() -> String {
     STATUS.lock().unwrap().clone()
 }
 
-/// Makes everything from the picked image, keeping it in `root` (the game's `paths::root`).
-/// `Err` with what to tell the player when asking for the image again.
-pub fn run(root: PathBuf) -> Result<(), String> {
-    crate::paths::set_root(root);
+/// Makes everything from the picked image, keeping it in the game's `paths::root`, picked from the
+/// same two folders. `Err` with what to tell the player when asking for the image again.
+pub fn run(external: Option<PathBuf>, internal: PathBuf) -> Result<(), String> {
+    crate::paths::set_roots(external, internal);
     crate::android_output::redirect();
     let _ = bevy::log::tracing::subscriber::set_global_default(crate::android_output::early_logger());
     crate::disc::keep(crate::android_disc::take()?);

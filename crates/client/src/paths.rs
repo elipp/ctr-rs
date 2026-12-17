@@ -2,7 +2,7 @@
 //! a release build keeps them per user, in `%APPDATA%\ctr-rs` on Windows,
 //! `~/Library/Application Support/ctr-rs` on macOS and `~/.config/ctr-rs` elsewhere. On Android,
 //! in either build, the app's folder on shared storage (`/sdcard/Android/data/<package>/files`),
-//! which `adb push` and a file manager reach.
+//! which `adb push` and a file manager reach, or its internal one where that can't be written.
 
 use std::path::PathBuf;
 
@@ -18,26 +18,60 @@ pub fn root() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// The app's external folder, if Android gave one, and the root picked from it (see [`pick`]).
 #[cfg(target_os = "android")]
-static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+static ROOTS: std::sync::OnceLock<(Option<PathBuf>, PathBuf)> = std::sync::OnceLock::new();
 
-/// `PrepareActivity.java`'s process has no `AndroidApp` to ask: it gives the same folder.
+/// `PrepareActivity.java`'s process has no `AndroidApp` to ask: it gives the same two folders.
 #[cfg(target_os = "android")]
-pub fn set_root(root: PathBuf) {
-    ROOT.set(root).expect("the root is set once, before it is read");
+pub fn set_roots(external: Option<PathBuf>, internal: PathBuf) {
+    let picked = pick(external, Some(internal));
+    ROOTS.set(picked).expect("the root is set once, before it is read");
+}
+
+#[cfg(target_os = "android")]
+fn roots() -> &'static (Option<PathBuf>, PathBuf) {
+    ROOTS.get_or_init(|| {
+        let app = bevy::android::ANDROID_APP
+            .get()
+            .expect("`android_main` keeps the app before `run`");
+        pick(app.external_data_path(), app.internal_data_path())
+    })
+}
+
+/// The external folder (`<storage>/Android/data/<package>/files`, which `adb push` and a file
+/// manager reach) if a file can be written in it, else the internal one. Some devices fail to make
+/// the external folder, and every file in it then fails as missing (os error 2). Both processes
+/// pick alike.
+#[cfg(target_os = "android")]
+fn pick(external: Option<PathBuf>, internal: Option<PathBuf>) -> (Option<PathBuf>, PathBuf) {
+    let writable = |dir: &PathBuf| {
+        let probe = dir.join(".writable");
+        std::fs::create_dir_all(dir)
+            .and_then(|()| std::fs::write(&probe, b""))
+            .and_then(|()| std::fs::remove_file(&probe))
+            .is_ok()
+    };
+    let root = match (&external, internal) {
+        (Some(external), _) if writable(external) => external.clone(),
+        (_, Some(internal)) => internal,
+        (Some(external), None) => external.clone(),
+        (None, None) => panic!("an Android app has a folder of its own"),
+    };
+    (external, root)
 }
 
 #[cfg(target_os = "android")]
 pub fn root() -> PathBuf {
-    ROOT.get_or_init(|| {
-        let app = bevy::android::ANDROID_APP
-            .get()
-            .expect("`android_main` keeps the app before `run`");
-        app.external_data_path()
-            .or_else(|| app.internal_data_path())
-            .expect("an Android app has a folder of its own")
-    })
-    .clone()
+    roots().1.clone()
+}
+
+/// The external folder when it could not be written, so the internal one is used instead: for the
+/// output log to say.
+#[cfg(target_os = "android")]
+pub fn unwritable_external() -> Option<PathBuf> {
+    let (external, root) = roots();
+    external.clone().filter(|e| e != root)
 }
 
 /// The settings, see `config.rs`. (Not in a browser, which keeps them in the page's storage.)
@@ -58,13 +92,14 @@ pub fn crash_log() -> PathBuf {
 }
 
 /// Where stdout and stderr go on Android, which has neither (`android_output.rs`), and the run
-/// before this one's: in the shared `Documents/`, which any file manager shows, when `root` is
-/// in shared storage (`<storage>/Android/data/<package>/files`).
+/// before this one's: in the shared `Documents/`, which any file manager shows, of the storage
+/// the external folder is in (`<storage>/Android/data/<package>/files`), even when the root is
+/// the internal one.
 #[cfg(target_os = "android")]
 pub fn shared_output_logs() -> Option<(PathBuf, PathBuf)> {
-    let root = root();
-    let storage = root.ancestors().nth(4)?;
-    if !root.starts_with(storage.join("Android/data")) {
+    let external = roots().0.as_ref()?;
+    let storage = external.ancestors().nth(4)?;
+    if !external.starts_with(storage.join("Android/data")) {
         return None;
     }
     let documents = storage.join("Documents");
