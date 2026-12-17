@@ -157,6 +157,12 @@ pub fn recordings() -> PathBuf {
     root().join("races")
 }
 
+/// What `/screenshot` saves (`screenshot.rs`).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn screenshots() -> PathBuf {
+    root().join("screenshots")
+}
+
 /// The boards' #1 runs (`world_record.rs`), in `loader::store`: everything in it may go.
 pub fn world_records() -> PathBuf {
     root().join(".cache").join("world-records")

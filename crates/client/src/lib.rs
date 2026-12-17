@@ -135,6 +135,7 @@ mod scene;
 mod scores;
 mod world_record;
 mod scoreboard;
+mod screenshot;
 mod shadow;
 mod shield;
 mod skid;
@@ -491,6 +492,7 @@ pub fn run() {
         track_badges::TrackBadgesPlugin,
         mesh_stats::MeshStatsPlugin,
         crash::CrashPlugin,
+        screenshot::ScreenshotPlugin,
     ));
     app.add_systems(Update, fly.run_if(in_state(Mode::Viewer)))
         .init_resource::<scene::Picked>()

@@ -11,8 +11,8 @@ use render::mesh::SCALE;
 use vehicle::skid::{FULL_INTENSITY_DEPTH, fade_anchor, intensity, segments};
 
 use crate::billboard::view_extension;
-use crate::exhaust::icon_image;
 use crate::drive::Kart;
+use crate::exhaust::icon_image;
 use crate::kart::{KartMotion, KartSlot, takes_parts_along};
 use crate::mesh_write::{quad_indices, set_quads};
 
@@ -30,7 +30,7 @@ const CULL_DISTANCE: f32 = 0x1771 as f32 / 4.0;
 /// (1.0 is the raw PS1 math; Bevy blends in linear light, so it reads lighter
 /// than the original). Raise the dark gain to make the marks blacker; the light
 /// marks are retail's quarter of the texel at 0.25.
-const DARK_GAIN: f32 = 3.0;
+const DARK_GAIN: f32 = 1.0;
 const LIGHT_GAIN: f32 = 0.25;
 
 /// Lifts the marks off the ground, in game units. The kart bounces by up to 3 units
@@ -39,8 +39,11 @@ const LIFT: f32 = 4.0;
 
 /// The kart's fade anchor, which each vertex of its marks carries (in world units): the view's
 /// distance to it sets how bright the marks are (`skid.wesl`).
-const ATTRIBUTE_ANCHOR: MeshVertexAttribute =
-    MeshVertexAttribute::new("SkidAnchor", u32::from_be_bytes(*b"skid") as u64, VertexFormat::Float32x3);
+const ATTRIBUTE_ANCHOR: MeshVertexAttribute = MeshVertexAttribute::new(
+    "SkidAnchor",
+    u32::from_be_bytes(*b"skid") as u64,
+    VertexFormat::Float32x3,
+);
 
 /// What `skid.wesl` needs of retail's fade: the distances, and `vehicle::skid::intensity` as a
 /// table, the brightness at the full-intensity depth first and then past it for each count of
