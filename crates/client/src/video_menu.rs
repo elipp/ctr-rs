@@ -37,7 +37,6 @@ const RESOLUTIONS: [[u32; 2]; 5] = [
     [2560, 1440],
     [3840, 2160],
 ];
-const MSAA_SAMPLES: [u32; 3] = [1, 2, 4];
 const RENDER_SCALES: [f32; 4] = [0.25, 0.5, 0.75, 1.0];
 
 const ON_OFF: [&str; 2] = ["Off", "On"];
@@ -79,7 +78,7 @@ pub(crate) fn items(config: &Config, window: Option<UVec2>) -> Vec<Entry> {
     items.push(row(VideoItem::FpsMax, "Frame limit", fps));
 
     if cfg!(not(target_arch = "wasm32")) {
-        let msaa = match config.msaa {
+        let msaa = match config.msaa().samples() {
             1 => "Off".to_string(),
             n => format!("{n}x"),
         };
@@ -160,7 +159,10 @@ pub(crate) fn step(
             }
             Setting::FpsMax(to)
         }
-        VideoItem::Msaa => Setting::Msaa(neighbour(&MSAA_SAMPLES, config.msaa as u32, way)? as u8),
+        VideoItem::Msaa => {
+            let at = config.msaa().samples() as u8;
+            Setting::Msaa(neighbour(crate::config::sample_counts(), at, way)?)
+        }
         VideoItem::PixelScale => {
             let to = (config.pixel_scale as i32 + way).clamp(1, crate::pixel::MAX_SCALE as i32);
             if to as u32 == config.pixel_scale {

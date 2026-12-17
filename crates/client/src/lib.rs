@@ -516,5 +516,11 @@ pub fn run() {
     #[cfg(all(target_arch = "wasm32", feature = "wasm-debug"))]
     app.add_plugins(startup_trace::StartupTracePlugin);
     scene::stage("main: app built, running");
-    app.run();
+    let exit = app.run();
+    // Android keeps the process for a while, and GameActivity calls `android_main` in it again on
+    // the next start: every `OnceLock` (the disc, the paths) is set once a process.
+    #[cfg(target_os = "android")]
+    std::process::exit(if exit.is_success() { 0 } else { 1 });
+    #[cfg(not(target_os = "android"))]
+    let _ = exit;
 }
