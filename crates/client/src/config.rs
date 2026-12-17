@@ -247,7 +247,7 @@ fn place() -> String {
 /// The text of the settings, none if there are none yet.
 #[cfg(not(target_arch = "wasm32"))]
 fn read() -> Result<Option<String>, String> {
-    match std::fs::read_to_string(path()) {
+    match loader::fs::read_to_string(path()) {
         Ok(text) => Ok(Some(text)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("{}: {e}", place())),
@@ -266,9 +266,9 @@ fn write(text: &str) -> Result<(), String> {
     let path = path();
     let write = || -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+            loader::fs::create_dir_all(dir)?;
         }
-        std::fs::write(&path, text)
+        loader::fs::write(&path, text)
     };
     write().map_err(|e| format!("Could not save {}: {e}", place()))
 }
@@ -286,7 +286,7 @@ fn write(text: &str) -> Result<(), String> {
 #[cfg(not(target_arch = "wasm32"))]
 fn set_aside() -> Result<String, String> {
     let to = path().with_extension("json.broken");
-    std::fs::rename(path(), &to).map_err(|e| format!("Could not move {}: {e}", place()))?;
+    loader::fs::rename(path(), &to).map_err(|e| format!("Could not move {}: {e}", place()))?;
     Ok(to.display().to_string())
 }
 

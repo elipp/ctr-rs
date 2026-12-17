@@ -1,4 +1,4 @@
-use std::fs::File;
+use crate::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -228,7 +228,10 @@ impl Read for FileDisc {
                     ));
                 }
                 let n = (buf.len() as u64).min(len.saturating_sub(*pos)) as usize;
-                read(*pos, &mut buf[..n])?;
+                read(*pos, &mut buf[..n]).map_err(|e| {
+                    tracing::debug!(target: crate::fs::TARGET, "read external at {pos}, {n} bytes: {e}");
+                    io::Error::new(e.kind(), format!("reading the disc image: {e}"))
+                })?;
                 *pos += n as u64;
                 Ok(n)
             }
@@ -261,14 +264,17 @@ impl Seek for FileDisc {
 pub fn image_len(path: &Path) -> io::Result<u64> {
     match EXTERNAL.get() {
         Some(&(ref at, len, _)) if at == path => Ok(len),
-        _ => Ok(std::fs::metadata(path)?.len()),
+        _ => Ok(crate::fs::metadata(path)?.len()),
     }
 }
 
 pub fn open_file(path: &Path) -> io::Result<FileDisc> {
     let mut disc = match EXTERNAL.get() {
-        Some(&(ref at, len, read)) if at == path => FileDisc::External { pos: 0, len, read },
-        _ => FileDisc::File(BufReader::new(File::open(path)?)),
+        Some(&(ref at, len, read)) if at == path => {
+            tracing::debug!(target: crate::fs::TARGET, "open {} (external, {len} bytes)", path.display());
+            FileDisc::External { pos: 0, len, read }
+        }
+        _ => FileDisc::File(BufReader::new(crate::fs::open(path)?)),
     };
     let mut magic = [0; CHD_MAGIC.len()];
     let is_chd = match disc.read_exact(&mut magic) {
@@ -295,6 +301,23 @@ pub(crate) fn mount<R: Read + Seek>(
 ) -> io::Result<hadris_iso::read::IsoImage<RawSectorReader<R>>> {
     hadris_iso::read::IsoImage::open(RawSectorReader::new(open()?)?)
         .map_err(|e| invalid(format!("not an ISO 9660 image: {e:?}")))
+}
+
+/// [`BigFile::fingerprint`](crate::bigfile::BigFile::fingerprint) of Crash Team Racing (USA),
+/// SCUS-94426: the one release the client reads.
+pub const USA_FINGERPRINT: u64 = 0x61ff_6c21_50ff_58ac;
+
+/// [`open_bigfile`], but only for Crash Team Racing (USA): another release, or a mod that moves
+/// files, is refused, with its fingerprint for a bug report.
+pub fn open_usa(path: &std::path::Path) -> io::Result<(Disc, crate::bigfile::BigFile)> {
+    let (mut disc, big) = open_bigfile(path)?;
+    let print = big.fingerprint(&mut disc)?;
+    if print != USA_FINGERPRINT {
+        return Err(invalid(format!(
+            "it is another release of the game, or a modified one (BIGFILE.BIG {print:016x})"
+        )));
+    }
+    Ok((disc, big))
 }
 
 /// Opens the disc image at `path` and parses the header of `BIGFILE.BIG`.

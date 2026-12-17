@@ -22,8 +22,12 @@ pub fn status() -> String {
 pub fn run(root: PathBuf) -> Result<(), String> {
     crate::paths::set_root(root);
     crate::android_output::redirect();
+    let _ = bevy::log::tracing::subscriber::set_global_default(crate::android_output::early_logger());
     crate::disc::keep(crate::android_disc::take()?);
-    crate::disc::prepare();
+    // (Its error, not the maps' that would follow from the same cause, is the one to show.)
+    if !crate::disc::prepare() {
+        return Err(status());
+    }
     let remade = crate::maps::make_builtins();
     if !crate::disc::made() {
         // (The last `progress!` says what went wrong.)

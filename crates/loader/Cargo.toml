@@ -10,3 +10,4 @@ math = { path = "../math" }
 serde = { version = "1.0.229", features = ["derive"] }
 ron = "0.12"
 chd = "0.4.0"
+tracing = "0.1"

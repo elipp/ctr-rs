@@ -38,3 +38,13 @@ fn needs_disc_bigfile_index() {
         big.entries[last].size as usize
     );
 }
+
+#[test]
+fn the_usa_disc_has_the_usa_fingerprint() {
+    let Some(mut b) = common::open_bigfile() else {
+        return;
+    };
+    let print = b.big.fingerprint(&mut b.disc).unwrap();
+    assert_eq!(print, loader::disc::USA_FINGERPRINT, "{print:016x}");
+    loader::disc::open_usa(&common::disc_path()).unwrap();
+}

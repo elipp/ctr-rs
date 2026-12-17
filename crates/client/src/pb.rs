@@ -142,7 +142,7 @@ mod store {
     /// The best's bytes; None if there is none, an error if there is one we can't read.
     pub fn load(name: &str) -> Result<Option<Vec<u8>>, String> {
         let path = crate::paths::pbs().join(name);
-        match std::fs::read(&path) {
+        match loader::fs::read(&path) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(format!("{}: {e}", path.display())),
@@ -152,7 +152,7 @@ mod store {
     /// The names of the files there are.
     pub fn names() -> Result<Vec<String>, String> {
         let dir = crate::paths::pbs();
-        let entries = match std::fs::read_dir(&dir) {
+        let entries = match loader::fs::read_dir(&dir) {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(format!("{}: {e}", dir.display())),
@@ -164,8 +164,8 @@ mod store {
 
     pub fn save(name: &str, bytes: &[u8]) -> Result<(), String> {
         let dir = crate::paths::pbs();
-        std::fs::create_dir_all(&dir)
-            .and_then(|()| std::fs::write(dir.join(name), bytes))
+        loader::fs::create_dir_all(&dir)
+            .and_then(|()| loader::fs::write(dir.join(name), bytes))
             .map_err(|e| format!("{}: {e}", dir.join(name).display()))
     }
 }

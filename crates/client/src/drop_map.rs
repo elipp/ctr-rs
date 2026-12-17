@@ -57,7 +57,7 @@ fn collect(
         let name = path_buf
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        match std::fs::read(path_buf) {
+        match loader::fs::read(path_buf) {
             Ok(bytes) => {
                 dropped.write(Dropped {
                     name,

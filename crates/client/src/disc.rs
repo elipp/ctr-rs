@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use loader::disc::open_bigfile;
+use loader::disc::open_usa;
 
 use crate::config::Config;
 use crate::paths;
@@ -35,12 +35,13 @@ pub(crate) fn made() -> bool {
 
 /// Makes the files of the disc that the client reads, if the folder lacks any: the first start
 /// does (it takes a while), and so does the first after an update that reads more. What went
-/// wrong is printed; the files that are missing are then made as they are asked for.
-pub fn prepare() {
+/// wrong is printed (and `false` returned); the files that are missing are then made as they are
+/// asked for.
+pub fn prepare() -> bool {
     use loader::source::Check;
     let source = source();
     let why = match source.check() {
-        Check::Ready => return,
+        Check::Ready => return true,
         Check::NotPrepared => "Making the files of the disc (this is done once)".to_string(),
         Check::Stale(why) => format!("Making the files of the disc again: {why}"),
         Check::Missing(needs) => format!("Making {} more files of the disc", needs.len()),
@@ -55,8 +56,14 @@ pub fn prepare() {
         }
     });
     match made {
-        Ok(made) => progress!("Made {made} files in {}", paths::disc().display()),
-        Err(e) => progress!("Could not make the files of the disc: {e}"),
+        Ok(made) => {
+            progress!("Made {made} files in {}", paths::disc().display());
+            true
+        }
+        Err(e) => {
+            progress!("Could not make the files of the disc: {e}");
+            false
+        }
     }
 }
 
@@ -65,6 +72,13 @@ pub fn prepare() {
 pub fn locate(config: &mut Config) {
     let found = loader::disc::external()
         .or_else(|| std::env::var_os("CTR_BIN").map(PathBuf::from))
+        .filter(|p| match open_usa(p) {
+            Ok(_) => true,
+            Err(e) => {
+                tell!("{}: {e}", p.display());
+                false
+            }
+        })
         .or_else(|| config.iso.clone().filter(|p| is_disc(p)))
         .or_else(dev_default);
     if found.is_none() && made() {
@@ -94,19 +108,24 @@ pub fn locate(config: &mut Config) {
     keep(path);
 }
 
-/// The disc image from now on, instead of `locate`'s.
+/// The disc image from now on, instead of `locate`'s. Every path here has passed `open_usa`.
 pub(crate) fn keep(path: PathBuf) {
+    tell!(
+        "{}: Crash Team Racing (USA), BIGFILE.BIG {:016x}",
+        path.display(),
+        loader::disc::USA_FINGERPRINT
+    );
     DISC.set(Some(path)).expect("the disc is located once");
 }
 
 fn is_disc(path: &Path) -> bool {
-    open_bigfile(path).is_ok()
+    open_usa(path).is_ok()
 }
 
 #[cfg(debug_assertions)]
 fn dev_default() -> Option<PathBuf> {
     Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/ctr-u.bin"))
-        .filter(|p| p.exists())
+        .filter(|p| p.exists() && is_disc(p))
 }
 
 #[cfg(not(debug_assertions))]
@@ -130,7 +149,7 @@ fn ask() -> Option<PathBuf> {
             .set_title("Select your Crash Team Racing (USA) disc image")
             .add_filter("Disc image", &["bin", "iso", "chd"])
             .pick_file()?;
-        match open_bigfile(&file) {
+        match open_usa(&file) {
             Ok(_) => return Some(file),
             Err(e) => {
                 why = Some(format!(

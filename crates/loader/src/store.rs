@@ -17,19 +17,19 @@ mod imp {
     use super::*;
 
     pub fn read(path: &Path) -> io::Result<Vec<u8>> {
-        std::fs::read(path)
+        crate::fs::read(path)
     }
 
     /// The first `len` bytes (fewer if the file is shorter), without reading the rest.
     pub fn read_prefix(path: &Path, len: usize) -> io::Result<Vec<u8>> {
         use std::io::Read;
         let mut head = Vec::with_capacity(len);
-        std::fs::File::open(path)?.take(len as u64).read_to_end(&mut head)?;
+        crate::fs::open(path)?.take(len as u64).read_to_end(&mut head)?;
         Ok(head)
     }
 
     pub fn len(path: &Path) -> io::Result<u64> {
-        let meta = std::fs::metadata(path)?;
+        let meta = crate::fs::metadata(path)?;
         if meta.is_file() {
             Ok(meta.len())
         } else {
@@ -41,34 +41,39 @@ mod imp {
     /// leaves the old file or none, never half of one.
     pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+            crate::fs::create_dir_all(dir).map_err(|e| at(dir, e))?;
         }
         let mut part = path.as_os_str().to_owned();
         part.push(".part");
         let part = PathBuf::from(part);
-        match std::fs::write(&part, bytes) {
-            Ok(()) => std::fs::rename(&part, path),
+        match crate::fs::write(&part, bytes) {
+            Ok(()) => crate::fs::rename(&part, path).map_err(|e| at(path, e)),
             Err(e) => {
-                let _ = std::fs::remove_file(&part);
-                Err(e)
+                let _ = crate::fs::remove_file(&part);
+                Err(at(&part, e))
             }
         }
     }
 
+    /// `e` saying which file it was about, as a bare OS error does not.
+    fn at(path: &Path, e: io::Error) -> io::Error {
+        io::Error::new(e.kind(), format!("{}: {e}", path.display()))
+    }
+
     /// Removes the file; NotFound if there is none.
     pub fn remove_file(path: &Path) -> io::Result<()> {
-        std::fs::remove_file(path)
+        crate::fs::remove_file(path)
     }
 
     /// Removes everything under `dir`; NotFound if there is no such folder.
     pub fn remove_dir_all(dir: &Path) -> io::Result<()> {
-        std::fs::remove_dir_all(dir)
+        crate::fs::remove_dir_all(dir)
     }
 
     /// The files directly in `dir`; NotFound if there is no such folder.
     pub fn list(dir: &Path) -> io::Result<Vec<PathBuf>> {
         let mut files = Vec::new();
-        for entry in std::fs::read_dir(dir)? {
+        for entry in crate::fs::read_dir(dir)? {
             let entry = entry?;
             if entry.file_type()?.is_file() {
                 files.push(entry.path());
