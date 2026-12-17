@@ -236,7 +236,7 @@ fn keep_own(name: &str, id: u32, bytes: &[u8]) -> Result<File, String> {
 /// Writes a map's file into `dir` under a name made from the map's.
 #[cfg(not(target_arch = "wasm32"))]
 fn save_in(dir: PathBuf, name: &str, id: u32, bytes: &[u8]) -> Result<File, String> {
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    loader::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     // The name of the patch may be one that we have a map of already.
     let stem: String = name
         .chars()
@@ -253,7 +253,7 @@ fn save_in(dir: PathBuf, name: &str, id: u32, bytes: &[u8]) -> Result<File, Stri
     if path.exists() && Map::is_current(&path) {
         path = dir.join(format!("{stem}-{id:08x}.ctrmap"));
     }
-    std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    loader::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(File::Disk(path))
 }
 
@@ -303,7 +303,7 @@ pub fn purge() -> Result<usize, String> {
     let before = maps.len();
     // The files too: one that could not be read (another version) is in the folder, not the list.
     #[cfg(not(target_arch = "wasm32"))]
-    let files = std::fs::read_dir(&dir).map_or(0, |d| {
+    let files = loader::fs::read_dir(&dir).map_or(0, |d| {
         d.filter_map(Result::ok)
             .filter(|e| e.path().extension().is_some_and(|x| x == "ctrmap"))
             .count()
@@ -318,9 +318,9 @@ pub fn purge() -> Result<usize, String> {
     *LAST.lock().unwrap() = None;
     // (They are taken again; they would only go stale here.)
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = std::fs::remove_dir_all(crate::paths::track_pictures());
+    let _ = loader::fs::remove_dir_all(crate::paths::track_pictures());
     #[cfg(not(target_arch = "wasm32"))]
-    match std::fs::remove_dir_all(&dir) {
+    match loader::fs::remove_dir_all(&dir) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(format!("{}: {e}", dir.display())),
@@ -349,7 +349,7 @@ pub fn make_builtins() -> Vec<(u32, u64)> {
     match map::builtin::export(&image, &dir) {
         Ok(made) => progress!("Made {made} tracks in {}", dir.display()),
         Err(e) => {
-            progress!("Could not make the game's own tracks: {e}");
+            progress!("{}", crate::disc::could_not_make("the game's own tracks", &e));
             return Vec::new();
         }
     }

@@ -185,7 +185,7 @@ pub(crate) use scene::*;
 /// are queued before Bevy's `mesh_bindings` module exists (it is added when the plugins finish),
 /// which the shader cache warns of once each and then resolves by itself: a shader that really
 /// fails to compile is still an error.
-fn log_filter() -> String {
+pub(crate) fn log_filter() -> String {
     let filter = format!("{},bevy_shader::shader_cache=error", bevy::log::DEFAULT_FILTER);
     if cfg!(target_arch = "wasm32") {
         format!(
@@ -196,7 +196,12 @@ fn log_filter() -> String {
     } else if cfg!(target_os = "android") {
         // A "TODO" warning for each lifecycle callback winit doesn't pass on (start, stop, save
         // state, insets), none of which the game needs.
-        format!("{filter},winit::platform_impl::android=error")
+        // (And every file read and written, `loader::fs`: the output log is all a player can
+        // send us.)
+        format!(
+            "{filter},winit::platform_impl::android=error,{}=debug",
+            loader::fs::TARGET
+        )
     } else {
         filter
     }
@@ -206,6 +211,10 @@ fn log_filter() -> String {
 pub fn run() {
     #[cfg(target_os = "android")]
     android_output::redirect();
+    // (This thread's only: it runs the app, whose `LogPlugin` takes over from it.)
+    #[cfg(target_os = "android")]
+    let early_log =
+        bevy::log::tracing::subscriber::set_default(android_output::early_logger());
     crash::install();
     scene::stage("main: start");
     #[cfg(target_arch = "wasm32")]
@@ -253,6 +262,8 @@ pub fn run() {
 
     // See the executor below: without a render thread, `CTR_EXECUTOR=multi` keeps the defaults.
     let single_threaded = std::env::var("CTR_EXECUTOR").as_deref() != Ok("multi");
+    #[cfg(target_os = "android")]
+    drop(early_log);
     let mut app = App::new();
     let plugins = DefaultPlugins
         .set(bevy::log::LogPlugin {

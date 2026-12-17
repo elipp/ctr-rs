@@ -47,8 +47,10 @@ pub(crate) fn take() -> Result<PathBuf, String> {
         None => Err("No disc image was picked.".to_string()),
         Some(Picked::Failed(why)) => Err(why),
         Some(Picked::Open { file, name }) => {
+            let meta = file.metadata();
+            bevy::log::debug!(target: loader::fs::TARGET, "picked {name}: {meta:?}");
             // A cloud document comes as a pipe, which cannot be read at an offset.
-            let len = match file.metadata() {
+            let len = match meta {
                 Ok(meta) if meta.is_file() => meta.len(),
                 _ => {
                     return Err(format!(
@@ -59,7 +61,7 @@ pub(crate) fn take() -> Result<PathBuf, String> {
             IMAGE.set(file).expect("a picked image is kept once");
             let path = PathBuf::from(&name);
             loader::disc::keep_external(path.clone(), len, read);
-            match loader::disc::open_bigfile(&path) {
+            match loader::disc::open_usa(&path) {
                 Ok(_) => Ok(path),
                 Err(e) => Err(format!(
                     "{name} is not a Crash Team Racing (USA) disc image: {e}"
@@ -73,9 +75,10 @@ fn read(at: u64, buf: &mut [u8]) -> io::Result<()> {
     IMAGE.get().expect("read once kept").read_exact_at(buf, at)
 }
 
-/// Shows the picker and ends this process: `PrepareActivity.java` takes it from there.
-pub(crate) fn ask() -> ! {
-    let asked = crate::android_activity::call(jni_str!("askForDisc"), "");
+/// Shows the picker, with `why` if it isn't empty, and ends this process: `PrepareActivity.java`
+/// takes it from there.
+pub(crate) fn ask(why: &str) -> ! {
+    let asked = crate::android_activity::call(jni_str!("askForDisc"), why);
     match asked {
         Ok(()) => std::process::exit(0),
         Err(e) => {

@@ -5,10 +5,10 @@
 //! answer is kept in the config (on Android the picked document is not: see `android_disc.rs`); if
 //! that is cancelled, the client says how to give the path and exits.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use loader::disc::open_bigfile;
+use loader::disc::open_usa;
 
 use crate::config::Config;
 use crate::paths;
@@ -35,12 +35,13 @@ pub(crate) fn made() -> bool {
 
 /// Makes the files of the disc that the client reads, if the folder lacks any: the first start
 /// does (it takes a while), and so does the first after an update that reads more. What went
-/// wrong is printed; the files that are missing are then made as they are asked for.
-pub fn prepare() {
+/// wrong is printed (and `false` returned); the files that are missing are then made as they are
+/// asked for.
+pub fn prepare() -> bool {
     use loader::source::Check;
     let source = source();
     let why = match source.check() {
-        Check::Ready => return,
+        Check::Ready => return true,
         Check::NotPrepared => "Making the files of the disc (this is done once)".to_string(),
         Check::Stale(why) => format!("Making the files of the disc again: {why}"),
         Check::Missing(needs) => format!("Making {} more files of the disc", needs.len()),
@@ -55,24 +56,56 @@ pub fn prepare() {
         }
     });
     match made {
-        Ok(made) => progress!("Made {made} files in {}", paths::disc().display()),
-        Err(e) => progress!("Could not make the files of the disc: {e}"),
+        Ok(made) => {
+            progress!("Made {made} files in {}", paths::disc().display());
+            true
+        }
+        Err(e) => {
+            progress!("{}", could_not_make("the files of the disc", &e));
+            false
+        }
+    }
+}
+
+/// What to tell the player when making `what` failed with `e`.
+pub(crate) fn could_not_make(what: &str, e: &std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::StorageFull {
+        tell!("{e}");
+        "There isn't enough free space to set up the game (it needs around 100 MB on top of the \
+         app itself). Free up some space and try again."
+            .to_string()
+    } else {
+        format!("Could not make {what}: {e}")
     }
 }
 
 /// Finds the disc and keeps the answer for `image`, or exits the program if it is needed and
 /// there is none.
 pub fn locate(config: &mut Config) {
-    let found = loader::disc::external()
+    // (A saved one that is gone was moved: no reason to stop.)
+    let given = loader::disc::external()
         .or_else(|| std::env::var_os("CTR_BIN").map(PathBuf::from))
-        .or_else(|| config.iso.clone().filter(|p| is_disc(p)))
+        .or_else(|| config.iso.clone().filter(|p| p.exists()))
         .or_else(dev_default);
-    if found.is_none() && made() {
+    // A given image that is not the USA disc is told of and another asked for, rather than the
+    // files made before used without it as if none was given.
+    let mut why = None;
+    let found = given.filter(|p| match open_usa(p) {
+        Ok(_) => true,
+        Err(e) => {
+            why = Some(format!("{}: {e}", p.display()));
+            false
+        }
+    });
+    if found.is_none() && why.is_none() && made() {
         DISC.set(None).expect("the disc is located once");
         return;
     }
+    if let Some(why) = &why {
+        tell!("{why}");
+    }
     let found = found.or_else(|| {
-        let picked = ask()?;
+        let picked = ask(why)?;
         // (One read in place is not there to open again on the next start.)
         if loader::disc::external().as_ref() != Some(&picked) {
             config.iso = Some(picked.clone());
@@ -94,13 +127,14 @@ pub fn locate(config: &mut Config) {
     keep(path);
 }
 
-/// The disc image from now on, instead of `locate`'s.
+/// The disc image from now on, instead of `locate`'s. Every path here has passed `open_usa`.
 pub(crate) fn keep(path: PathBuf) {
+    tell!(
+        "{}: Crash Team Racing (USA), BIGFILE.BIG {:016x}",
+        path.display(),
+        loader::disc::USA_FINGERPRINT
+    );
     DISC.set(Some(path)).expect("the disc is located once");
-}
-
-fn is_disc(path: &Path) -> bool {
-    open_bigfile(path).is_ok()
 }
 
 #[cfg(debug_assertions)]
@@ -114,10 +148,10 @@ fn dev_default() -> Option<PathBuf> {
     None
 }
 
-/// Asks until the file is a disc; none if the dialog is cancelled.
+/// Asks until the file is a disc, saying `why` first if there is a reason to; none if the
+/// dialog is cancelled.
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
-fn ask() -> Option<PathBuf> {
-    let mut why = None;
+fn ask(mut why: Option<String>) -> Option<PathBuf> {
     loop {
         if let Some(why) = why.take() {
             rfd::MessageDialog::new()
@@ -130,7 +164,7 @@ fn ask() -> Option<PathBuf> {
             .set_title("Select your Crash Team Racing (USA) disc image")
             .add_filter("Disc image", &["bin", "iso", "chd"])
             .pick_file()?;
-        match open_bigfile(&file) {
+        match open_usa(&file) {
             Ok(_) => return Some(file),
             Err(e) => {
                 why = Some(format!(
@@ -144,13 +178,16 @@ fn ask() -> Option<PathBuf> {
 
 /// The system's picker, which `PrepareActivity.java` gets the answer of (`android_prepare`).
 #[cfg(target_os = "android")]
-fn ask() -> Option<PathBuf> {
-    crate::android_disc::ask()
+fn ask(why: Option<String>) -> Option<PathBuf> {
+    crate::android_disc::ask(why.as_deref().unwrap_or_default())
 }
 
 /// The page asks on a reload: there is nothing to wait for here.
 #[cfg(target_arch = "wasm32")]
-fn ask() -> Option<PathBuf> {
-    crate::web::need_disc("The files made from the disc are missing or out of date");
+fn ask(why: Option<String>) -> Option<PathBuf> {
+    crate::web::need_disc(
+        why.as_deref()
+            .unwrap_or("The files made from the disc are missing or out of date"),
+    );
     None
 }

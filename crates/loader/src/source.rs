@@ -439,12 +439,8 @@ impl Image {
         })
     }
 
-    /// FNV-1a of the header of `BIGFILE.BIG`, which tells discs apart.
     fn fingerprint(&mut self) -> io::Result<u64> {
-        let header = BigFile::read_header(&mut self.disc, self.big.start_sector)?;
-        Ok(header.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, &byte| {
-            (hash ^ byte as u64).wrapping_mul(0x100_0000_01b3)
-        }))
+        self.big.fingerprint(&mut self.disc)
     }
 
     fn extract(&mut self, need: Need, xnf: &Xnf) -> io::Result<Vec<u8>> {

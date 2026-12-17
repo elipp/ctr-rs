@@ -41,6 +41,15 @@ impl BigFile {
         Self::parse(&Self::read_header(disc, start_sector)?, start_sector)
     }
 
+    /// FNV-1a of the first 8 sectors of the file (its header: every subfile's place and size),
+    /// which tells releases of the game apart. Not a check of the rest of the disc.
+    pub fn fingerprint<R: Read + Seek>(&self, disc: &mut R) -> io::Result<u64> {
+        let header = Self::read_header(disc, self.start_sector)?;
+        Ok(header.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, &byte| {
+            (hash ^ byte as u64).wrapping_mul(0x100_0000_01b3)
+        }))
+    }
+
     /// The header region of the file that begins at `start_sector`, which [`BigFile::parse`]
     /// takes.
     pub fn read_header<R: Read + Seek>(disc: &mut R, start_sector: u32) -> io::Result<Vec<u8>> {

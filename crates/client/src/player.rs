@@ -118,7 +118,7 @@ fn place() -> String {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn read() -> Result<Option<String>, String> {
-    match std::fs::read_to_string(crate::paths::player_key()) {
+    match loader::fs::read_to_string(crate::paths::player_key()) {
         Ok(text) => Ok(Some(text)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("Could not read {}: {e}", place())),
@@ -137,7 +137,7 @@ fn write(text: &str) -> Result<(), String> {
     let path = crate::paths::player_key();
     let write = || -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+            loader::fs::create_dir_all(dir)?;
         }
         let temp = path.with_extension("key.new");
         let mut options = std::fs::OpenOptions::new();
@@ -148,7 +148,7 @@ fn write(text: &str) -> Result<(), String> {
         file.write_all(text.as_bytes())?;
         file.write_all(b"\n")?;
         file.sync_all()?;
-        std::fs::rename(&temp, &path)
+        loader::fs::rename(&temp, &path)
     };
     write().map_err(|e| format!("Could not save {}: {e}", place()))
 }

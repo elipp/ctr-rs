@@ -25,8 +25,9 @@ import java.io.File;
 public class PrepareActivity extends Activity {
     // The picked document: `fd` (Rust's from then on), or -1 and why it could not be opened.
     private static native void discPicked(int fd, String name, String error);
-    // Blocks until done: "" once all is made, or why the image should be asked for again.
-    private static native String prepare(String root);
+    // Blocks until done: "" once all is made, or why the image should be asked for again. The
+    // game's root is picked from the two folders as `paths.rs` picks it ("" for no external one).
+    private static native String prepare(String external, String internal);
     // The step `prepare` is at.
     private static native String status();
 
@@ -52,15 +53,16 @@ public class PrepareActivity extends Activity {
         if (disc != null) {
             handOverDisc(disc);
         }
-        // `paths.rs`: where GameActivity's `externalDataPath` (or `internalDataPath`) points.
-        File dir = getExternalFilesDir(null);
-        String root = (dir != null ? dir : getFilesDir()).getAbsolutePath();
+        // GameActivity's `externalDataPath` and `internalDataPath`.
+        File external = getExternalFilesDir(null);
+        String externalPath = external != null ? external.getAbsolutePath() : "";
+        String internalPath = getFilesDir().getAbsolutePath();
         // A stack as big as a native thread's: the 1 MB of a Java thread is too little for some
         // of what this runs.
         new Thread(null, () -> {
             String why;
             try {
-                why = prepare(root);
+                why = prepare(externalPath, internalPath);
             } catch (RuntimeException e) {
                 why = String.valueOf(e.getMessage());
             }

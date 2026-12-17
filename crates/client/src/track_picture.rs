@@ -261,12 +261,12 @@ mod store {
     }
 
     pub fn load(hash: u64) -> Option<Vec<u8>> {
-        std::fs::read(path(hash)).ok()
+        loader::fs::read(path(hash)).ok()
     }
 
     pub fn save(hash: u64, bytes: &[u8]) {
-        let result = std::fs::create_dir_all(crate::paths::track_pictures())
-            .and_then(|()| std::fs::write(path(hash), bytes));
+        let result = loader::fs::create_dir_all(crate::paths::track_pictures())
+            .and_then(|()| loader::fs::write(path(hash), bytes));
         if let Err(why) = result {
             bevy::log::warn!("could not keep the picture of the track: {why}");
         }

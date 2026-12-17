@@ -29,10 +29,16 @@ pub extern "system" fn Java_elipp_ctr_1rs_PrepareActivity_discPicked<'caller>(
 pub extern "system" fn Java_elipp_ctr_1rs_PrepareActivity_prepare<'caller>(
     mut env: EnvUnowned<'caller>,
     _class: JClass<'caller>,
-    root: JString<'caller>,
+    external: JString<'caller>,
+    internal: JString<'caller>,
 ) -> JString<'caller> {
     env.with_env(|env| -> jni::errors::Result<_> {
-        let why = client::android_prepare::run(PathBuf::from(root.to_string())).err();
+        // ("" when Android has no external folder for the app.)
+        let external = Some(external.to_string())
+            .filter(|e| !e.is_empty())
+            .map(PathBuf::from);
+        let internal = PathBuf::from(internal.to_string());
+        let why = client::android_prepare::run(external, internal).err();
         env.new_string(why.unwrap_or_default())
     })
     .resolve::<ThrowRuntimeExAndDefault>()

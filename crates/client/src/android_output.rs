@@ -23,6 +23,13 @@ pub fn redirect() {
         libc::dup2(file.as_raw_fd(), libc::STDOUT_FILENO);
         libc::dup2(file.as_raw_fd(), libc::STDERR_FILENO);
     }
+    if let Some(external) = crate::paths::unwritable_external() {
+        eprintln!(
+            "{} can't be written to: the game's files are in {} instead",
+            external.display(),
+            crate::paths::root().display()
+        );
+    }
 }
 
 fn create(path: &Path, last: &Path) -> Option<std::fs::File> {
@@ -31,4 +38,19 @@ fn create(path: &Path, last: &Path) -> Option<std::fs::File> {
         let _ = std::fs::create_dir_all(dir);
     }
     std::fs::File::create(path).ok()
+}
+
+/// What logs before Bevy's `LogPlugin` does, and instead of it in `PrepareActivity.java`'s process,
+/// which has no Bevy: stderr, filtered as `LogPlugin` does (`info`, ours, then `RUST_LOG`).
+pub fn early_logger() -> impl bevy::log::tracing::Subscriber + Send + Sync {
+    use bevy::log::tracing_subscriber::{EnvFilter, fmt};
+    fmt()
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .with_env_filter(EnvFilter::new(format!(
+            "info,{},{}",
+            crate::log_filter(),
+            std::env::var(EnvFilter::DEFAULT_ENV).unwrap_or_default()
+        )))
+        .finish()
 }

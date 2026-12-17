@@ -39,7 +39,7 @@ fn write(track: u32, bytes: &[u8]) {
     );
     let dir = crate::paths::recordings();
     let path = dir.join(name);
-    match std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, bytes)) {
+    match loader::fs::create_dir_all(&dir).and_then(|()| loader::fs::write(&path, bytes)) {
         Ok(()) => info!("race recorded: {} ({} bytes)", path.display(), bytes.len()),
         Err(e) => error!("race recording {}: {e}", path.display()),
     }
@@ -52,7 +52,7 @@ fn write(_track: u32, _bytes: &[u8]) {}
 /// Deletes all but the latest [`KEPT`]: the names sort by when they were made.
 #[cfg(not(target_arch = "wasm32"))]
 fn prune(dir: &std::path::Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = loader::fs::read_dir(dir) else {
         return;
     };
     let mut paths: Vec<_> = entries
@@ -62,7 +62,7 @@ fn prune(dir: &std::path::Path) {
     paths.sort();
     let excess = paths.len().saturating_sub(KEPT);
     for path in &paths[..excess] {
-        if let Err(e) = std::fs::remove_file(path) {
+        if let Err(e) = loader::fs::remove_file(path) {
             warn!("{}: {e}", path.display());
         }
     }

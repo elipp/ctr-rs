@@ -31,6 +31,14 @@ android {
         }
     }
 
+    // Compressed in the APK (about a third of its size), at the cost of the install unpacking it
+    // to disk: stored, as is the default from minSdk 23 on, it's mapped straight from the APK.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
