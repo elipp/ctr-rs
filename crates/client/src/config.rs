@@ -53,6 +53,7 @@
 //! (`suggest.rs`, which does not read the parser: nothing but the reader notices a miss).
 
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use bevy::light::cluster::{ClusterConfig, GlobalClusterSettings};
 use bevy::prelude::*;
@@ -204,7 +205,13 @@ impl Config {
         if cfg!(target_arch = "wasm32") {
             return Msaa::Off;
         }
-        match self.msaa {
+        let samples = sample_counts()
+            .iter()
+            .copied()
+            .filter(|&n| n <= self.msaa)
+            .max()
+            .unwrap_or(1);
+        match samples {
             2 => Msaa::Sample2,
             4 => Msaa::Sample4,
             _ => Msaa::Off,
@@ -548,6 +555,7 @@ pub struct ConfigPlugin;
 impl Plugin for ConfigPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ResolutionAsked>()
+            .add_systems(PreStartup, find_sample_counts)
             .add_systems(Startup, (no_gpu_clustering, recommended_relays))
             .add_systems(
                 Update,
@@ -581,6 +589,45 @@ fn new_camera_defaults(add: On<Add<Camera3d>>, config: Res<Config>, mut commands
         DebandDither::Disabled,
         ClusterConfig::None,
     ));
+}
+
+/// The multisample counts the GPU takes for what the cameras draw to (`find_sample_counts`): any
+/// other fails wgpu's validation, which Bevy quits the app over. WebGPU only promises 1 and 4.
+static SAMPLE_COUNTS: OnceLock<Vec<u8>> = OnceLock::new();
+
+/// Off only, until the renderer is there to ask.
+pub(crate) fn sample_counts() -> &'static [u8] {
+    SAMPLE_COUNTS.get().map_or(&[1], Vec::as_slice)
+}
+
+/// As wgpu validates a multisampled texture: by what the adapter says of the format only if the
+/// device has asked for that, or is below WebGPU anyway. The formats are Bevy's main texture
+/// (without HDR) and its depth.
+fn find_sample_counts(
+    device: Res<bevy::render::renderer::RenderDevice>,
+    adapter: Res<bevy::render::renderer::RenderAdapter>,
+) {
+    use bevy::render::render_resource::{DownlevelFlags, TextureFormat, WgpuFeatures};
+    let features = device.features();
+    let adapter_specific = features.contains(WgpuFeatures::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
+        || !adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(DownlevelFlags::WEBGPU_TEXTURE_FORMAT_SUPPORT);
+    let flags = |format: TextureFormat| {
+        if adapter_specific {
+            adapter.get_texture_format_features(format).flags
+        } else {
+            format.guaranteed_format_features(features).flags
+        }
+    };
+    let formats = [TextureFormat::Rgba8UnormSrgb, TextureFormat::Depth32Float];
+    let counts: Vec<u8> = [1, 2, 4]
+        .into_iter()
+        .filter(|&n| formats.iter().all(|&f| flags(f).sample_count_supported(n as u32)))
+        .collect();
+    info!("multisampling: {counts:?}x");
+    let _ = SAMPLE_COUNTS.set(counts);
 }
 
 /// Bevy clusters the lights on the GPU (compute passes and a readback, every frame, for every
@@ -772,7 +819,8 @@ fn apply(
                 if let Err(why) = config.save() {
                     toasts.write(refuse(why));
                 }
-                let text = match samples {
+                let text = match config.msaa().samples() as u8 {
+                    on if on != *samples => format!("This device can't do {samples}x multisampling"),
                     1 => "Multisampling off".to_string(),
                     samples => format!("Multisampling: {samples}x"),
                 };
