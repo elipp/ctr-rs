@@ -29,7 +29,10 @@ public class DiscActivity extends Activity {
         Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 // (The images have no MIME type of their own to filter by.)
-                .setType("*/*");
+                .setType("*/*")
+                // Hides Drive and the like, whose documents come as pipes or as file descriptors
+                // read through the provider app, which can fail partway.
+                .putExtra(Intent.EXTRA_LOCAL_ONLY, true);
         startActivityForResult(pick, PICK);
     }
 
