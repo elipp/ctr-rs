@@ -61,9 +61,21 @@ pub fn prepare() -> bool {
             true
         }
         Err(e) => {
-            progress!("Could not make the files of the disc: {e}");
+            progress!("{}", could_not_make("the files of the disc", &e));
             false
         }
+    }
+}
+
+/// What to tell the player when making `what` failed with `e`.
+pub(crate) fn could_not_make(what: &str, e: &std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::StorageFull {
+        tell!("{e}");
+        "There isn't enough free space to set up the game (it needs around 100 MB on top of the \
+         app itself). Free up some space and try again."
+            .to_string()
+    } else {
+        format!("Could not make {what}: {e}")
     }
 }
 

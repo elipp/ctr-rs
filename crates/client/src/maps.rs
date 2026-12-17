@@ -349,7 +349,7 @@ pub fn make_builtins() -> Vec<(u32, u64)> {
     match map::builtin::export(&image, &dir) {
         Ok(made) => progress!("Made {made} tracks in {}", dir.display()),
         Err(e) => {
-            progress!("Could not make the game's own tracks: {e}");
+            progress!("{}", crate::disc::could_not_make("the game's own tracks", &e));
             return Vec::new();
         }
     }
