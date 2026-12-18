@@ -1,5 +1,5 @@
-//! Records the build's version for `/version`: the nearest tag before the build's commit
-//! (`git describe --tags --abbrev=0`), and the commit's short sha when the commit is not the
+//! Records the build's version for `/version`: the nearest `v*` tag before the build's commit
+//! (other tags are free for anything else), and the commit's short sha when the commit is not the
 //! tag's. Without git, or a tag, there is the package's version only.
 //!
 //! On Windows it also puts `icon.png` in the executable, as its icon.
@@ -21,8 +21,8 @@ fn main() {
     }
     println!("cargo:rerun-if-changed=build.rs");
 
-    let tag = git(&["describe", "--tags", "--abbrev=0"]);
-    let exact = git(&["describe", "--tags", "--exact-match"]).is_some();
+    let tag = git(&["describe", "--tags", "--match", "v*", "--abbrev=0"]);
+    let exact = git(&["describe", "--tags", "--match", "v*", "--exact-match"]).is_some();
     let sha = git(&["rev-parse", "--short", "HEAD"]);
     let version = match (tag, sha) {
         (Some(tag), _) if exact => tag,
