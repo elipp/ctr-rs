@@ -761,6 +761,7 @@ pub(crate) fn setup(
         // y up, and the figures hang `DEPTH` pixels in front of it.
         commands.spawn((
             OverlayCamera,
+            crate::screenshot::FiguresCamera,
             // Not pixelated with the scene (`crate::pixel`).
             crate::pixel::OnWindow,
             Camera3d::default(),

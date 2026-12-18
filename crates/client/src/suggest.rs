@@ -401,6 +401,7 @@ pub(crate) const COMMANDS: &[Spec] = &[
     ),
     leaf("version", "Show the version of this build"),
     leaf("crashlog", "Copy the last crash log to the clipboard"),
+    leaf("screenshot", "Save the screen without the HUD"),
     node(
         "help",
         "Open the help box",
@@ -717,6 +718,7 @@ mod tests {
                 "config",
                 "version",
                 "crashlog",
+                "screenshot",
                 "help",
                 "clear",
                 "net",

@@ -200,6 +200,8 @@ pub enum Action {
     Version,
     /// Copy `last-crash.log` to the clipboard (`crash.rs`).
     CopyCrashLog,
+    /// Save the window without the HUD as a PNG (`screenshot.rs`).
+    Screenshot,
     /// Open the help box (`help.rs`), at that page or the welcome.
     Help(Option<crate::help::Page>),
     /// Print the player key (`player.rs`).
@@ -395,6 +397,8 @@ impl Action {
             "version" => Err("Usage: /version".into()),
             "crashlog" if rest.is_empty() => Ok(Action::CopyCrashLog),
             "crashlog" => Err("Usage: /crashlog".into()),
+            "screenshot" if rest.is_empty() => Ok(Action::Screenshot),
+            "screenshot" => Err("Usage: /screenshot".into()),
             "help" if rest.is_empty() => Ok(Action::Help(None)),
             "help" => crate::help::Page::ALL
                 .into_iter()
@@ -2211,6 +2215,7 @@ mod tests {
         assert!(Action::parse("config set msaa 8").is_err());
         assert!(matches!(Action::parse("version"), Ok(Action::Version)));
         assert!(matches!(Action::parse("crashlog"), Ok(Action::CopyCrashLog)));
+        assert!(matches!(Action::parse("screenshot"), Ok(Action::Screenshot)));
         assert!(matches!(Action::parse("score key export"), Ok(Action::ScoreKeyExport)));
         assert!(matches!(Action::parse("score key import ab12"), Ok(Action::ScoreKeyImport(k)) if k == "ab12"));
         assert!(Action::parse("score key import").is_err());

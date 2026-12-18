@@ -734,6 +734,7 @@ pub(super) fn run(
             | Action::Track(_)
             | Action::Version
             | Action::CopyCrashLog
+            | Action::Screenshot
             | Action::Help(_)
             | Action::ScoreKeyExport
             | Action::ScoreKeyImport(_)
