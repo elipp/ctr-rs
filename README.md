@@ -2,18 +2,18 @@
 
 ctr-rs is an online-focused reimplementation of Crash Team Racing (PS1, 1999), written in Rust.
 
-## What's here
+[Try it in the browser!](https://elipp.github.io/ctr-rs/play/) 
 
-- **Exact, reference-checked physics** - Kart physics/collision follow the original tick for tick. We check them against the C decompilation, [ctr-native](https://github.com/CTR-tools/ctr-native). The weapons, crates and the level's objects follow the original closely.
-- **Truly native performance, framerates/aspect ratio** - The original look definitely has its own charm to it, but the reimplementation has no need for [PGXP](https://github.com/libretro/beetle-psx-libretro/tree/master/pgxp) or other (awesome) emulator hacks, since we have full-precision vertices and a real depth buffer.
+## Features
+
+- **Exact, reference-checked physics** - Kart physics/collision follow the original tick for tick. We check them against the C decompilation, [ctr-native](https://github.com/CTR-tools/ctr-native).
+- **Any resolution, any framerate and aspect ratio** 
 - **Cross-platform** - The project runs and builds on any system that Rust builds on, on the browser too, and on Android (beta)!
-- **Hassle-free online play** - No patched ROMs, emulator builds or launchers required.
+- **Hassle-free multiplayer with online crossplay or split screen** - No patched ROMs, emulators, launchers or port forwarding hassle required. You can even join lobbies with split-screen!
 - **Peer-to-peer networking** - Players are directly connected to each other over [QUIC](https://en.wikipedia.org/wiki/QUIC), using [iroh](https://github.com/n0-computer/iroh).
-- **No network setup** - No port forwarding, DMZ or dedicated servers. Connections punch through NAT automatically, and fall back to a relay when they can't.
-- **30 Hz simulation, hi-FPS rendering** - The game state advances at the original's 30 ticks/s, independent of the rendering frame rate.
 - **Custom tracks** - Just drag and drop an `.xdelta` (from e.g. [CTR Custom Tracks](https://ctrcustomtracks.com)) to the client window, and immediately play them with your friends.
 
-## What's not here (not currently planned)
+## Currently not planned
 
 - **Adventure mode**
 - **Battle mode**
@@ -47,6 +47,10 @@ SDL_GAMECONTROLLERCONFIG='030000005e0400008e02000014010000,Xbox 360 Controller,a
 ```
 
 Often the database has your pad under a slightly different UUID (another driver version: the last 8 digits), and its line works as it is with your UUID put in. Otherwise, you can use [SDL2 Gamepad Tool](https://generalarcade.com/gamepadtool/) to create that env variable from button presses.
+
+## Feature showcase video
+
+[![CTR-rs: Feature showcase (CTR Rust PC Port)](https://img.youtube.com/vi/f9qvbwAwH_Y/maxresdefault.jpg)](https://www.youtube.com/watch?v=f9qvbwAwH_Y)
 
 ## Running the tests
 
