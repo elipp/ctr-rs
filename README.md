@@ -4,8 +4,6 @@ ctr-rs is an online-focused reimplementation of Crash Team Racing (PS1, 1999), w
 
 [Try it in the browser!](https://elipp.github.io/ctr-rs/play/) 
 
-[![CTR-rs: Feature showcase (CTR Rust PC Port)](https://img.youtube.com/vi/f9qvbwAwH_Y/maxresdefault.jpg)](https://www.youtube.com/watch?v=f9qvbwAwH_Y)
-
 ## Features
 
 - **Exact, reference-checked physics** - Kart physics/collision follow the original tick for tick. We check them against the C decompilation, [ctr-native](https://github.com/CTR-tools/ctr-native).
@@ -49,6 +47,10 @@ SDL_GAMECONTROLLERCONFIG='030000005e0400008e02000014010000,Xbox 360 Controller,a
 ```
 
 Often the database has your pad under a slightly different UUID (another driver version: the last 8 digits), and its line works as it is with your UUID put in. Otherwise, you can use [SDL2 Gamepad Tool](https://generalarcade.com/gamepadtool/) to create that env variable from button presses.
+
+## Feature showcase video
+
+[![CTR-rs: Feature showcase (CTR Rust PC Port)](https://img.youtube.com/vi/f9qvbwAwH_Y/maxresdefault.jpg)](https://www.youtube.com/watch?v=f9qvbwAwH_Y)
 
 ## Running the tests
 
