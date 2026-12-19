@@ -32,23 +32,7 @@ There is an Android build too, in **beta**. It has on-screen buttons, which hide
 
 The client has no command line options. `C` opens the racer menu, `Escape` the menu (which has the tracks), and `Enter` opens the in-game console for `/` commands and chat.
 
-### Troubleshooting controllers
-
-Pads are read with the [SDL controller database](https://github.com/mdqinc/SDL_GameControllerDB) (via [gilrs](https://gitlab.com/gilrs-project/gilrs)). That should cover most common pads, but using an unknown pad causes a warning like this to show up in the game console:
-
-```
-gilrs::gamepad: No mapping found for UUID 03000000-5e04-0000-8e02-000014010000, Default mapping will be used.
-```
-
-You can map it yourself with `SDL_GAMECONTROLLERCONFIG`: one line per pad, starting with that UUID without the dashes, then a name, the buttons and axes, and the platform (`Mac OS X`, `Linux` or `Windows`):
-
-```
-SDL_GAMECONTROLLERCONFIG='030000005e0400008e02000014010000,Xbox 360 Controller,a:b0,b:b1,back:b9,dpdown:b12,dpleft:b13,dpright:b14,dpup:b11,guide:b10,leftshoulder:b4,leftstick:b6,lefttrigger:a2,leftx:a0,lefty:a1~,rightshoulder:b5,rightstick:b7,righttrigger:a5,rightx:a3,righty:a4~,start:b8,x:b2,y:b3,platform:Mac OS X,'
-```
-
-Often the database has your pad under a slightly different UUID (another driver version: the last 8 digits), and its line works as it is with your UUID put in. Otherwise, you can use [SDL2 Gamepad Tool](https://generalarcade.com/gamepadtool/) to create that env variable from button presses.
-
-## Feature showcase video
+## (a very incomplete) Feature showcase video
 
 [![CTR-rs: Feature showcase (CTR Rust PC Port)](https://img.youtube.com/vi/f9qvbwAwH_Y/maxresdefault.jpg)](https://www.youtube.com/watch?v=f9qvbwAwH_Y)
 
@@ -74,6 +58,25 @@ git -C reference/ctr-native checkout "$(cat docs/ctr-native.rev)"
 ```
 
 Another commit of ctr-native may not match what the tests expect (they fail to link, or differ by a field), so bump `docs/ctr-native.rev` together with the tests that need it. Run `cargo test --workspace -- --nocapture 2>&1 | grep -i skipping` to see which tests skipped. CI has no disc, so it skips those tests (`--skip needs_disc`); it checks out ctr-native and sets `CTR_REQUIRE_REFERENCE`, which makes a test that finds no reference fail instead of skipping.
+
+## Troubleshooting
+
+### Gamepads/controllers
+
+Pads are read with the [SDL controller database](https://github.com/mdqinc/SDL_GameControllerDB) (via [gilrs](https://gitlab.com/gilrs-project/gilrs)). That should cover most common pads, but using an unknown pad causes a warning like this to show up in the game console:
+
+```
+gilrs::gamepad: No mapping found for UUID 03000000-5e04-0000-8e02-000014010000, Default mapping will be used.
+```
+
+You can map it yourself with `SDL_GAMECONTROLLERCONFIG`: one line per pad, starting with that UUID without the dashes, then a name, the buttons and axes, and the platform (`Mac OS X`, `Linux` or `Windows`):
+
+```
+SDL_GAMECONTROLLERCONFIG='030000005e0400008e02000014010000,Xbox 360 Controller,a:b0,b:b1,back:b9,dpdown:b12,dpleft:b13,dpright:b14,dpup:b11,guide:b10,leftshoulder:b4,leftstick:b6,lefttrigger:a2,leftx:a0,lefty:a1~,rightshoulder:b5,rightstick:b7,righttrigger:a5,rightx:a3,righty:a4~,start:b8,x:b2,y:b3,platform:Mac OS X,'
+```
+
+Often the database has your pad under a slightly different UUID (another driver version: the last 8 digits), and its line works as it is with your UUID put in. Otherwise, you can use [SDL2 Gamepad Tool](https://generalarcade.com/gamepadtool/) to create that env variable from button presses.
+
 
 ## Prior work
 
