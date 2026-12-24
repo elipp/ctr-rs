@@ -196,7 +196,12 @@ impl Plugin for LapsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<FreeBests>().add_systems(
             Update,
-            (show, (show_bests, (free_relic, free_stars)).chain())
+            // (`free_stars` before the HUD's elements are despawned: it queues commands on one of
+            // them, which panic if the despawn is applied first.)
+            (
+                show,
+                (show_bests, (free_relic, free_stars.before(crate::hud_view::target))).chain(),
+            )
                 .distributive_run_if(crate::drive::driving),
         );
     }

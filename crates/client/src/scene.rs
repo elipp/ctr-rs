@@ -63,6 +63,39 @@ pub(crate) struct Picked {
     track: Option<u32>,
 }
 
+/// What `/debug level` asked for, until [`rebuild_asked`] has built the scene with it.
+#[derive(Resource, Default)]
+pub(crate) struct RebuildAsked(Vec<command::MeshSetting>);
+
+/// Builds the scene again as `/debug level` asked. In [`LevelChange`] for the reason that
+/// [`switch_level`] is: despawning the scene in the middle of `Update` would panic the commands
+/// that are queued on it.
+pub(crate) fn rebuild_asked(world: &mut World) {
+    use command::MeshSetting;
+    if world.resource::<RebuildAsked>().0.is_empty()
+        || world.contains_resource::<crate::loading::Loading>()
+    {
+        return;
+    }
+    let asked = std::mem::take(&mut world.resource_mut::<RebuildAsked>().0);
+    let mut mesh = world.resource_mut::<MeshOptions>();
+    for setting in asked {
+        match setting {
+            MeshSetting::Hidden(on) => mesh.hidden = on,
+            MeshSetting::Cull(on) => mesh.cull = on,
+            MeshSetting::LowColors(low) => mesh.low = low,
+            MeshSetting::CrateFixup(on) => mesh.crate_fixup = on,
+        }
+    }
+    // (A race or the podium may have come up since it was asked: the next level built has it.)
+    let mode = *world.resource::<State<Mode>>().get();
+    if mode == Mode::Podium || world.resource::<crate::race_on::RaceOn>().newest().is_some() {
+        return;
+    }
+    rebuild_scene(world, mode);
+    world.write_message(toast::Toast::new("Level rebuilt", 2000));
+}
+
 /// Keeps what `/character` and `/track` ask for, for [`switch_level`].
 pub(crate) fn keep_picks(
     mut actions: MessageReader<command::Action>,
@@ -292,9 +325,9 @@ pub(crate) fn switch_mode(
     mode: Res<State<Mode>>,
     mut next: ResMut<NextState<Mode>>,
     mut toasts: MessageWriter<toast::Toast>,
-    mut commands: Commands,
+    mut rebuild: ResMut<RebuildAsked>,
 ) {
-    use command::{Action, MeshSetting};
+    use command::Action;
     let refuse = |toasts: &mut MessageWriter<toast::Toast>, why: &str| {
         toasts.write(toast::Toast::error(why, 2500));
     };
@@ -340,18 +373,7 @@ pub(crate) fn switch_mode(
             ));
             continue;
         };
-        commands.queue(move |world: &mut World| {
-            let mut mesh = world.resource_mut::<MeshOptions>();
-            match setting {
-                MeshSetting::Hidden(on) => mesh.hidden = on,
-                MeshSetting::Cull(on) => mesh.cull = on,
-                MeshSetting::LowColors(low) => mesh.low = low,
-                MeshSetting::CrateFixup(on) => mesh.crate_fixup = on,
-            }
-            let mode = *world.resource::<State<Mode>>().get();
-            rebuild_scene(world, mode);
-            world.write_message(toast::Toast::new("Level rebuilt", 2000));
-        });
+        rebuild.0.push(setting);
     }
 }
 

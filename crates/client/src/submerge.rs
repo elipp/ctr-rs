@@ -38,6 +38,12 @@ struct Half {
 #[derive(Component, Default)]
 pub struct Submerged(Vec<Twin>);
 
+impl Submerged {
+    pub(crate) fn halves(&self) -> impl Iterator<Item = Entity> + '_ {
+        self.0.iter().flat_map(|twin| [twin.over.entity, twin.under.entity])
+    }
+}
+
 fn part_of(mesh: &Mesh) -> Option<MeshPart> {
     let positions = match mesh.attribute(Mesh::ATTRIBUTE_POSITION)? {
         VertexAttributeValues::Float32x3(v) => v.clone(),

@@ -790,10 +790,13 @@ impl KartBuilder<'_, '_> {
             &mut self.subtract_materials,
             &mut self.wheel_materials,
         );
-        self.commands.entity(root).insert(Body {
-            character: kit.character,
-            layer,
-        });
+        self.commands
+            .entity(root)
+            .remove::<crate::submerge::Submerged>()
+            .insert(Body {
+                character: kit.character,
+                layer,
+            });
         self.occluders(root, layer, &parts, base);
     }
 }
@@ -803,12 +806,19 @@ impl KartBuilder<'_, '_> {
 /// later at most.
 pub fn follow_racer(
     sim: Res<crate::props::Sim>,
-    karts: Query<(Entity, &KartSlot, &Body, &KartRig, &Children)>,
+    karts: Query<(
+        Entity,
+        &KartSlot,
+        &Body,
+        &KartRig,
+        &Children,
+        Option<&crate::submerge::Submerged>,
+    )>,
     meshes: Query<&Mesh3d>,
     wheels: Query<(Entity, &crate::wheels::Wheels)>,
     mut builder: KartBuilder,
 ) {
-    for (root, slot, body, rig, children) in &karts {
+    for (root, slot, body, rig, children, submerged) in &karts {
         let Some(kart) = sim.race.karts.get(slot.0) else {
             continue;
         };
@@ -825,7 +835,9 @@ pub fn follow_racer(
         let old_wheels = (wheels.iter())
             .filter(|(_, wheels)| wheels.kart == root)
             .map(|(entity, _)| entity);
-        let old = parts.chain(old_wheels).collect();
+        // (The old body's halves in the water, which are made again from the new one's parts.)
+        let halves = submerged.into_iter().flat_map(|submerged| submerged.halves());
+        let old = parts.chain(old_wheels).chain(halves).collect();
         let kit = builder.kit(character);
         builder.rebody(root, body.layer, &kit, old);
     }
