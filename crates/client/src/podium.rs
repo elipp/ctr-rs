@@ -802,7 +802,7 @@ fn names(
             node: &mut node,
             visibility: &mut visibility,
         };
-        plate.show(shown, &mut texts, &ui);
+        plate.show(shown, &mut texts, ui.0);
     }
 }
 

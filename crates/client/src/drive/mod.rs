@@ -234,7 +234,12 @@ impl Plugin for DrivePlugin {
                     crate::skid::update.after(crate::kart::show),
                     crate::mask::update.after(crate::kart::show),
                     crate::shield::update.after(crate::kart::show).after(chase),
-                    crate::names::overhead.after(crate::kart::show).after(chase),
+                    // (After whatever despawns the canvases its plates go in.)
+                    crate::names::overhead
+                        .after(crate::kart::show)
+                        .after(chase_extra)
+                        .after(split::sync)
+                        .after(crate::hud_view::target),
                 )
                     .run_if(driving),
             )
