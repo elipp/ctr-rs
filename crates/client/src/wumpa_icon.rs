@@ -344,14 +344,9 @@ fn fly(
             && let Some((_, kart)) = karts.iter().find(|(k, _)| k.0 == slot)
             && let Ok(at) = camera.world_to_viewport(camera_transform, kart.translation)
         {
-            // (The camera draws into a part of the picture of the scene, which may be smaller
-            // than the window; the node is in the player's part of the window.)
-            let origin = camera
-                .viewport
-                .as_ref()
-                .map_or(Vec2::ZERO, |v| v.physical_position.as_vec2() / screen.scale_factor);
-            // (In the window's logical pixels, as the rest of the flight.)
-            flight.start = screen.to_window(origin + at)
+            // (In the window's logical pixels, as the rest of the flight; the node is in the
+            // player's part of the window.)
+            flight.start = screen.to_window(at)
                 - rect.min
                 - Vec2::new(0.0, START_LIFT * pixel.y);
         }
