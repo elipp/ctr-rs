@@ -387,6 +387,11 @@ pub(crate) const COMMANDS: &[Spec] = &[
                         leaf("off", "Ask nothing of the server"),
                     ],
                 ),
+                takes(
+                    "kick-after",
+                    "Kick unresponsive players from races you host",
+                    "<3 to 60 seconds>|off",
+                ),
                 node(
                     "volume",
                     "Music, effects and voices",

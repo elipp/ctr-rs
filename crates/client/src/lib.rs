@@ -49,6 +49,8 @@ pub mod android_pad;
 #[cfg(target_os = "android")]
 pub mod android_prepare;
 #[cfg(target_os = "android")]
+mod android_wifi;
+#[cfg(target_os = "android")]
 mod touch_pad;
 mod accordion;
 mod animation;
@@ -321,7 +323,11 @@ pub fn run() {
         },
     );
     #[cfg(target_os = "android")]
-    app.add_plugins((android_pad::AndroidPadPlugin, touch_pad::TouchPadPlugin));
+    app.add_plugins((
+        android_pad::AndroidPadPlugin,
+        android_wifi::AndroidWifiPlugin,
+        touch_pad::TouchPadPlugin,
+    ));
     scene::stage("main: default plugins added");
     app.world_mut()
         .resource_mut::<bevy::app::MainScheduleOrder>()

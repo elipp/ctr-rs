@@ -7,7 +7,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use iroh::endpoint::{Connection, ConnectionError};
 use iroh::{Endpoint, EndpointAddr, EndpointId};
-use n0_future::time::Instant;
+use n0_future::time::{Instant, MissedTickBehavior, interval};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::wire::Message;
@@ -88,6 +88,7 @@ pub(crate) fn listen(
     from: EndpointId,
     heard: UnboundedSender<(EndpointId, Heard)>,
 ) {
+    n0_future::task::spawn(watch(connection.clone(), from));
     n0_future::task::spawn(async move {
         loop {
             let message = tokio::select! {
@@ -137,6 +138,70 @@ pub(crate) fn listen(
             }
         }
     });
+}
+
+/// How long nothing has to come for [`watch`] to log it: longer than [`KEEP_ALIVE`](crate::KEEP_ALIVE),
+/// which has packets coming on a connection nobody uses.
+const SILENCE: Duration = Duration::from_secs(4);
+
+/// Logs what becomes of a connection until it closes: the way it goes (direct or by the relay),
+/// when packets stop coming and come again, and why it closed. A task of its own, as [`listen`]
+/// is busy for as long as a map takes to come.
+async fn watch(connection: Connection, from: EndpointId) {
+    let what = if connection.alpn() == MESH_ALPN { "race link" } else { "lobby connection" };
+    let who = from.fmt_short();
+    let mut timer = interval(Duration::from_secs(1));
+    timer.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    // Every packet counts, QUIC's own too.
+    let mut received = connection.stats().udp_rx.datagrams;
+    let mut last_received = Instant::now();
+    let mut last_tick = Instant::now();
+    let mut silent = false;
+    let mut route = "no path yet";
+    let mut rtt = Duration::ZERO;
+    let why = loop {
+        tokio::select! {
+            why = connection.closed() => break why,
+            _ = timer.tick() => {}
+        }
+        let now = Instant::now();
+        let stopped = now.duration_since(last_tick);
+        last_tick = now;
+        if stopped >= SILENCE {
+            // Not the network's doing: the system froze the app, or the thread was held up.
+            tracing::warn!("{what} to {who}: our own network thread did not run for {:.1} s", stopped.as_secs_f32());
+        }
+        let count = connection.stats().udp_rx.datagrams;
+        let quiet = now.duration_since(last_received);
+        if count != received {
+            if silent {
+                tracing::warn!("{what} to {who}: packets come again after {:.1} s ({route})", quiet.as_secs_f32());
+            }
+            (received, last_received, silent) = (count, now, false);
+        } else if !silent && quiet >= SILENCE {
+            silent = true;
+            tracing::warn!("{what} to {who}: no packets for {:.1} s ({route})", quiet.as_secs_f32());
+        }
+        let paths = connection.paths();
+        if let Some(path) = paths.iter().find(|path| path.is_selected()) {
+            rtt = path.rtt();
+            let way = if path.is_relay() { "relay" } else { "direct" };
+            if way != route {
+                tracing::info!("{what} to {who}: {route} -> {way}, rtt {} ms", rtt.as_millis());
+                route = way;
+            }
+        }
+    };
+    let text = format!(
+        "{what} to {who} closed: {why} ({route}, last rtt {} ms, last packet {:.1} s ago)",
+        rtt.as_millis(),
+        last_received.elapsed().as_secs_f32(),
+    );
+    match why {
+        // Somebody meant it.
+        ConnectionError::ApplicationClosed(_) | ConnectionError::LocallyClosed => tracing::info!("{text}"),
+        _ => tracing::warn!("{text}"),
+    }
 }
 
 /// Connects the link to a player of the roster, trying for a while: it may not be listening yet.

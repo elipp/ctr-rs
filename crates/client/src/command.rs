@@ -157,7 +157,7 @@ pub enum Action {
     /// (Debug) Set our wumpa count, clamped to what a kart can hold.
     DebugSetWumpa(u8),
     /// (Debug) Freeze this client for that long, online only: the others wait for it, and the
-    /// host removes it after `net::KICK_AFTER`.
+    /// host removes it after its `/config set kick-after`.
     DebugStall(std::time::Duration),
     /// (Debug) Hold back the pads of the others that come to this client that long (`None` to
     /// stop): see `lobby/lag.rs`.
@@ -2204,6 +2204,15 @@ mod tests {
         ));
         assert!(Action::parse("config set fps-max fast").is_err());
         assert!(Action::parse("config set fps-max -1").is_err());
+        for (value, seconds) in [("3", 3), ("60", 60), ("off", 0)] {
+            assert!(matches!(
+                Action::parse(&format!("config set kick-after {value}")),
+                Ok(Action::SetConfig(crate::config::Setting::KickAfter(s))) if s == seconds
+            ));
+        }
+        for value in ["", "0", "2", "61", "never"] {
+            assert!(Action::parse(&format!("config set kick-after {value}")).is_err());
+        }
         assert!(matches!(
             Action::parse("config set msaa off"),
             Ok(Action::SetConfig(crate::config::Setting::Msaa(1)))

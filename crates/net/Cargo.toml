@@ -16,4 +16,5 @@ race = { path = "../race" }
 vehicle = { path = "../vehicle" }
 realm-proto = { path = "../realm-proto" }
 score = { path = "../score" }
+tracing = "0.1.44"
 tokio = { version = "1.54", features = ["rt", "sync", "macros", "time"] }

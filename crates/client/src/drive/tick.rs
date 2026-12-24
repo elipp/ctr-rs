@@ -344,7 +344,7 @@ pub(super) fn drive_tick(
         net.buffered += (buffered - net.buffered) * BUFFERED_SMOOTHING;
     }
     if !late.is_empty() {
-        // (The host removes a player that stays silent: see `net::KICK_AFTER`.) A spectator
+        // (The host removes a player that stays silent: see `net::set_kick_after`.) A spectator
         // (or a finished player) waits a tick now and then; it says so when it is as late as a
         // player would wait.
         let quiet = if watches { MAX_LEAD } else { 0 };

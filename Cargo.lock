@@ -5629,6 +5629,7 @@ dependencies = [
  "realm-proto",
  "score",
  "tokio",
+ "tracing",
  "vehicle",
 ]
 

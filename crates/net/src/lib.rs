@@ -40,7 +40,7 @@ pub use realm_proto::is_name_char as is_lobby_name_char;
 pub use ticket::Ticket;
 pub use wire::{Countdown, LobbyBots, Pad, RetailBots, Rules, Score, Standings, Tick};
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 #[cfg(not(target_arch = "wasm32"))]
@@ -210,10 +210,39 @@ pub const CHARACTERS: u8 = 16;
 /// not read.
 pub const MAX_BLOB: usize = 32 << 20;
 
-/// How long the host waits for a new pad of a player in a race before it removes them. The
-/// others wait for the player from 2 seconds on (the game's `MAX_LEAD`), so it is up to 6 seconds
-/// of that.
-pub const KICK_AFTER: Duration = Duration::from_secs(8);
+/// How many seconds the host waits for a new pad of a player in a race before it removes them,
+/// unless [`set_kick_after`] says otherwise. The others wait for the player from 2 seconds on (the
+/// game's `MAX_LEAD`), so it is up to 6 seconds of that.
+pub const KICK_AFTER_DEFAULT: u32 = 8;
+
+/// What [`set_kick_after`] takes, besides 0. Less than the least would remove players for the lag
+/// that `MAX_LEAD` is there to ride out.
+pub const KICK_AFTER_RANGE: std::ops::RangeInclusive<u32> = 3..=60;
+
+static KICK_AFTER: AtomicU32 = AtomicU32::new(KICK_AFTER_DEFAULT);
+
+/// Sets how many seconds a player's pads may stay away in the races we host before we remove the
+/// player, 0 for however long. It holds at once, in a race too, but not in a match's lobby
+/// (quick play), whose host is nobody's choice: that keeps [`KICK_AFTER_DEFAULT`].
+///
+/// A connection that hears nothing at all closes after [`IDLE_TIMEOUT`] whatever this is: a longer
+/// wait is only for a game that hangs while its network thread goes on.
+pub fn set_kick_after(seconds: u32) {
+    let seconds = match seconds {
+        0 => 0,
+        // (A config written by hand can say anything.)
+        s => s.clamp(*KICK_AFTER_RANGE.start(), *KICK_AFTER_RANGE.end()),
+    };
+    KICK_AFTER.store(seconds, Ordering::Relaxed);
+}
+
+/// What [`set_kick_after`] set, `None` for never.
+fn kick_after() -> Option<Duration> {
+    match KICK_AFTER.load(Ordering::Relaxed) {
+        0 => None,
+        s => Some(Duration::from_secs(s.into())),
+    }
+}
 
 /// The code that the host closes the connection of a player it removes with.
 const KICKED: u32 = 1;

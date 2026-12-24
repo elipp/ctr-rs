@@ -22,8 +22,8 @@ use crate::realm::Publisher;
 use crate::transfers::{Transfer, Verdict};
 use crate::wire::{Countdown, Message, PING_SECONDS};
 use crate::{
-    ALPN, Command, RetailBots, Error, NOT_NOW, Event, Io, KICK_AFTER, KICKED, MAX_BLOB, MAX_PLAYERS, MESH_ALPN, PeerInfo, Player,
-    Public, RateLimit, Tick, Ticket, clean_chat, clean_nick,
+    ALPN, Command, RetailBots, Error, NOT_NOW, Event, Io, KICK_AFTER_DEFAULT, KICKED, MAX_BLOB, MAX_PLAYERS, MESH_ALPN, PeerInfo, Player,
+    Public, RateLimit, Tick, Ticket, clean_chat, clean_nick, kick_after,
 };
 
 /// What a lobby of a match says to whatever only a host could otherwise do.
@@ -1245,11 +1245,8 @@ pub(crate) async fn run(
                         && host_connection.as_ref().is_some_and(|c| c.stable_id() == closed)
                     {
                         if code == Some(KICKED) {
-                            return Err(format!(
-                                "the host removed you: nothing came from you for {} seconds. \
-                                 You can join the lobby again, but not this race",
-                                KICK_AFTER.as_secs()
-                            ).into());
+                            return Err("the host removed you: nothing came from you for too long. \
+                                 You can join the lobby again, but not this race".into());
                         }
                         // A race has the host to settle the pads of whoever leaves it: it cannot
                         // go on without one (yet), so it is stopped, as if the host had.
@@ -1355,6 +1352,10 @@ pub(crate) async fn run(
                 if let Some(host) = &mut host
                     && host.racing
                     && !paused
+                    && let Some(limit) = match matchmade {
+                        Some(_) => Some(Duration::from_secs(KICK_AFTER_DEFAULT.into())),
+                        None => kick_after(),
+                    }
                 {
                     let own = links.values().next().map(|link| link.sender.tick());
                     let heard: Vec<(EndpointId, Tick, Instant)> = links
@@ -1363,7 +1364,7 @@ pub(crate) async fn run(
                         .filter(|(id, _)| plan.as_ref().is_none_or(|plan| !plan.is_spectator(**id)))
                         .map(|(&id, link)| (id, link.receiver.next(), link.advanced))
                         .collect();
-                    let silent = own.map_or_else(Vec::new, |own| stalled(own, &heard, Instant::now()));
+                    let silent = own.map_or_else(Vec::new, |own| stalled(own, &heard, Instant::now(), limit));
                     for id in silent {
                         // Closing the connection is what a player leaving does: the rest follows
                         // from `Heard::Closed`. (The link goes now, or the next tick would do this
@@ -1378,7 +1379,7 @@ pub(crate) async fn run(
                         };
                         let text = format!(
                             "{who} was removed from the race: nothing came from them for {} seconds",
-                            KICK_AFTER.as_secs()
+                            limit.as_secs()
                         );
                         for other in host.guests.iter().filter(|g| g.id != id) {
                             let _ = send_reliably(&other.connection, &Message::Announce { text: text.clone() }).await;

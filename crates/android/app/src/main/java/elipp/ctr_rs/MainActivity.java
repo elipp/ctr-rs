@@ -2,6 +2,8 @@ package elipp.ctr_rs;
 
 import android.content.Intent;
 import android.hardware.input.InputManager;
+import android.net.wifi.WifiManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.Display;
@@ -34,6 +36,7 @@ public class MainActivity extends GameActivity implements InputManager.InputDevi
     private static native void keyboardInset(int bottom);
 
     private InputManager inputManager;
+    private WifiManager.WifiLock wifiLock;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -56,6 +59,33 @@ public class MainActivity extends GameActivity implements InputManager.InputDevi
     public void showCrash(String log) {
         startActivity(new Intent(this, CrashActivity.class).putExtra(CrashActivity.LOG, log));
         finish();
+    }
+
+    // From the game's thread (`android_wifi.rs`): on while in a lobby. Low latency is what turns
+    // the radio's power saving off, and holds only with the app in front and the screen on.
+    @SuppressWarnings("deprecation")
+    public synchronized void holdWifi(boolean on) {
+        if (wifiLock == null) {
+            if (!on) {
+                return;
+            }
+            WifiManager wifi =
+                    (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+            if (wifi == null) {
+                return;
+            }
+            int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                    : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+            wifiLock = wifi.createWifiLock(mode, "ctr:lobby");
+            wifiLock.setReferenceCounted(false);
+        }
+        if (on) {
+            wifiLock.acquire();
+        } else {
+            wifiLock.release();
+        }
+        Log.i("ctr", "Wi-Fi lock " + (on ? "held" : "released"));
     }
 
     // Without a preference the phone lowers the refresh rate for us (to 60 Hz on one that is at
@@ -83,6 +113,7 @@ public class MainActivity extends GameActivity implements InputManager.InputDevi
     @Override
     protected void onDestroy() {
         inputManager.unregisterInputDeviceListener(this);
+        holdWifi(false);
         super.onDestroy();
     }
 
