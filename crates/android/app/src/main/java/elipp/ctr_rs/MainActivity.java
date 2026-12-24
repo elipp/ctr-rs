@@ -61,10 +61,23 @@ public class MainActivity extends GameActivity implements InputManager.InputDevi
         finish();
     }
 
-    // From the game's thread (`android_wifi.rs`): on while in a lobby. Low latency is what turns
-    // the radio's power saving off, and holds only with the app in front and the screen on.
+    // From the game's thread (`android_lobby.rs`), when we enter a lobby or leave it.
+    public void inLobby(boolean in) {
+        holdWifi(in);
+        // (Only the UI thread may touch the window.)
+        runOnUiThread(() -> {
+            if (in) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            } else {
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
+        });
+    }
+
+    // Low latency is what turns the radio's power saving off, and holds only with the app in
+    // front and the screen on.
     @SuppressWarnings("deprecation")
-    public synchronized void holdWifi(boolean on) {
+    private synchronized void holdWifi(boolean on) {
         if (wifiLock == null) {
             if (!on) {
                 return;

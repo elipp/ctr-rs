@@ -49,7 +49,7 @@ pub mod android_pad;
 #[cfg(target_os = "android")]
 pub mod android_prepare;
 #[cfg(target_os = "android")]
-mod android_wifi;
+mod android_lobby;
 #[cfg(target_os = "android")]
 mod touch_pad;
 mod accordion;
@@ -325,7 +325,7 @@ pub fn run() {
     #[cfg(target_os = "android")]
     app.add_plugins((
         android_pad::AndroidPadPlugin,
-        android_wifi::AndroidWifiPlugin,
+        android_lobby::AndroidLobbyPlugin,
         touch_pad::TouchPadPlugin,
     ));
     scene::stage("main: default plugins added");
