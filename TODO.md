@@ -11,7 +11,6 @@
 ## Split screen
 - missile tracker is off place
 - player names not shown
-- boost turbo looks weird
 
 
 ## Sound
