@@ -148,7 +148,7 @@ impl HudViews<'_, '_> {
     /// The view, if the race has its kart.
     pub fn get(&self, view: usize) -> Option<ViewKart<'_>> {
         let local = self.drive.views().get(view)?;
-        let slot = if view == 0 { self.sim.own } else { local.slot() };
+        let slot = local.slot();
         let kart = self.sim.race.karts.get(slot)?;
         // (A view is only usable when all the ones before it are.)
         (view == 0 || self.get(view - 1).is_some()).then_some(ViewKart {
