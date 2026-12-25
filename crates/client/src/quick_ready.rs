@@ -43,7 +43,6 @@ fn input(
     last: Res<crate::last_input::LastInput>,
     mut hint: ResMut<ReadyHint>,
     mut actions: MessageWriter<Action>,
-    mut stick: Local<IVec2>,
 ) {
     let view = drive.as_ref().and_then(|d| d.views().first());
     let wanted = lobby.matched_waiting(&race_on) && lobby.starting.is_none();
@@ -64,7 +63,7 @@ fn input(
     if pause.open || pause.takes_keys() {
         return;
     }
-    if !input.p0().menu(&view.device, &mut stick).triangle {
+    if !input.p0().tapped(&view.device, Control::Speedometer, GamepadButton::North) {
         return;
     }
     actions.write(if lobby.again {

@@ -6,7 +6,6 @@
 use bevy::prelude::*;
 use render::font::{Font, Gradient};
 
-use super::Drive;
 use super::input::{Device, Pads, Seats};
 use crate::config::Config;
 use crate::controls::{Control, Controls};
@@ -72,7 +71,6 @@ pub(super) struct JoinPrompt;
 
 pub(super) fn prompt(
     seats: Res<Seats>,
-    drive: Res<Drive>,
     config: Res<Config>,
     time: Res<Time<Real>>,
     mut lines: ViewTexts<JoinPrompt>,
@@ -102,8 +100,7 @@ pub(super) fn prompt(
             )
         },
         |kart| {
-            let local = drive.views().get(kart.view)?;
-            (on && local.device == Device::Unclaimed).then(|| (text.clone(), gradient))
+            (on && *kart.device == Device::Unclaimed).then(|| (text.clone(), gradient))
         },
     );
 }

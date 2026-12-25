@@ -9,7 +9,6 @@ use bevy::prelude::*;
 
 use crate::hud;
 use crate::hud_view::{HudView, HudViews, MinScale, Top};
-use crate::speedometer::ShowSpeedometer;
 
 /// Where the bar's bottom right corner is on retail's screen (`UI_HUD_SLOT_SLIDE_METER`), and its
 /// size (`UI_SLIDE_METER_BAR_W`, `UI_SLIDE_METER_BAR_H_FULL`). The outline goes round it, on its
@@ -100,7 +99,6 @@ impl Plugin for SlideMeterPlugin {
 fn show(
     mut commands: Commands,
     hud: HudViews,
-    showing: Res<ShowSpeedometer>,
     mut meters: Query<(&HudView, &mut Visibility), With<SlideMeter>>,
     mut fills: Query<(&Fill, &mut Node, &mut BackgroundColor), Without<ReservesFill>>,
     mut reserves_fills: Query<(&ReservesFill, &mut Node, &mut BackgroundColor), Without<Fill>>,
@@ -115,7 +113,7 @@ fn show(
         };
         let d = kart.driver;
         let finished = d.actions_flag_set & vehicle::actions::RACE_FINISHED != 0;
-        visibility.set_if_neq(if finished && !showing.0 {
+        visibility.set_if_neq(if finished && !kart.choices.speedometer {
             Visibility::Hidden
         } else {
             Visibility::Inherited
