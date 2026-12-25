@@ -371,7 +371,7 @@ pub fn run() {
         // (`podium::from_lobby`, in `PreUpdate`), whose `OnExit` puts the level to go back to in
         // place, and the race's track loads over that, not the other way round.
         .init_schedule(LevelChange)
-        .add_systems(LevelChange, switch_level)
+        .add_systems(LevelChange, (switch_level, scene::rebuild_asked).chain())
         .add_plugins(frame::PacePlugin)
         // After the cameras and karts have moved this frame, before their transforms propagate.
         .add_systems(
@@ -496,6 +496,7 @@ pub fn run() {
     ));
     app.add_systems(Update, fly.run_if(in_state(Mode::Viewer)))
         .init_resource::<scene::Picked>()
+        .init_resource::<scene::RebuildAsked>()
         .add_systems(Update, (
                 switch_mode,
                 scene::keep_picks,

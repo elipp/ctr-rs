@@ -187,8 +187,13 @@ impl Plugin for DrivePlugin {
             )
             .add_systems(
                 Update,
+                // (Before whatever despawns karts: it queues commands on them, which panic if the
+                // despawn is applied first. Not after: it would put a new race's karts in the
+                // racers of the sim before it.)
                 crate::kart::follow_racer
                     .before(crate::kart::reap)
+                    .before(crate::remote::build)
+                    .before(split::sync)
                     .run_if(driving),
             )
             .add_systems(
@@ -197,7 +202,10 @@ impl Plugin for DrivePlugin {
                     crate::kart::reap,
                     crate::kart::animate,
                     crate::kart::show,
-                    crate::submerge::cut,
+                    // (Before whatever despawns karts, as `follow_racer` above.)
+                    crate::submerge::cut
+                        .before(crate::remote::build)
+                        .before(split::sync),
                     chase,
                     chase_extra,
                     debug_actions,

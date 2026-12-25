@@ -228,7 +228,7 @@ pub struct MinScale(pub f32);
 /// canvas start on the default camera, or nodes spawned in the frame between (text glyphs) are
 /// left out of Bevy's layout for good.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
-struct Canvas {
+pub(crate) struct Canvas {
     view: usize,
     under: bool,
 }
@@ -255,7 +255,7 @@ fn canvas_layout(scale: f32) -> (Node, UiTransform) {
 /// first, which is the one that puts the picture on it (when the pixel scale is on) or else the
 /// world's own.
 #[allow(clippy::too_many_arguments)]
-fn target(
+pub(crate) fn target(
     mut commands: Commands,
     drive: Res<Drive>,
     cameras: Query<(Entity, &HudCamera)>,
