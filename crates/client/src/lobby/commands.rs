@@ -541,6 +541,16 @@ pub(super) fn run(
                 toasts.write(Toast::new(text, 2500));
                 continue;
             }
+            Action::ResetControls => {
+                config.controls = Default::default();
+                if let Err(why) = config.save() {
+                    toasts.write(Toast::error(why, 3000));
+                }
+                let text = "Keys reset to their defaults";
+                console!("{text}");
+                toasts.write(Toast::new(text, 2500));
+                continue;
+            }
             Action::Autopilot(on) => {
                 let on = on.unwrap_or(!brains.autopilot);
                 // (The policy is read now, to say at once what is wrong with it.)

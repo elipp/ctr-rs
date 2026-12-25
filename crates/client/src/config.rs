@@ -24,6 +24,8 @@
 //!   is (on at first; see `sound.rs`)
 //! * `/config set server-records on|off`: whether a solo race downloads its board's #1 from the
 //!   score server, to race its ghost (off at first; also the pause menu's Play solo)
+//! * `/config set kick-after <3-60>|off`: how many seconds a player may send nothing in the races
+//!   we host before we remove them (8 at first; see `net::set_kick_after`)
 //!
 //! * `/config set render-scale <0.25-1>`: in a browser, the part of the screen's resolution to
 //!   draw at, across and down (`web/play.html`)
@@ -158,6 +160,9 @@ pub struct Config {
     /// A solo race asks the score server for its board's #1, to race its ghost (the pause menu's
     /// Play solo). Off until opted into: it reaches out to a server.
     pub server_records: bool,
+    /// How many seconds a player may send nothing in the races we host before we remove them, 0
+    /// for however long (`/config set kick-after`).
+    pub kick_after: u32,
     /// How a split screen of two, or of seven or eight, shares the window (the pause menu's
     /// Layout).
     pub split_layout: crate::drive::SplitLayout,
@@ -194,6 +199,7 @@ impl Default for Config {
             ghosts: crate::ghost::GhostPick::default(),
             ghost_hint_done: false,
             server_records: false,
+            kick_after: net::KICK_AFTER_DEFAULT,
             split_layout: crate::drive::SplitLayout::default(),
         }
     }
@@ -386,6 +392,8 @@ pub enum Setting {
     VolumeVoice(u8),
     GlobalVoices(bool),
     ServerRecords(bool),
+    /// Seconds in `net::KICK_AFTER_RANGE`, or 0 for never.
+    KickAfter(u32),
     /// 0.25 to 1.
     RenderScale(f32),
     /// 1 to `pixel::MAX_SCALE`.
@@ -411,6 +419,8 @@ fn resolution(value: &str) -> Option<Option<[u32; 2]>> {
 
 const PIXEL_SCALE_USAGE: &str = "Usage: /config set pixel-scale <1 to 8>";
 
+const KICK_AFTER_USAGE: &str = "Usage: /config set kick-after <3 to 60 seconds>|off";
+
 const RENDER_SCALE_USAGE: &str = "Usage: /config set render-scale <0.25 to 1>";
 
 /// The render scale that `value` says, if it is one.
@@ -432,7 +442,8 @@ const USAGE: &str = "Usage: /config set nick [name, up to 12 characters]\n\
     /config set pixel-scale <1 to 8>\n\
     /config set volume music|sfx|voice <0-100>\n\
     /config set global-voices on|off\n\
-    /config set server-records on|off";
+    /config set server-records on|off\n\
+    /config set kick-after <3 to 60 seconds>|off";
 #[cfg(target_arch = "wasm32")]
 const USAGE: &str = "Usage: /config set nick [name, up to 12 characters]\n\
     /config set fps-max <frames a second, 0 for no limit>\n\
@@ -440,7 +451,8 @@ const USAGE: &str = "Usage: /config set nick [name, up to 12 characters]\n\
     /config set render-scale <0.25 to 1>\n\
     /config set volume music|sfx|voice <0-100>\n\
     /config set global-voices on|off\n\
-    /config set server-records on|off";
+    /config set server-records on|off\n\
+    /config set kick-after <3 to 60 seconds>|off";
 
 impl Setting {
     /// The setting a line after `/config set` names, or what is wrong with it.
@@ -529,6 +541,12 @@ impl Setting {
                 "off" => Ok(Setting::ServerRecords(false)),
                 _ => Err("Usage: /config set server-records on|off".into()),
             },
+            "kick-after" => match value {
+                "off" => Some(0),
+                _ => value.parse().ok().filter(|s| net::KICK_AFTER_RANGE.contains(s)),
+            }
+            .map(Setting::KickAfter)
+            .ok_or_else(|| KICK_AFTER_USAGE.to_string()),
             "volume" => {
                 const USAGE: &str = "Usage: /config set volume music|sfx|voice <0-100>";
                 let (kind, percent) = word(value);
@@ -653,11 +671,12 @@ fn recommended_relays() {
     net::fetch_recommended_relays(net::default_realm());
 }
 
-/// The network uses the relay only, or not, as the config says, from the next session on.
+/// The network does as the config says: the relays from the next session on, the kick at once.
 fn net_transport(config: Res<Config>) {
     if config.is_changed() {
         net::set_relay_only(config.relay_only);
         net::set_relays(&config.relays);
+        net::set_kick_after(config.kick_after);
     }
 }
 
@@ -919,6 +938,17 @@ fn apply(
                     "Other karts' voice lines: louder when nearby"
                 };
                 toasts.write(Toast::new(text, 2000));
+            }
+            Setting::KickAfter(seconds) => {
+                config.kick_after = *seconds;
+                if let Err(why) = config.save() {
+                    toasts.write(refuse(why));
+                }
+                let text = match seconds {
+                    0 => "Unresponsive players are never kicked".to_string(),
+                    s => format!("Unresponsive players are kicked after {s} seconds"),
+                };
+                toasts.write(Toast::new(format!("{text}\nApplies to races you host"), 3000));
             }
             Setting::ServerRecords(on) => {
                 config.server_records = *on;

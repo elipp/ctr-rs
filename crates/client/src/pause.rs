@@ -1379,8 +1379,7 @@ pub(crate) fn input(
             }
             Some(Item::Control(control)) => menu.capturing = Some(control),
             Some(Item::ResetControls) => {
-                config.controls = controls::Controls::default();
-                menu.unsaved = true;
+                actions.write(Action::ResetControls);
             }
             Some(Item::Join(i)) => {
                 if let Some(found) = public.shown().0.get(i) {

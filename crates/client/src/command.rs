@@ -157,7 +157,7 @@ pub enum Action {
     /// (Debug) Set our wumpa count, clamped to what a kart can hold.
     DebugSetWumpa(u8),
     /// (Debug) Freeze this client for that long, online only: the others wait for it, and the
-    /// host removes it after `net::KICK_AFTER`.
+    /// host removes it after its `/config set kick-after`.
     DebugStall(std::time::Duration),
     /// (Debug) Hold back the pads of the others that come to this client that long (`None` to
     /// stop): see `lobby/lag.rs`.
@@ -196,6 +196,8 @@ pub enum Action {
     NetSmoothing(crate::kart::Smoothing),
     /// Change a setting (`config.rs` does it).
     SetConfig(crate::config::Setting),
+    /// Every control back on its first keys (`/controls reset`).
+    ResetControls,
     /// Toast the version of this build (`version.rs`).
     Version,
     /// Copy `last-crash.log` to the clipboard (`crash.rs`).
@@ -292,6 +294,7 @@ fn pool(text: &str) -> Result<u16, String> {
 
 const LOBBY_USAGE: &str = "Usage: /lobby create [private | public [name]] | join <address> | spectate [address] | address | close";
 const CONFIG_USAGE: &str = "Usage: /config set <setting> <value>, like /config set nick Penta";
+const CONTROLS_USAGE: &str = "Usage: /controls reset";
 const PROMOTE_USAGE: &str = "Usage: /promote <player>, to make them the host of the lobby";
 const TRACK_USAGE: &str = "Usage: /track <name> | list";
 const CACHE_USAGE: &str = "Usage: /cache purge";
@@ -393,6 +396,8 @@ impl Action {
             "cache" => Action::cache(rest),
             "score" => Action::score(rest),
             "config" => Action::config(rest),
+            "controls" if rest == "reset" => Ok(Action::ResetControls),
+            "controls" => Err(CONTROLS_USAGE.into()),
             "version" if rest.is_empty() => Ok(Action::Version),
             "version" => Err("Usage: /version".into()),
             "crashlog" if rest.is_empty() => Ok(Action::CopyCrashLog),
@@ -2204,6 +2209,15 @@ mod tests {
         ));
         assert!(Action::parse("config set fps-max fast").is_err());
         assert!(Action::parse("config set fps-max -1").is_err());
+        for (value, seconds) in [("3", 3), ("60", 60), ("off", 0)] {
+            assert!(matches!(
+                Action::parse(&format!("config set kick-after {value}")),
+                Ok(Action::SetConfig(crate::config::Setting::KickAfter(s))) if s == seconds
+            ));
+        }
+        for value in ["", "0", "2", "61", "never"] {
+            assert!(Action::parse(&format!("config set kick-after {value}")).is_err());
+        }
         assert!(matches!(
             Action::parse("config set msaa off"),
             Ok(Action::SetConfig(crate::config::Setting::Msaa(1)))
@@ -2213,6 +2227,8 @@ mod tests {
             Ok(Action::SetConfig(crate::config::Setting::Msaa(4)))
         ));
         assert!(Action::parse("config set msaa 8").is_err());
+        assert!(matches!(Action::parse("controls reset"), Ok(Action::ResetControls)));
+        assert!(Action::parse("controls").is_err());
         assert!(matches!(Action::parse("version"), Ok(Action::Version)));
         assert!(matches!(Action::parse("crashlog"), Ok(Action::CopyCrashLog)));
         assert!(matches!(Action::parse("screenshot"), Ok(Action::Screenshot)));

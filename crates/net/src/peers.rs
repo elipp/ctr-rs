@@ -2,6 +2,7 @@
 //! players that left it, and the link of pads to each player in it.
 
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 use iroh::endpoint::Connection;
 use iroh::{Endpoint, EndpointId};
@@ -12,7 +13,7 @@ use crate::conn::{dial, send_datagram};
 use crate::realm::Publisher;
 use crate::transfers::Transfers;
 use crate::wire::{InputReceiver, InputSender, Message};
-use crate::{KICK_AFTER, Public, RateLimit, Ticket};
+use crate::{Public, RateLimit, Ticket};
 use crate::{Pad, Tick};
 
 #[derive(Clone)]
@@ -304,7 +305,7 @@ pub(crate) fn dial_links(
     }
 }
 
-/// The players to remove from a race: the ones whose pads stopped coming for [`KICK_AFTER`], and
+/// The players to remove from a race: the ones whose pads stopped coming for `limit`, and
 /// are behind everyone else. (When one player hangs, the rest wait for it and stop sending as
 /// well, so being silent is not enough: the one to blame is the one that is furthest back.) `own`
 /// is how far our pads go, and `guests` has for each player how far theirs go and when that
@@ -313,11 +314,12 @@ pub(crate) fn stalled(
     own: Tick,
     guests: &[(EndpointId, Tick, Instant)],
     now: Instant,
+    limit: Duration,
 ) -> Vec<EndpointId> {
     let back = guests.iter().map(|&(_, next, _)| next).fold(own, Tick::min);
     guests
         .iter()
-        .filter(|&&(_, next, since)| next <= back && now.duration_since(since) >= KICK_AFTER)
+        .filter(|&&(_, next, since)| next <= back && now.duration_since(since) >= limit)
         .map(|&(id, _, _)| id)
         .collect()
 }
@@ -332,26 +334,27 @@ pub(crate) fn start_over(links: &mut HashMap<EndpointId, Link>, epoch: u32, plan
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
 
     #[test]
     fn the_furthest_back_silent_player_is_removed() {
         let [a, b] = std::array::from_fn(|_| iroh::SecretKey::generate().public());
         let now = Instant::now();
-        let long_ago = now - KICK_AFTER - Duration::from_secs(1);
+        let limit = Duration::from_secs(8);
+        let long_ago = now - limit - Duration::from_secs(1);
         // The hung player is at 100; the one waiting for it went on to 160 and is silent as well.
         assert_eq!(
-            stalled(160, &[(a, 100, long_ago), (b, 160, long_ago)], now),
+            stalled(160, &[(a, 100, long_ago), (b, 160, long_ago)], now, limit),
             [a]
         );
         // Silent for a moment only.
-        assert!(stalled(160, &[(a, 100, now), (b, 160, long_ago)], now).is_empty());
+        assert!(stalled(160, &[(a, 100, now), (b, 160, long_ago)], now, limit).is_empty());
         // Everyone is where the host is.
-        assert_eq!(stalled(100, &[(a, 100, long_ago)], now), [a]);
+        assert_eq!(stalled(100, &[(a, 100, long_ago)], now, limit), [a]);
+        // Not for as long as a longer limit.
+        assert!(stalled(100, &[(a, 100, long_ago)], now, limit * 2).is_empty());
         // The host is the furthest back: it is not blamed, nor are the others.
-        assert!(stalled(90, &[(a, 100, long_ago), (b, 160, long_ago)], now).is_empty());
+        assert!(stalled(90, &[(a, 100, long_ago), (b, 160, long_ago)], now, limit).is_empty());
     }
 
     #[test]

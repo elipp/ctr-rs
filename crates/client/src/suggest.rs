@@ -387,6 +387,11 @@ pub(crate) const COMMANDS: &[Spec] = &[
                         leaf("off", "Ask nothing of the server"),
                     ],
                 ),
+                takes(
+                    "kick-after",
+                    "Kick stalled players in races you host",
+                    "<3-60>|off",
+                ),
                 node(
                     "volume",
                     "Music, effects and voices",
@@ -398,6 +403,11 @@ pub(crate) const COMMANDS: &[Spec] = &[
                 ),
             ],
         )],
+    ),
+    node(
+        "controls",
+        "Keyboard controls",
+        &[leaf("reset", "Reset all keys to their defaults")],
     ),
     leaf("version", "Show the version of this build"),
     leaf("crashlog", "Copy the last crash log to the clipboard"),
@@ -716,6 +726,7 @@ mod tests {
                 "track",
                 "character",
                 "config",
+                "controls",
                 "version",
                 "crashlog",
                 "screenshot",
