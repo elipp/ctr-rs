@@ -12,16 +12,22 @@ use render::mesh::Atlas;
 use render::speedometer::{DIGIT_SIZE, HEIGHT, LEFT, TOP, WIDTH, dial, digits, needle};
 use vehicle::calc::map_to_range;
 
-use crate::config::Config;
-use crate::controls::Control;
+use crate::drive::{Controller, Drive, MAX_PLAYERS};
 use crate::hud;
 use crate::hud_view::{HudView, HudViews, MinScale, Top};
 use crate::hud::{atlas_image, pack_icons};
 use crate::pause::PauseMenu;
 
-/// Whether the speedometer is showing instead of the minimap (`HudAndDebugFlags & 8`).
+/// Whether the speedometer is showing instead of the minimap (`HudAndDebugFlags & 8`), for each
+/// local player. Not in their `LocalView`, which a new level makes anew.
 #[derive(Resource, Default)]
-pub struct ShowSpeedometer(pub bool);
+pub struct ShowSpeedometer([bool; MAX_PLAYERS]);
+
+impl ShowSpeedometer {
+    pub fn get(&self, view: HudView) -> bool {
+        self.0[view.0]
+    }
+}
 
 /// `hudStructPtr[UI_HUD_SLOT_JUMP_METER]`
 const JUMP_X: i32 = 491;
@@ -156,9 +162,8 @@ impl Plugin for SpeedometerPlugin {
 }
 
 pub(crate) fn toggle(
-    keys: Res<ButtonInput<KeyCode>>,
-    pads: crate::drive::Pads,
-    config: Res<Config>,
+    controller: Controller,
+    drive: Res<Drive>,
     menu: Res<PauseMenu>,
     sim: Res<crate::props::Sim>,
     mut showing: ResMut<ShowSpeedometer>,
@@ -166,9 +171,11 @@ pub(crate) fn toggle(
     if menu.open || sim.race.tick < sim.race.intro_ticks {
         return;
     }
-    let key = keys.any_just_pressed(config.controls.keys(Control::Speedometer).iter().copied());
-    if key || pads.iter().any(|p| p.just_pressed(GamepadButton::North)) {
-        showing.0 = !showing.0;
+    for (view, showing) in drive.views().iter().zip(&mut showing.0) {
+        // (The stick is of no use here.)
+        if controller.menu(&view.device, &mut IVec2::default()).triangle {
+            *showing = !*showing;
+        }
     }
 }
 
@@ -225,21 +232,18 @@ fn show(
         }
         return;
     }
-    let visibility = if showing.0 {
-        Visibility::Inherited
-    } else {
-        Visibility::Hidden
-    };
-    for (_, mut part) in &mut parts {
-        part.set_if_neq(visibility);
+    for (&view, mut part) in &mut parts {
+        part.set_if_neq(if showing.get(view) {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
     }
-    if !showing.0 {
-        return;
-    }
+    let shown = |view| hud.get(view).filter(|_| showing.get(HudView(view)));
 
     drawn_angles.resize(hud.len(), None);
     for (&HudView(view), needle) in &needles {
-        let Some(kart) = hud.get(view) else {
+        let Some(kart) = shown(view) else {
             continue;
         };
         let d = kart.driver;
@@ -257,7 +261,7 @@ fn show(
     }
 
     for (&HudView(view), mut node, mut background) in &mut fills {
-        let Some(kart) = hud.get(view) else {
+        let Some(kart) = shown(view) else {
             continue;
         };
         let jump = kart.driver.jump_meter as i32;
@@ -269,7 +273,7 @@ fn show(
         background.set_if_neq(BackgroundColor(bar_color(jump)));
     }
     for (&HudView(view), slot, mut node) in &mut slots {
-        let Some(kart) = hud.get(view) else {
+        let Some(kart) = shown(view) else {
             continue;
         };
         let jump = kart.driver.jump_meter as i32;

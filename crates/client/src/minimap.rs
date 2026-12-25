@@ -182,10 +182,10 @@ fn build(
 /// The dots are the picture's children, so they hide with it.
 fn hide_for_speedometer(
     showing: Res<crate::speedometer::ShowSpeedometer>,
-    mut maps: Query<&mut Visibility, With<Map>>,
+    mut maps: Query<(&HudView, &mut Visibility), With<Map>>,
 ) {
-    for mut map in &mut maps {
-        map.set_if_neq(if showing.0 {
+    for (&view, mut map) in &mut maps {
+        map.set_if_neq(if showing.get(view) {
             Visibility::Hidden
         } else {
             Visibility::Inherited
