@@ -96,7 +96,7 @@ impl Plugin for MinimapPlugin {
         app.add_plugins(UiMaterialPlugin::<MapMaterial>::default())
             .add_systems(
                 Update,
-                (build, show, hide_for_speedometer)
+                (build, show)
                     .chain()
                     .run_if(crate::drive::driving),
             );
@@ -179,20 +179,6 @@ fn build(
     }
 }
 
-/// The dots are the picture's children, so they hide with it.
-fn hide_for_speedometer(
-    showing: Res<crate::speedometer::ShowSpeedometer>,
-    mut maps: Query<(&HudView, &mut Visibility), With<Map>>,
-) {
-    for (&view, mut map) in &mut maps {
-        map.set_if_neq(if showing.get(view) {
-            Visibility::Hidden
-        } else {
-            Visibility::Inherited
-        });
-    }
-}
-
 /// TODO: retail shows a progress bar in the middle of the screen in a split screen, where there
 /// is no minimap (`build` leaves it out).
 ///
@@ -205,7 +191,7 @@ fn show(
     config: Res<crate::config::Config>,
     hud: HudViews,
     images: Option<Res<DotImages>>,
-    maps: Query<(Entity, &HudView, &Map, Option<&Children>)>,
+    mut maps: Query<(Entity, &HudView, &Map, &mut Visibility, Option<&Children>)>,
     mut dots: Query<(Entity, &Dot, &mut ImageNode, &mut Node, &mut ZIndex)>,
 ) {
     let Some(images) = images else {
@@ -222,10 +208,16 @@ fn show(
                 .collect()
         })
         .unwrap_or_default();
-    for (map_entity, &HudView(view), map, children) in &maps {
+    for (map_entity, &HudView(view), map, mut visibility, children) in &mut maps {
         let Some(kart) = hud.get(view) else {
             continue;
         };
+        // (The dots are its children, and hide with it.)
+        visibility.set_if_neq(if kart.choices.speedometer {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        });
         let own = kart.slot;
         for &child in children.into_iter().flatten() {
             if let Ok((entity, dot, ..)) = dots.get(child)

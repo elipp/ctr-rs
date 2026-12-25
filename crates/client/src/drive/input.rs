@@ -182,6 +182,14 @@ impl Controller<'_, '_> {
         read_input(&self.keys, controls, &pads, previous_held)
     }
 
+    /// Whether `device` tapped `control` this frame, by its keys or a pad's `button`
+    /// ([`Consume::tap`] takes the same tap).
+    pub fn tapped(&self, device: &Device, control: Control, button: GamepadButton) -> bool {
+        let (controls, pads) = self.sources(device);
+        controls.is_some_and(|c| c.just_pressed(control, &self.keys))
+            || pads.iter().any(|p| p.just_pressed(button))
+    }
+
     /// The camera's buttons `device` holds now. They are not in the pad: the camera is the
     /// player's own, never the sim's nor the others'.
     pub(super) fn camera(&self, device: &Device) -> CameraButtons {

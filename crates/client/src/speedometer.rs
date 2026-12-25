@@ -12,22 +12,12 @@ use render::mesh::Atlas;
 use render::speedometer::{DIGIT_SIZE, HEIGHT, LEFT, TOP, WIDTH, dial, digits, needle};
 use vehicle::calc::map_to_range;
 
-use crate::drive::{Controller, Drive, MAX_PLAYERS};
+use crate::controls::Control;
+use crate::drive::{Controller, Drive};
 use crate::hud;
-use crate::hud_view::{HudView, HudViews, MinScale, Top};
+use crate::hud_view::{HudView, HudViews, MinScale, PlayerChoices, Top};
 use crate::hud::{atlas_image, pack_icons};
 use crate::pause::PauseMenu;
-
-/// Whether the speedometer is showing instead of the minimap (`HudAndDebugFlags & 8`), for each
-/// local player. Not in their `LocalView`, which a new level makes anew.
-#[derive(Resource, Default)]
-pub struct ShowSpeedometer([bool; MAX_PLAYERS]);
-
-impl ShowSpeedometer {
-    pub fn get(&self, view: HudView) -> bool {
-        self.0[view.0]
-    }
-}
 
 /// `hudStructPtr[UI_HUD_SLOT_JUMP_METER]`
 const JUMP_X: i32 = 491;
@@ -156,7 +146,6 @@ impl Plugin for SpeedometerPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "speedometer.wgsl");
         app.add_plugins(UiMaterialPlugin::<NeedleMaterial>::default())
-            .init_resource::<ShowSpeedometer>()
             .add_systems(Update, (toggle, show).chain().run_if(crate::drive::driving));
     }
 }
@@ -166,15 +155,14 @@ pub(crate) fn toggle(
     drive: Res<Drive>,
     menu: Res<PauseMenu>,
     sim: Res<crate::props::Sim>,
-    mut showing: ResMut<ShowSpeedometer>,
+    mut choices: ResMut<PlayerChoices>,
 ) {
     if menu.open || sim.race.tick < sim.race.intro_ticks {
         return;
     }
-    for (view, showing) in drive.views().iter().zip(&mut showing.0) {
-        // (The stick is of no use here.)
-        if controller.menu(&view.device, &mut IVec2::default()).triangle {
-            *showing = !*showing;
+    for (view, choices) in drive.views().iter().zip(&mut choices.0) {
+        if controller.tapped(&view.device, Control::Speedometer, GamepadButton::North) {
+            choices.speedometer = !choices.speedometer;
         }
     }
 }
@@ -200,7 +188,6 @@ fn smooth_image(atlas: Atlas, images: &mut Assets<Image>) -> Handle<Image> {
 fn show(
     mut commands: Commands,
     hud: HudViews,
-    showing: Res<ShowSpeedometer>,
     textures: Res<crate::Textures>,
     art: Option<Res<Art>>,
     mut images: ResMut<Assets<Image>>,
@@ -232,14 +219,14 @@ fn show(
         }
         return;
     }
-    for (&view, mut part) in &mut parts {
-        part.set_if_neq(if showing.get(view) {
+    let shown = |view| hud.get(view).filter(|kart| kart.choices.speedometer);
+    for (&HudView(view), mut part) in &mut parts {
+        part.set_if_neq(if shown(view).is_some() {
             Visibility::Inherited
         } else {
             Visibility::Hidden
         });
     }
-    let shown = |view| hud.get(view).filter(|_| showing.get(HudView(view)));
 
     drawn_angles.resize(hud.len(), None);
     for (&HudView(view), needle) in &needles {

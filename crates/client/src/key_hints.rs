@@ -89,9 +89,9 @@ fn show(
             )
         },
         |kart| {
-            let device = &drive.views().get(kart.view).filter(|_| shown)?.device;
+            let device = kart.device;
             // (The join prompt is up.)
-            if *device == Device::Unclaimed {
+            if !shown || *device == Device::Unclaimed {
                 return None;
             }
             let controls = match device {

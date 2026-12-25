@@ -7,6 +7,9 @@
 //!
 //! A text that each view shows or hides goes through [`ViewTexts`].
 //!
+//! What is one player's own comes with their [`ViewKart`]: the kart, the device, and what they
+//! picked for their HUD ([`HudChoices`], where a new toggle goes, not in a resource of its own).
+//!
 //! Invariants:
 //! - Top nodes must be `PositionType::Absolute`: they are siblings in the canvas, and in-flow ones
 //!   would be laid out in a row.
@@ -21,7 +24,7 @@ use bevy::prelude::*;
 
 use render::font::Gradient;
 
-use crate::drive::{Drive, Grid, HudCamera, UnderCamera};
+use crate::drive::{Device, Drive, Grid, HudCamera, MAX_PLAYERS, UnderCamera};
 use crate::font::CtrText;
 use crate::props::Sim;
 
@@ -50,6 +53,18 @@ impl Scope {
     }
 }
 
+/// What a local player picked for their own HUD.
+#[derive(Clone, Copy, Default)]
+pub struct HudChoices {
+    /// The speedometer shows instead of the minimap (`HudAndDebugFlags & 8`).
+    pub speedometer: bool,
+}
+
+/// The [`HudChoices`] of each local player, by view. To write them; the HUD reads
+/// [`ViewKart::choices`]. Not in `LocalView`, which a new level makes anew: they outlast it.
+#[derive(Resource, Default)]
+pub struct PlayerChoices(pub [HudChoices; MAX_PLAYERS]);
+
 /// The views the HUD can show, which is the one place that knows which those are: the leading
 /// ones whose kart the race has. (The players are added to the views first, and the race starts
 /// over with them a tick later: `drive_tick`. Online the slots are the roster's, so the race of
@@ -62,6 +77,7 @@ pub struct HudViews<'w, 's> {
     size: Res<'w, crate::pixel::RenderSize>,
     ui: Res<'w, UiScale>,
     config: Res<'w, crate::config::Config>,
+    choices: Res<'w, PlayerChoices>,
     canvases: Canvases<'w, 's>,
 }
 
@@ -117,6 +133,9 @@ pub struct ViewKart<'a> {
     /// another kart for a spectator.
     pub slot: usize,
     pub driver: &'a vehicle::Driver,
+    /// What the player drives with.
+    pub(crate) device: &'a Device,
+    pub choices: HudChoices,
     rect: Rect,
     unit: f32,
 }
@@ -155,6 +174,8 @@ impl HudViews<'_, '_> {
             view,
             slot,
             driver: &kart.driver,
+            device: &local.device,
+            choices: self.choices.0[view],
             // (Of all the views, whether they have a kart or not.)
             rect: crate::drive::window_rect(view, self.grid(), &self.size),
             unit: self.ui.0 * split_scale(self.grid()),
@@ -198,7 +219,8 @@ pub struct HudViewPlugin;
 
 impl Plugin for HudViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (target, min_scale).chain().run_if(crate::drive::driving));
+        app.init_resource::<PlayerChoices>()
+            .add_systems(Update, (target, min_scale).chain().run_if(crate::drive::driving));
     }
 }
 
