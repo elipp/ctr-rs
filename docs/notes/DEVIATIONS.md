@@ -141,3 +141,8 @@ This file is for the places where the port _intentionally_ differs from the orig
 - Bots (`lobby::pick_bots`, `BotPick`): the pool's characters no player drives come first, as in retail. Once those run out, the pool's characters repeat (in pool order, or at random), so `/bots`' count is always met.
 - So a cup can't tell bots apart by character: `cup::Who::Bot` is the bot's place among the series' bots, fixed for the cup.
 - Labels, portraits and the podium show the character, so two karts of one character look the same there ("Crash (bot)" twice).
+
+**More than 8 karts (2026-12-25, NOT visually verified):** the race takes up to `race::CAPACITY` (128); lobbies still stop at `race::MAX_KARTS` (8). Up to 8 karts nothing differs from retail. Past that:
+- The grid goes on behind the level's 8 starts, in rows of up to four back along the middle bot path (`vehicle::grid::behind`).
+- What retail has by place for eight (the item sets, the retail bots' rubber band) goes by the place among eight that is most alike (`grid::place_of_eight`). The clock slows everyone past 8th as it does the 8th.
+- The retail bots' paths and staggered starts repeat every eight karts.

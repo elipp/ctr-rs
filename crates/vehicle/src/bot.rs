@@ -34,6 +34,7 @@ use loader::lev::{
 use math::{Vec3, mips};
 
 use crate::force::{KART_SCALE_BASE, mvmva, rot_axis_angle, translate_matrix};
+use crate::grid::{RETAIL_KARTS, Start, place_of_eight};
 use crate::rotmat::{convert_rot_to_matrix, rot_to_matrix};
 use crate::search::Instances;
 use crate::{Driver, Effect, actions, fire, forced_jump, frame, kart_state};
@@ -75,7 +76,6 @@ pub mod difficulty_level {
 /// `GAME_CHARACTER_IDS` of Nitros Oxide, who cheats.
 pub const NITROS_OXIDE: u8 = 15;
 
-const MAX_KARTS: usize = 8;
 /// `BOTS_DIFFICULTY_BLEND_DENOMINATOR`
 const DIFFICULTY_BLEND: i32 = 0xf0;
 /// `BOTS_DIFFICULTY_CUP_OFFSET`
@@ -267,12 +267,13 @@ pub struct Bots {
     pub arcade: [i16; 14],
     /// `cup_difficultyParams`, in a cup.
     pub cup: [i16; 14],
-    /// `accelerateOrder`, by driver.
-    pub accelerate_order: [u8; MAX_KARTS],
+    /// `accelerateOrder`, by driver. This and the two below are retail's, for eight karts: for the
+    /// ones past them see [`Bots::accelerate`], [`Bots::path`] and [`Bots::place`].
+    pub accelerate_order: [u8; RETAIL_KARTS],
     /// `driver_pathIndexIDs`
-    pub driver_paths: [u8; MAX_KARTS],
+    pub driver_paths: [u8; RETAIL_KARTS],
     /// `kartSpawnOrderArray`
-    pub spawn_order: [u8; MAX_KARTS],
+    pub spawn_order: [u8; RETAIL_KARTS],
     /// `navBotList`: the drivers on each path, the newest first.
     pub lists: [Vec<u8>; NAV_PATH_COUNT],
     /// `aiCollisionDelayFrameCount`
@@ -314,7 +315,7 @@ impl Bots {
         path_order[6] = (second ^ 1) + 1;
         let driver_paths = spawn_order.map(|place| path_order[place as usize]);
 
-        let mut accel_order = [0u8; MAX_KARTS];
+        let mut accel_order = [0u8; RETAIL_KARTS];
         let mut accel = (rng.draw() >> 8) as u8 & 3;
         let mut rear = (rng.draw() >> 8) as u8 & 3;
         for i in 0..4 {
@@ -339,12 +340,33 @@ impl Bots {
         }
     }
 
+    /// The place of driver `id` on the grid: past the eighth, in the order of the drivers.
+    fn place(&self, id: usize) -> usize {
+        self.spawn_order.get(id).map_or(id, |&place| place as usize)
+    }
+
+    /// `accelerateOrder` of `id`, which goes round again past the eighth: every two rows start as
+    /// retail's two do. Likewise [`Bots::path`].
+    fn accelerate(&self, id: usize) -> i32 {
+        self.accelerate_order[id % RETAIL_KARTS] as i32
+    }
+
+    fn path(&self, id: usize) -> usize {
+        self.driver_paths[id % RETAIL_KARTS] as usize
+    }
+
     /// `BOTS_Driver_Init` and `BOTS_GotoStartingLine`: makes `d` (a new driver, its slot its
-    /// `driver_id`) a bot on the grid. False when the level has no path for it to follow, and it
+    /// `driver_id`) a bot on the grid, which has the starts `behind` past the level's own. False when the level has no path for it to follow, and it
     /// is no bot.
-    pub fn spawn(&mut self, d: &mut Driver, coll: &mut Collision, level: &Level) -> bool {
+    pub fn spawn(
+        &mut self,
+        d: &mut Driver,
+        coll: &mut Collision,
+        level: &Level,
+        behind: &[Start],
+    ) -> bool {
         let id = d.driver_id as usize;
-        let first = self.driver_paths[id] as usize % NAV_PATH_COUNT;
+        let first = self.path(id) % NAV_PATH_COUNT;
         let mut path = first;
         // The path the grid gives it, or the one before that has frames.
         while level.nav_paths[path].frames.len() <= 1 {
@@ -359,15 +381,21 @@ impl Bots {
             ..BotData::default()
         });
         self.lists[path].insert(0, d.driver_id);
-        self.goto_starting_line(d, coll, level);
+        self.goto_starting_line(d, coll, level, behind);
         true
     }
 
     /// `BOTS_GotoStartingLine`
-    fn goto_starting_line(&mut self, d: &mut Driver, coll: &mut Collision, level: &Level) {
+    fn goto_starting_line(
+        &mut self,
+        d: &mut Driver,
+        coll: &mut Collision,
+        level: &Level,
+        behind: &[Start],
+    ) {
         self.path_change_delay = 0;
-        let place = self.spawn_order[d.driver_id as usize];
-        crate::sim::spawn(d, coll, level, place as usize);
+        let place = self.place(d.driver_id as usize);
+        crate::sim::spawn_on(d, coll, level, &Start::of(level, behind, place));
         d.init_pending = false;
         let mut b = d.bot.take().expect("a bot");
         b.position_backup = d.pos_curr;
@@ -377,8 +405,22 @@ impl Bots {
         b.phys.speed_y = 0;
         b.nav_progress_remainder = 0;
         b.nav_frame = 0;
-        set_rotation(d, &mut b, level, true);
-        let accel = self.accelerate_order[place as usize] as i32;
+        // Frame 0 is ahead of the level's own starts. From further back, the straight way to it
+        // is not the road's, and the kart is not at the first checkpoint.
+        let far_back = place >= RETAIL_KARTS && place - RETAIL_KARTS < behind.len();
+        if far_back {
+            let pos = SVec3 {
+                x: mips::sra(d.pos_curr.x, 8) as i16,
+                y: mips::sra(d.pos_curr.y, 8) as i16,
+                z: mips::sra(d.pos_curr.z, 8) as i16,
+            };
+            b.nav_frame = crate::grid::frame_ahead(&level.nav_paths[b.path].frames, pos);
+            if let Some(quad) = d.last_valid {
+                b.checkpoint_index = level.quad_blocks[quad as usize].checkpoint_index;
+            }
+        }
+        set_rotation(d, &mut b, level, !far_back);
+        let accel = self.accelerate(place);
         d.rot_curr_z = 0;
         d.rot_curr_x = 0;
         d.rot_prev[0] = 0;
@@ -406,7 +448,7 @@ impl Bots {
         let by_rank = |rank: usize| drivers.iter().position(|d| d.driver_rank == rank as i16);
         let mut best_human = None;
         let mut worst_bot = None;
-        for rank in (0..MAX_KARTS).rev() {
+        for rank in (0..drivers.len()).rev() {
             let Some(slot) = by_rank(rank) else {
                 continue;
             };
@@ -972,7 +1014,7 @@ impl Tick<'_, '_> {
                     });
                 }
                 // A bot of the front row starts with a boost one time in four; Oxide always.
-                if (self.bots.spawn_order[id] < 3 && (self.bots.rng.draw() & 0xff) < 0x40)
+                if (self.bots.place(id) < 3 && (self.bots.rng.draw() & 0xff) < 0x40)
                     || self.oxide()
                 {
                     self.increment(0x2d0, 1, 0x180);
@@ -1377,7 +1419,7 @@ impl Tick<'_, '_> {
             let mut gain = mips::sra(mips::mul_lo(accel, terrain.acceleration_scale), 8);
             if self.b.accel != 0 {
                 self.b.accel -= 1;
-                let order = self.bots.accelerate_order[id] as i32;
+                let order = self.bots.accelerate(id);
                 gain = mips::sra(
                     mips::mul_lo(
                         gain,
@@ -1439,9 +1481,13 @@ impl Tick<'_, '_> {
         if self.bots.setup.players > 1 && self.peers[1].driver_rank <= rank {
             rank -= 1;
         }
+        // The table is of eight places.
+        if rank > 0 {
+            rank = place_of_eight(rank as usize, self.peers.len()) as i32;
+        }
         if cup {
             let order = &self.bots.accelerate_order;
-            rank = order[id] as i32;
+            rank = self.bots.accelerate(id);
             if order[0] < 2 {
                 rank -= 1;
             }

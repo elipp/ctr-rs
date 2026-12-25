@@ -737,6 +737,22 @@ fn a_handover_is_turned_down_in_a_race() {
 }
 
 #[test]
+fn a_host_alone_has_room_for_many_more_bots() {
+    let host = net::host(3, &[], "", BUILD);
+    wait_for(&host, "the lobby to open", |e| matches!(e, Event::Open(_)));
+    host.set_bots(vec![1; 200]);
+    host.start(5, 0, RULES, net::RetailBots::default());
+    wait_for(&host, "the start", |e| match e {
+        Event::Started { characters, bots, .. } => {
+            assert_eq!(characters.len(), net::MAX_KARTS_ALONE);
+            assert_eq!(bots, net::MAX_KARTS_ALONE - 1);
+            true
+        }
+        _ => false,
+    });
+}
+
+#[test]
 fn the_hosts_bots_fill_the_race_and_their_pads_reach_the_guests() {
     let host = net::host(3, &[], "", BUILD);
     let mut ticket = None;

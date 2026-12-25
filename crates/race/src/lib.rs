@@ -25,8 +25,9 @@ use instance::Objects;
 use loader::lev::Level;
 use vehicle::collide::Feedback;
 use vehicle::exhaust::Puff;
+use vehicle::grid;
 use vehicle::lap::Lap;
-use vehicle::sim::{Racer, TickResult, spawn};
+use vehicle::sim::{Racer, TickResult, spawn_on};
 use vehicle::sparks::{Landing, Spray, Wall};
 use vehicle::{Driver, Effect, Env, Input, actions, kart_state};
 use weapon::Weapons;
@@ -118,7 +119,7 @@ pub struct KartSpec {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Band {
     /// The karts it acts on, a bit by slot.
-    pub slots: u8,
+    pub slots: u128,
     /// `vehicle::bot::difficulty_level`: how hard the bots race, which sets how far past the
     /// best class a kart that trails gets.
     pub difficulty: i16,
@@ -146,13 +147,13 @@ impl Band {
     pub fn new(slots: impl IntoIterator<Item = usize>, difficulty: i16) -> Band {
         let slots = slots
             .into_iter()
-            .filter(|&s| s < MAX_KARTS)
+            .filter(|&s| s < CAPACITY)
             .fold(0, |m, s| m | 1 << s);
         Band { slots, difficulty }
     }
 
     pub fn has(&self, slot: usize) -> bool {
-        slot < MAX_KARTS && self.slots & 1 << slot != 0
+        slot < CAPACITY && self.slots & 1 << slot != 0
     }
 
     /// How hard the band pulls a kart `gap` behind the best human (ahead of them below 0), on a
@@ -210,15 +211,19 @@ pub struct Kart {
 impl Kart {
     /// The kart of `spec` on the grid, in place `slot`, standing still.
     pub fn birth(level: &Level, slot: usize, spec: &KartSpec) -> Kart {
-        let order = vehicle::grid::spawn_order(
-            vehicle::grid::GridMode::Arcade,
-            1,
-            [0, 1, 2, 3, 4, 5, 6, 7],
-        );
+        let behind = grid::behind(level, (slot + 1).saturating_sub(grid::RETAIL_KARTS));
+        Kart::birth_among(level, slot, spec, &behind)
+    }
+
+    /// [`Kart::birth`] on a grid that has the starts `behind` past the level's own
+    /// ([`grid::behind`]).
+    pub fn birth_among(level: &Level, slot: usize, spec: &KartSpec, behind: &[grid::Start]) -> Kart {
+        let order = grid::spawn_order(grid::GridMode::Arcade, 1, [0, 1, 2, 3, 4, 5, 6, 7]);
+        let place = order.get(slot).map_or(slot, |&place| place as usize);
         let mut coll = Collision::default();
         let mut driver = Driver::new(slot as u8, spec.character);
         driver.anim_num_frames = spec.anim_num_frames;
-        spawn(&mut driver, &mut coll, level, order[slot] as usize);
+        spawn_on(&mut driver, &mut coll, level, &grid::Start::of(level, behind, place));
         let bot = spec
             .bot
             .then(|| bot::Bot::new(level, slot, &driver, spec.line));
@@ -336,8 +341,12 @@ pub fn lights_on(lights_ms: i32) -> usize {
 /// The game's racing tracks are the `LevelId`s below this (Dingo Canyon to Turbo Track).
 pub const RACING_TRACKS: u32 = 18;
 
-/// The most karts a race has, the bots' included.
+/// The most karts a race of a lobby has, the bots' included.
 pub const MAX_KARTS: usize = 8;
+
+/// The most karts the race itself takes: the sets of slots are the bits of a `u128` ([`Band`], and
+/// the warpball's of who it hit).
+pub const CAPACITY: usize = 128;
 
 /// The laps of a race unless it is told otherwise (`gGT->numLaps`).
 pub const DEFAULT_LAPS: u8 = 3;
@@ -462,10 +471,12 @@ impl Race {
     /// The race at tick 0: the `specs` on the grid, kart `i` in place `i`, and `objects` as the
     /// level places them.
     pub fn new(level: &Level, objects: Objects, specs: &[KartSpec], kart_collisions: bool) -> Race {
+        assert!(specs.len() <= CAPACITY, "{} karts", specs.len());
+        let behind = grid::behind(level, specs.len().saturating_sub(grid::RETAIL_KARTS));
         let karts = specs
             .iter()
             .enumerate()
-            .map(|(slot, spec)| Kart::birth(level, slot, spec))
+            .map(|(slot, spec)| Kart::birth_among(level, slot, spec, &behind))
             .collect();
         Race {
             karts,
@@ -521,15 +532,17 @@ impl Race {
         let bots = self
             .bots
             .get_or_insert_with(|| vehicle::bot::Bots::new(setup));
+        let karts = (self.karts.len() + specs.len()).min(CAPACITY);
+        let behind = grid::behind(level, karts.saturating_sub(grid::RETAIL_KARTS));
         for spec in specs {
             let slot = self.karts.len();
-            if slot >= MAX_KARTS {
+            if slot >= CAPACITY {
                 break;
             }
             let mut coll = Collision::default();
             let mut driver = Driver::new(slot as u8, spec.character);
             driver.anim_num_frames = spec.anim_num_frames;
-            if !bots.spawn(&mut driver, &mut coll, level) {
+            if !bots.spawn(&mut driver, &mut coll, level, &behind) {
                 continue;
             }
             self.karts.push(Kart {
@@ -1530,6 +1543,12 @@ impl rollback::Simulation for Race {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_band_acts_on_any_slot() {
+        let band = Band::new([1, 127, 128], 0);
+        assert!(band.has(1) && band.has(127) && !band.has(0) && !band.has(128));
+    }
 
     #[test]
     fn the_band_goes_from_the_worst_class_to_the_best_times_the_boost() {

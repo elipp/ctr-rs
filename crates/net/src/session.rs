@@ -22,7 +22,7 @@ use crate::realm::Publisher;
 use crate::transfers::{Transfer, Verdict};
 use crate::wire::{Countdown, Message, PING_SECONDS};
 use crate::{
-    ALPN, Command, RetailBots, Error, NOT_NOW, Event, Io, KICK_AFTER_DEFAULT, KICKED, MAX_BLOB, MAX_PLAYERS, MESH_ALPN, PeerInfo, Player,
+    ALPN, Command, RetailBots, Error, NOT_NOW, Event, Io, KICK_AFTER_DEFAULT, KICKED, MAX_BLOB, MAX_KARTS_ALONE, MAX_PLAYERS, MESH_ALPN, PeerInfo, Player,
     Public, RateLimit, Tick, Ticket, clean_chat, clean_nick, kick_after,
 };
 
@@ -1634,7 +1634,9 @@ pub(crate) async fn run(
             let watchers: Vec<&Guest> = host.guests.iter().filter(|g| g.spectator).collect();
             // The extras take what room the players leave, ours first, then the guests' in the
             // order they joined.
-            let mut room = MAX_PLAYERS.saturating_sub(1 + racers.len());
+            let alone = host.guests.is_empty() && matchmade.is_none();
+            let most = if alone { MAX_KARTS_ALONE } else { MAX_PLAYERS };
+            let mut room = most.saturating_sub(1 + racers.len());
             let mut fit = |extras: &[u8]| {
                 let take = extras.len().min(room);
                 room -= take;
