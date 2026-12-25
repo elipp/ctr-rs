@@ -1,5 +1,6 @@
 //! The driver's place in big digits, at the bottom left of a race: `big1` .. `big8`, the headers
-//! of model 0x38 of a racer's pack. They are flat models with no texture, in the colours of their
+//! of model 0x38 of a racer's pack, and `big0` and `big9`, which retail has only for the numbers over
+//! the warp pads (it has no 9th place). They are flat models with no texture, in the colours of their
 //! corners: yellow at the top to red at the bottom, with a dark rim. Each is drawn here into a
 //! picture once, for a UI to show as an image, with the suffix of the place after it in the
 //! large font.
@@ -7,7 +8,7 @@
 use std::io;
 
 use loader::dram::DramFile;
-use loader::model::{ModelHeader, parse_pack_models};
+use loader::model::{Model, ModelHeader, parse_pack_models};
 
 use crate::mesh::Atlas;
 
@@ -33,18 +34,24 @@ impl Digit {
     }
 }
 
-/// The digits 1 to 8 from a racer's pack.
-pub fn digits(pack: &DramFile) -> io::Result<Vec<Digit>> {
+/// The digits by value: 1 to 8 from a racer's `pack`, 0 and 9 from a file each (`Need::BigZero`,
+/// `Need::BigNine`).
+pub fn digits(pack: &DramFile, zero: &DramFile, nine: &DramFile) -> io::Result<[Digit; 10]> {
     let invalid = |what: &str| io::Error::new(io::ErrorKind::InvalidData, what.to_string());
     let model = parse_pack_models(pack)?
         .into_iter()
         .find(|m| m.id == MODEL)
         .ok_or_else(|| invalid("the pack has no big1"))?;
-    model
-        .headers
-        .iter()
+    let (zero, nine) = (Model::parse(zero)?, Model::parse(nine)?);
+    let headers = (zero.headers.iter().take(1))
+        .chain(&model.headers)
+        .chain(nine.headers.iter().take(1));
+    let digits: Vec<Digit> = headers
         .map(|header| digit(header).ok_or_else(|| invalid("a big digit has no frame")))
-        .collect()
+        .collect::<io::Result<_>>()?;
+    digits
+        .try_into()
+        .map_err(|_| invalid("there are not ten big digits"))
 }
 
 /// The suffix of a place (1 is 1st), in capitals as the HUD writes it.
@@ -172,8 +179,7 @@ fn fill(drawn: &mut [Option<[f32; 3]>], width: usize, corners: &[Corner; 3]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loader::bigindex::BigIndex;
-    use loader::disc::open_bigfile;
+    use loader::source::{Need, Source};
 
     #[test]
     fn places_have_their_suffixes() {
@@ -186,12 +192,15 @@ mod tests {
     #[test]
     fn needs_disc_digits_decode_from_the_disc() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/ctr-u.bin");
-        let Ok((mut disc, big)) = open_bigfile(&path) else {
+        if !path.exists() {
             return;
-        };
-        let pack = big.read(&mut disc, BigIndex::ARCADE_1P_PACK.get()).unwrap();
-        let digits = digits(&DramFile::parse(&pack).unwrap()).unwrap();
-        assert_eq!(digits.len(), 8);
+        }
+        // (An empty folder, for the files to be made from the image.)
+        let dir = std::env::temp_dir().join(format!("ctr-digits-{}", std::process::id()));
+        let source = Source::new(&dir, Some(path));
+        let get = |need| DramFile::parse(&source.get(need).unwrap()).unwrap();
+        let digits = digits(&get(Need::Pack(0)), &get(Need::BigZero), &get(Need::BigNine)).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
         for (n, digit) in digits.iter().enumerate() {
             let atlas = &digit.atlas;
             // About as tall as the models are (72 units), and a good part of the picture.
@@ -199,13 +208,13 @@ mod tests {
             assert!(
                 (40.0..80.0).contains(&height),
                 "{}: {width} by {height}",
-                n + 1
+                n
             );
             let texels = atlas.rgba.chunks(4).filter(|p| p[3] == 255).count();
             assert!(
                 texels > atlas.width * atlas.height / 4,
                 "{}: {texels}",
-                n + 1
+                n
             );
             // Yellow at the top, red at the bottom: the mean green over red of the opaque texels
             // of the top and the bottom quarter.
@@ -225,7 +234,7 @@ mod tests {
                 green(0..quarter),
                 green(atlas.height - quarter..atlas.height),
             );
-            assert!(top > bottom, "{}: top {top}, bottom {bottom}", n + 1);
+            assert!(top > bottom, "{}: top {top}, bottom {bottom}", n);
         }
     }
 }

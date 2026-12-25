@@ -142,7 +142,7 @@ pub struct Warpball {
     fade_frame: i32,
     /// `driversHit`: a bit for each slot it does not go for (the parent's, and those it hit and
     /// the ones behind them).
-    drivers_hit: u32,
+    drivers_hit: u128,
     /// `distFromGround`: its height where it ended.
     dist_from_ground: i32,
     /// `ptrNodeCurr` and `ptrNodeNext`, as indices into `restart_points`.
@@ -170,13 +170,13 @@ fn node(nodes: &[CheckpointNode], index: usize) -> CheckpointNode {
 }
 
 /// `driversInRaceOrder`: the slot in each place.
-fn race_order(bodies: &[Body]) -> [Option<usize>; 8] {
-    let mut order = [None; 8];
-    for (slot, body) in bodies.iter().enumerate().take(8) {
+fn race_order(bodies: &[Body]) -> Vec<Option<usize>> {
+    let mut order = vec![None; bodies.len()];
+    for (slot, body) in bodies.iter().enumerate() {
         if let Ok(place) = usize::try_from(body.rank)
-            && place < 8
+            && let Some(at) = order.get_mut(place)
         {
-            order[place] = Some(slot);
+            *at = Some(slot);
         }
     }
     order
@@ -226,7 +226,7 @@ fn segment(nodes: &[CheckpointNode], curr: usize, next: usize) -> ([i32; 3], i32
 struct Ctx<'a> {
     nodes: &'a [CheckpointNode],
     bodies: &'a [Body],
-    order: [Option<usize>; 8],
+    order: Vec<Option<usize>>,
     elapsed_ms: i32,
 }
 
@@ -275,7 +275,7 @@ impl Ctx<'_> {
         }
         let mut best = i32::MAX;
         let mut best_slot = None;
-        for (slot, body) in self.bodies.iter().enumerate().take(8) {
+        for (slot, body) in self.bodies.iter().enumerate() {
             if w.drivers_hit & (1 << slot) != 0 || body.finished || body.mask_grabbed {
                 continue;
             }
@@ -692,10 +692,8 @@ fn fly(
             }
             // It goes for none of them again, nor for the ones behind.
             w.drivers_hit |= 1 << victim;
-            for place in hit.rank.max(0) as usize..8 {
-                if let Some(slot) = c.order[place] {
-                    w.drivers_hit |= 1 << slot;
-                }
+            for &slot in c.order.iter().skip(hit.rank.max(0) as usize).flatten() {
+                w.drivers_hit |= 1 << slot;
             }
             if w.target == Some(victim) {
                 w.flags &= !flags::TARGET_PATH;
@@ -961,6 +959,24 @@ mod tests {
         assert_eq!(c.driver_target(&w), Some(1));
         w.drivers_hit |= 1 << 1;
         assert_eq!(c.driver_target(&w), Some(2));
+    }
+
+    #[test]
+    fn it_can_go_for_any_of_many() {
+        let nodes = track(10);
+        // The last slot leads, and is the nearest ahead.
+        let bodies: Vec<Body> = (0..128).map(|slot| body(127 - slot, 9100)).collect();
+        let c = Ctx {
+            nodes: &nodes,
+            order: race_order(&bodies),
+            bodies: &bodies,
+            elapsed_ms: 32,
+        };
+        assert_eq!(c.driver_target(&ball(0, 0)), Some(127));
+        let mut w = ball(0, flags::POWERED_UP);
+        w.node_curr = 1;
+        w.drivers_hit = !(1 << 100);
+        assert_eq!(c.driver_target(&w), Some(100));
     }
 
     #[test]

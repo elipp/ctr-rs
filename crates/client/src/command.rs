@@ -301,7 +301,7 @@ const CACHE_USAGE: &str = "Usage: /cache purge";
 const SCORE_USAGE: &str = "Usage: /score submit | top relic | time-trial [track] | forget | key export | key import <key>";
 const RACE_USAGE: &str = "Usage: /race start | relic | time-trial | restart | stop";
 const HELP_USAGE: &str = "Usage: /help [welcome | host | multiplayer | solo | tracks]";
-const BOTS_USAGE: &str = "Usage: /bots [0 to 7] [easy | medium | hard] [brain | retail] [ordered | random], or /bots off, or /bots pool all | <mask> | <character,character,...>, or /bots policy [<file> | default]";
+const BOTS_USAGE: &str = "Usage: /bots [0 to 7, or up to 127 in a lobby of your own] [easy | medium | hard] [brain | retail] [ordered | random], or /bots off, or /bots pool all | <mask> | <character,character,...>, or /bots policy [<file> | default]";
 const AUTOPILOT_USAGE: &str = "Usage: /autopilot [on | off]";
 const PLAYERS_USAGE: &str = "Usage: /players [1 to 8]";
 const SPLIT_USAGE: &str = "Usage: /split [wide | tall]";
@@ -573,7 +573,7 @@ impl Action {
                 "medium" => difficulty = Some(MEDIUM as u16),
                 "hard" => difficulty = Some(HARD as u16),
                 _ => match word.parse::<u8>() {
-                    Ok(n) if n < race::MAX_KARTS as u8 => count = Some(n),
+                    Ok(n) if usize::from(n) < race::CAPACITY => count = Some(n),
                     _ => return Err(BOTS_USAGE.into()),
                 },
             }
@@ -1980,7 +1980,8 @@ mod tests {
         assert_eq!(bots("bots hard 3"), Some((Some(3), Some(0xf0))));
         assert_eq!(bots("bots 5 easy"), Some((Some(5), Some(0x50))));
         assert_eq!(bots("bots medium"), Some((None, Some(0xa0))));
-        assert_eq!(bots("bots 8"), None);
+        assert_eq!(bots("bots 127"), Some((Some(127), None)));
+        assert_eq!(bots("bots 128"), None);
         assert_eq!(bots("bots lots"), None);
         let kind = |line| match Action::parse(line) {
             Ok(Action::Bots { kind, .. }) => kind,

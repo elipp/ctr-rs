@@ -428,11 +428,19 @@ impl Lobby {
         });
     }
 
+    /// The most karts the next race takes: more with nobody else in the lobby, as the session has it
+    /// (`net::MAX_KARTS_ALONE`), which decides when the race starts.
+    pub fn max_karts(&self) -> usize {
+        // (Quick play is `joined` throughout.)
+        let alone = !self.joined && self.roster.len() <= 1 && self.watchers.is_empty();
+        if alone { race::CAPACITY } else { race::MAX_KARTS }
+    }
+
     /// The characters of the bots of a race the players in the lobby now drive in, as many as
     /// `/bots` asks and the grid has room for.
     fn bot_characters(&self, seed: u64) -> Vec<u8> {
         let taken: Vec<u8> = self.roster.iter().map(|m| m.character).collect();
-        let room = race::MAX_KARTS.saturating_sub(taken.len().max(1));
+        let room = self.max_karts().saturating_sub(taken.len().max(1));
         let count = (self.bots.count as usize).min(room);
         pick_bots(self.bots.pool, self.bots.pick, &taken, count, seed)
     }
@@ -768,7 +776,7 @@ impl Lobby {
     /// `/bots` asks and the grid has room for after the players.
     pub fn next_bots(&self) -> usize {
         let karts: usize = self.roster.iter().map(|m| 1 + m.extras.len()).sum();
-        let room = race::MAX_KARTS.saturating_sub(karts.max(1));
+        let room = self.max_karts().saturating_sub(karts.max(1));
         (self.lobby_bots.count as usize).min(room)
     }
 

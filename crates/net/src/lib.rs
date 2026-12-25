@@ -203,6 +203,10 @@ pub const MESH_ALPN: &[u8] = b"ctr-rust/mesh/4";
 /// The most karts a race has: the host's bots fill it up to this (see [`Session::set_bots`]).
 pub const MAX_PLAYERS: usize = 8;
 
+/// The same for a host nobody has joined, whose race is sent to no one (`race::CAPACITY`). Not in a
+/// match, whose places are for the queue.
+pub const MAX_KARTS_ALONE: usize = 128;
+
 /// The characters there are (`GAME_CHARACTER_IDS`); a peer's character past them is the first.
 pub const CHARACTERS: u8 = 16;
 
@@ -685,8 +689,8 @@ impl Session {
     }
 
     /// The host's: the races started from now on have bots after the players, up to
-    /// [`MAX_PLAYERS`], of these characters (as many of the first of them as it takes). None, to
-    /// race without.
+    /// [`MAX_PLAYERS`] (alone, [`MAX_KARTS_ALONE`]), of these characters (as many of the first of
+    /// them as it takes). None, to race without.
     pub fn set_bots(&self, characters: Vec<u8>) {
         let _ = self.commands.send(Command::Bots(characters));
     }

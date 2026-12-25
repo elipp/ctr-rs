@@ -18,6 +18,7 @@ use crate::force::{
     KART_SCALE_BASE, collide_drivers, on_apply_forces, rot_axis_angle, translate_matrix,
 };
 use crate::frame;
+use crate::grid::Start;
 use crate::jump::jump_and_friction;
 use crate::linear::phys_linear;
 use crate::scrub::IDENTITY_LIGHT_MATRIX;
@@ -75,13 +76,12 @@ impl Driver {
 /// `VehBirth_TeleportSelf` for the start of a race: puts the driver on the
 /// track at spawn point `spawn_index`, facing along the track, standing still.
 pub fn spawn(d: &mut Driver, coll: &mut Collision, level: &Level, spawn_index: usize) {
-    let spawn = &level.driver_spawns[spawn_index];
-    let rot = [
-        spawn.rot.x,
-        ((spawn.rot.y as i32 + 0x400) & 0xfff) as i16,
-        spawn.rot.z,
-    ];
-    place(d, coll, level, spawn.pos, rot);
+    spawn_on(d, coll, level, &Start::of(level, &[], spawn_index));
+}
+
+/// [`spawn`] on a start of the grid, retail's or one behind it ([`crate::grid::behind`]).
+pub fn spawn_on(d: &mut Driver, coll: &mut Collision, level: &Level, start: &Start) {
+    place(d, coll, level, start.pos, start.rot);
 }
 
 /// [`spawn`] anywhere: on the track under `pos` (in level units), heading `angle` (as

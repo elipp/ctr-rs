@@ -121,7 +121,8 @@ pub(crate) fn step(item: BotsItem, way: i32, bots: BotSettings) -> Option<Action
             to.difficulty = DIFFICULTIES[(at as i32 + way).rem_euclid(len) as usize];
         }
         BotsItem::Count => {
-            let most = race::MAX_KARTS as i32 - 1;
+            // (`/bots` can have set more, for a lobby of our own: it can only go down from there.)
+            let most = (race::MAX_KARTS as i32 - 1).max(to.count as i32);
             to.count = (to.count as i32 + way).clamp(0, most) as u8;
         }
         _ => {}

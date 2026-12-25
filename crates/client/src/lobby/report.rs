@@ -175,9 +175,8 @@ pub(super) fn report(
                 let mut characters = characters;
                 characters.iter_mut().for_each(on_roster);
                 let mut retail = retail;
-                retail
-                    .characters
-                    .truncate(race::MAX_KARTS.saturating_sub(characters.len()));
+                let most = if lobby.joined { race::MAX_KARTS } else { race::CAPACITY };
+                retail.characters.truncate(most.saturating_sub(characters.len()));
                 retail.characters.iter_mut().for_each(on_roster);
                 stopped = false;
                 started_cup = Some(retail.cup);

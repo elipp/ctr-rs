@@ -467,6 +467,9 @@ pub(super) fn run(
                 };
                 if bots.count > 0 {
                     text += ", as many as the grid has room for";
+                    if usize::from(bots.count) >= race::MAX_KARTS && lobby.max_karts() == race::MAX_KARTS {
+                        text += &format!(" ({} karts unless you're alone in the lobby)", race::MAX_KARTS);
+                    }
                 }
                 if bots.pool != super::ALL_CHARACTERS {
                     text += &match bots.pool.count_ones() {
