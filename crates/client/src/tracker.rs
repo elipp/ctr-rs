@@ -562,17 +562,10 @@ fn show(
             let frame = frame?;
             let (_, camera, camera_transform) = cameras.iter().find(|(m, ..)| m.0 == view)?;
             let (_, kart) = karts.iter().find(|(k, _)| k.0 == slot)?;
-            // (The camera draws into a part of the picture of the scene, which may be smaller
-            // than the window: the point is in the part, which is then in the picture.)
-            let origin = camera
-                .viewport
-                .as_ref()
-                .map_or(Vec2::ZERO, |v| v.physical_position.as_vec2() / screen.scale_factor);
             let at = screen.to_window(
-                origin
-                    + camera
-                        .world_to_viewport(camera_transform, kart.translation)
-                        .ok()?,
+                camera
+                    .world_to_viewport(camera_transform, kart.translation)
+                    .ok()?,
             );
             Some((frame, at))
         })();

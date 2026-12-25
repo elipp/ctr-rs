@@ -540,7 +540,6 @@ pub(super) fn drive_tick(
     let Step::Played(ticks) = advance.step else {
         return;
     };
-    let mine = &ticks[sim.own];
     // Everyone's exhaust and sparks, ours and the others' (the others' as the sim has them).
     for (slot, kart) in ticks.iter().enumerate() {
         particles.sparks(slot, kart.landing, kart.wall);
@@ -559,18 +558,20 @@ pub(super) fn drive_tick(
         .collect();
     particles.tick(&heights);
 
-    // The mask grab put the kart back on the track: the camera swings round behind it.
-    if mine.result.respawned {
-        drive.own().camera.flags |= camera::flags::DIRECTION_CHANGED;
-    }
-
-    // A boost pulls the camera back.
-    if mine
-        .effects
-        .iter()
-        .any(|e| matches!(e, Effect::CameraFireSpeedZoom { .. }))
-    {
-        drive.own().camera.flags |= camera::flags::FIRE_SPEED_ZOOM;
+    for view in &mut drive.views {
+        let played = &ticks[view.slot];
+        // The mask grab put the kart back on the track: the camera swings round behind it.
+        if played.result.respawned {
+            view.camera.flags |= camera::flags::DIRECTION_CHANGED;
+        }
+        // A boost pulls the camera back.
+        if played
+            .effects
+            .iter()
+            .any(|e| matches!(e, Effect::CameraFireSpeedZoom { .. }))
+        {
+            view.camera.flags |= camera::flags::FIRE_SPEED_ZOOM;
+        }
     }
     // Once we have finished, the camera can follow the others (R1 and L1), the ones still here.
     let finished = sim.driver().actions_flag_set & vehicle::actions::RACE_FINISHED != 0;
@@ -620,6 +621,7 @@ pub(super) fn drive_tick(
     // The HUD and the sounds follow the kart the spectator watches, as they follow ours.
     if spectating {
         sim.own = watching;
+        drive.own().slot = watching;
     }
     let ours_finished = !spectating && finished;
     let ours = &sim.race.karts[sim.own].driver;

@@ -1,15 +1,16 @@
 //! The names over the other players' karts (OnlineCTR's `DrawOverheadNames`) and over a solo
-//! run's ghosts, and the label of the kart the camera follows when it is not ours. `podium.rs`
-//! puts the same plates over its characters.
+//! run's ghosts, in each local player's view, and the label of the kart the camera follows when it
+//! is not ours. `podium.rs` puts the same plates over its characters.
 
 use bevy::prelude::*;
 use render::font::{Font, Gradient};
 use render::mesh::SCALE;
 
 use crate::controls::Control;
-use crate::drive::ChaseCamera;
+use crate::drive::MainView;
 use crate::font::CtrText;
 use crate::ghost::{GhostKart, Source};
+use crate::hud_view::{Canvases, HudView, HudViews};
 use crate::kart::KartSlot;
 use crate::pad_glyph::PadGlyph;
 use crate::prompt::Prompt;
@@ -36,7 +37,7 @@ impl Plate {
 #[derive(Component)]
 pub(crate) struct NameBox;
 
-/// A [`NameBox`] over a kart or a ghost.
+/// A [`NameBox`] over a kart or a ghost, in the view its [`HudView`] says.
 #[derive(Component)]
 pub(crate) struct OverheadName(Plate);
 
@@ -112,19 +113,20 @@ pub(crate) fn overhead(
     race_on: Res<crate::race_on::RaceOn>,
     world_record: Res<crate::world_record::WorldRecord>,
     config: Res<crate::config::Config>,
-    drive: Option<Res<crate::drive::Drive>>,
+    hud: HudViews,
+    canvases: Canvases,
     screen: Res<crate::pixel::RenderSize>,
-    ui: Res<UiScale>,
-    cameras: Query<(&Camera, &Transform), With<ChaseCamera>>,
-    karts: Query<(&KartSlot, &Transform), Without<ChaseCamera>>,
+    cameras: Query<(&MainView, &Camera, &Transform)>,
+    karts: Query<(&KartSlot, &Transform)>,
     ghosts: Query<
         (&GhostKart, &Transform, &Visibility),
-        (Without<ChaseCamera>, Without<NameBox>, Without<WatchingLabel>),
+        (Without<NameBox>, Without<WatchingLabel>),
     >,
     mut labels: Query<
         (
             Entity,
             &OverheadName,
+            &HudView,
             Option<&Children>,
             &mut UiTransform,
             &mut Node,
@@ -137,30 +139,37 @@ pub(crate) fn overhead(
     mut watching_lines: Query<(&WatchingLine, &mut CtrText)>,
     last: Res<crate::last_input::LastInput>,
 ) {
-    // (Not in a split screen: the plates are placed by the one camera.)
-    let split = drive.is_some_and(|d| d.views().len() > 1);
-    let Some(race) = race_on.get().filter(|_| !split) else {
+    let Some(race) = race_on.get() else {
+        // (`try_`: they go with their canvas too.)
         for (entity, ..) in &labels {
-            commands.entity(entity).despawn();
+            commands.entity(entity).try_despawn();
         }
         for (entity, ..) in &watching {
-            commands.entity(entity).despawn();
+            commands.entity(entity).try_despawn();
         }
         return;
     };
-    // A label for each kart and each ghost, and the one for the kart we watch.
-    let plates = (0..race.karts()).map(Plate::Slot).chain(
-        (race.ghosts.iter()).map(|(source, _)| Plate::Ghost(source)),
-    );
-    for plate in plates {
-        if labels.iter().all(|(_, label, ..)| label.0 != plate) {
-            spawn_plate(&mut commands, OverheadName(plate), plate.color());
+    // A label for each kart and each ghost in each view, and the one for the kart we watch.
+    for top in hud.iter().filter_map(|kart| canvases.top(kart.view)) {
+        let plates = (0..race.karts()).map(Plate::Slot).chain(
+            (race.ghosts.iter()).map(|(source, _)| Plate::Ghost(source)),
+        );
+        for plate in plates {
+            if labels.iter().all(|(_, label, view, ..)| label.0 != plate || view.0 != top.view) {
+                // (Under the rest of the view's HUD.)
+                let marker = (OverheadName(plate), top.node(), ZIndex(-1));
+                spawn_plate(&mut commands, marker, plate.color());
+            }
         }
     }
-    if watching.is_empty() {
+    // (Only our view, the first, can follow another kart.)
+    if watching.is_empty()
+        && let Some(top) = canvases.top(0)
+    {
         commands
             .spawn((
                 WatchingLabel,
+                top.node(),
                 Visibility::Hidden,
                 crate::bands::Band::Watching.node(),
                 Pickable::IGNORE,
@@ -202,11 +211,6 @@ pub(crate) fn overhead(
         };
     }
 
-    let Ok((camera, camera_transform)) = cameras.single() else {
-        return;
-    };
-    let global = GlobalTransform::from(*camera_transform);
-    let forward = camera_transform.forward();
     // (A ghost is drawn only if it is picked, `kart::show`, which runs before this.)
     let ghost_at = |source: Source| {
         ghosts
@@ -214,9 +218,16 @@ pub(crate) fn overhead(
             .find(|(kart, _, visibility)| kart.source == source && **visibility != Visibility::Hidden)
             .map(|(_, transform, _)| transform.translation)
     };
-    for (_, label, children, mut transform, mut node, mut visibility) in &mut labels {
+    for (_, label, &HudView(view), children, mut transform, mut node, mut visibility) in &mut labels {
+        let camera = cameras.iter().find(|(main, ..)| main.0 == view);
+        let (Some(kart), Some((_, camera, camera_transform))) = (hud.get(view), camera) else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        // (Past our finish our camera goes to other karts, and the view stays our kart's.)
+        let followed = if view == 0 { race.watching } else { kart.slot };
         let (name, at) = match label.0 {
-            Plate::Slot(slot) if slot == race.watching || race.gone(slot) => (String::new(), None),
+            Plate::Slot(slot) if slot == followed || race.gone(slot) => (String::new(), None),
             Plate::Slot(slot) => (
                 race.kart_label(slot).to_string(),
                 karts
@@ -240,11 +251,13 @@ pub(crate) fn overhead(
         let at = at.map(|at| at + Vec3::Y * LIFT * SCALE);
         let drawn = (|| {
             let at = at?;
-            let depth = forward.dot(at - camera_transform.translation) / SCALE;
+            let depth = camera_transform.forward().dot(at - camera_transform.translation) / SCALE;
             if name.is_empty() || !(TOO_CLOSE..TOO_FAR).contains(&depth) {
                 return None;
             }
-            on_window(camera, &global, &screen, at, NAME_HEIGHT)
+            let global = GlobalTransform::from(*camera_transform);
+            let (at, size) = on_window(camera, &global, &screen, at, NAME_HEIGHT)?;
+            Some((name.as_str(), at - kart.rect().min, size))
         })();
         let mut plate = PlateMut {
             children,
@@ -252,7 +265,7 @@ pub(crate) fn overhead(
             node: &mut node,
             visibility: &mut visibility,
         };
-        plate.show(drawn.map(|(at, size)| (name.as_str(), at, size)), &mut texts, &ui);
+        plate.show(drawn, &mut texts, kart.unit());
     }
 }
 
@@ -337,9 +350,10 @@ pub(crate) struct PlateMut<'a> {
 }
 
 impl PlateMut<'_> {
-    /// Shows `name` with its bottom edge [`GAP`] over a point of the window, this many pixels
-    /// tall ([`on_window`]), or hides the plate.
-    pub(crate) fn show(&mut self, shown: Option<(&str, Vec2, f32)>, texts: &mut NameTexts, ui: &UiScale) {
+    /// Shows `name` with its bottom edge [`GAP`] over a point of what the plate is in (the window,
+    /// or a view), this many of the window's pixels tall ([`on_window`]), or hides the plate.
+    /// `unit` is how many of those pixels a length of the node is: `UiScale`, or `ViewKart::unit`.
+    pub(crate) fn show(&mut self, shown: Option<(&str, Vec2, f32)>, texts: &mut NameTexts, unit: f32) {
         let Some((name, at, size)) = shown else {
             *self.visibility = Visibility::Hidden;
             return;
@@ -362,11 +376,11 @@ impl PlateMut<'_> {
         }
         // The box is scaled about its middle: the bottom edge is kept on the point by
         // moving it down by the half of its height it lost. Sized and put in the window's
-        // pixels, which the node's lengths are `UiScale` of (`font::texel_size`).
-        self.transform.scale = Vec2::splat(scale / ui.0);
-        self.transform.translation = Val2::percent(-50.0, -100.0 + (1.0 - scale / ui.0) * 50.0);
-        self.node.left = Val::Px(at.x / ui.0);
-        self.node.top = Val::Px((at.y - GAP) / ui.0);
+        // pixels, which the node's lengths are `unit` of.
+        self.transform.scale = Vec2::splat(scale / unit);
+        self.transform.translation = Val2::percent(-50.0, -100.0 + (1.0 - scale / unit) * 50.0);
+        self.node.left = Val::Px(at.x / unit);
+        self.node.top = Val::Px((at.y - GAP) / unit);
         *self.visibility = Visibility::Inherited;
     }
 }

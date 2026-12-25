@@ -9,7 +9,7 @@
 //! spot in the scene's picture is put on the window by [`RenderSize::to_window`].
 
 use bevy::camera::visibility::RenderLayers;
-use bevy::camera::{ClearColorConfig, RenderTarget};
+use bevy::camera::{ClearColorConfig, ImageRenderTarget, RenderTarget};
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
@@ -45,7 +45,7 @@ impl RenderSize {
     }
 
     /// Where a spot of the picture (in its logical pixels, as `Camera::world_to_viewport` gives
-    /// it) is on the window, in the window's. The picture is centred on the window, and may stick
+    /// it, a split screen's viewport origin included) is on the window, in the window's. The picture is centred on the window, and may stick
     /// out of it a little on each side.
     pub fn to_window(self, at: Vec2) -> Vec2 {
         (at - self.logical() / 2.0) * self.shown + self.window / 2.0
@@ -267,7 +267,12 @@ fn follow(
         };
         if !right {
             *render_target = match picture {
-                Some(image) => RenderTarget::Image(image.clone().into()),
+                // (With the picture's scale factor, which Bevy's 1 is not on a HiDPI window at
+                // scale 1: the cameras' logical pixels are to be `RenderSize`'s.)
+                Some(image) => RenderTarget::Image(ImageRenderTarget {
+                    handle: image.clone(),
+                    scale_factor: wanted.scale_factor,
+                }),
                 None => RenderTarget::default(),
             };
         }
