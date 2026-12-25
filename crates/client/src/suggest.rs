@@ -389,8 +389,8 @@ pub(crate) const COMMANDS: &[Spec] = &[
                 ),
                 takes(
                     "kick-after",
-                    "Kick unresponsive players from races you host",
-                    "<3 to 60 seconds>|off",
+                    "Kick stalled players in races you host",
+                    "<3-60>|off",
                 ),
                 node(
                     "volume",
@@ -403,6 +403,11 @@ pub(crate) const COMMANDS: &[Spec] = &[
                 ),
             ],
         )],
+    ),
+    node(
+        "controls",
+        "Keyboard controls",
+        &[leaf("reset", "Reset all keys to their defaults")],
     ),
     leaf("version", "Show the version of this build"),
     leaf("crashlog", "Copy the last crash log to the clipboard"),
@@ -721,6 +726,7 @@ mod tests {
                 "track",
                 "character",
                 "config",
+                "controls",
                 "version",
                 "crashlog",
                 "screenshot",
