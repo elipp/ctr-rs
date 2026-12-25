@@ -61,7 +61,97 @@ fn invalid(msg: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.into())
 }
 
+/// The slots of a pointer map, for a payload of `len` bytes.
+fn read_pointer_map(map: &[u8], len: usize) -> io::Result<Vec<u32>> {
+    let num_bytes = u32::from_le_bytes(
+        map.get(..4)
+            .ok_or_else(|| invalid("DRAM pointer map header truncated"))?
+            .try_into()
+            .unwrap(),
+    ) as usize;
+    let slots = map
+        .get(4..4 + num_bytes / 4 * 4)
+        .ok_or_else(|| invalid("DRAM pointer map runs past end of file"))?;
+
+    let mut pointer_slots = Vec::with_capacity(slots.len() / 4);
+    for raw in slots.as_chunks::<4>().0 {
+        let slot = i32::from_le_bytes(*raw) as u32 & !3;
+        if slot as usize + 4 > len {
+            return Err(invalid(format!(
+                "pointer slot {slot:#x} is outside the payload"
+            )));
+        }
+        pointer_slots.push(slot);
+    }
+    Ok(pointer_slots)
+}
+
 impl DramFile {
+    /// A file whose pointer map is a file of its own, as the adventure hubs' levels have it
+    /// (`LevFile::Ptr`).
+    pub fn parse_with_map(file: &[u8], map: &[u8]) -> io::Result<Self> {
+        let mut dram = Self::parse(file)?;
+        if dram.has_pointer_map {
+            return Err(invalid("DRAM file has a pointer map of its own"));
+        }
+        dram.pointer_slots = read_pointer_map(map, dram.data.len())?;
+        dram.slot_set = dram.pointer_slots.iter().copied().collect();
+        dram.has_pointer_map = true;
+        Ok(dram)
+    }
+
+    /// The structure at `at` and all it points to, as a file of its own with the structure first.
+    ///
+    /// Nothing in the file says how long a piece is, so each is taken to run up to the next thing
+    /// that is pointed to. An error if the structure points before itself: the pieces of what is
+    /// cut have to lie together after it.
+    pub fn cut(&self, at: u32) -> io::Result<Vec<u8>> {
+        let mut targets: Vec<u32> = self.pointer_slots.iter().map(|&s| self.read_u32(s)).collect();
+        targets.sort_unstable();
+        let len = self.data.len() as u32;
+        let piece_end = |start: u32| {
+            let next = targets.partition_point(|&t| t <= start);
+            targets.get(next).map_or(len, |&t| t.min(len))
+        };
+        if at >= len {
+            return Err(invalid(format!("nothing to cut at {at:#x}")));
+        }
+        let mut end = piece_end(at);
+        // What is taken in can point further on.
+        let slots = loop {
+            let slots: Vec<u32> = (self.pointer_slots.iter().copied())
+                .filter(|s| (at..end).contains(s))
+                .collect();
+            let mut reach = end;
+            for &slot in &slots {
+                let target = self.read_u32(slot);
+                if !(at..len).contains(&target) {
+                    return Err(invalid(format!(
+                        "what is at {at:#x} points out of itself, to {target:#x}"
+                    )));
+                }
+                reach = reach.max(piece_end(target));
+            }
+            if reach == end {
+                break slots;
+            }
+            end = reach;
+        };
+
+        let mut data = self.data[at as usize..end as usize].to_vec();
+        for &slot in &slots {
+            let here = (slot - at) as usize;
+            data[here..here + 4].copy_from_slice(&(self.read_u32(slot) - at).to_le_bytes());
+        }
+        let mut file = (data.len() as u32).to_le_bytes().to_vec();
+        file.extend(data);
+        file.extend((slots.len() as u32 * 4).to_le_bytes());
+        for slot in slots {
+            file.extend((slot - at).to_le_bytes());
+        }
+        Ok(file)
+    }
+
     pub fn parse(file: &[u8]) -> io::Result<Self> {
         let word = |at: usize| -> io::Result<[u8; 4]> {
             file.get(at..at + 4)
@@ -84,26 +174,7 @@ impl DramFile {
         let map = payload
             .get(map_offset..)
             .ok_or_else(|| invalid("DRAM pointer map offset is past end of file"))?;
-        let num_bytes = u32::from_le_bytes(
-            map.get(..4)
-                .ok_or_else(|| invalid("DRAM pointer map header truncated"))?
-                .try_into()
-                .unwrap(),
-        ) as usize;
-        let slots = map
-            .get(4..4 + num_bytes / 4 * 4)
-            .ok_or_else(|| invalid("DRAM pointer map runs past end of file"))?;
-
-        let mut pointer_slots = Vec::with_capacity(slots.len() / 4);
-        for raw in slots.as_chunks::<4>().0 {
-            let slot = i32::from_le_bytes(*raw) as u32 & !3;
-            if slot as usize + 4 > map_offset {
-                return Err(invalid(format!(
-                    "pointer slot {slot:#x} is outside the payload"
-                )));
-            }
-            pointer_slots.push(slot);
-        }
+        let pointer_slots = read_pointer_map(map, map_offset)?;
 
         Ok(Self {
             data: payload[..map_offset].to_vec(),
@@ -172,6 +243,36 @@ mod tests {
         let dram = DramFile::parse(&f).unwrap();
         assert!(!dram.has_pointer_map);
         assert_eq!(dram.data, [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_map_can_be_a_file_of_its_own() {
+        let mut lev = (-1i32).to_le_bytes().to_vec();
+        lev.extend([0u8; 8]);
+        let map = [4u32, 4].map(u32::to_le_bytes).concat();
+        let dram = DramFile::parse_with_map(&lev, &map).unwrap();
+        assert_eq!(dram.pointer_slots, [4]);
+        assert!(DramFile::parse_with_map(&file(&[0; 8], &[]), &map).is_err());
+    }
+
+    #[test]
+    fn a_cut_has_what_the_structure_points_to_and_no_more() {
+        // 0: a list of the structures at 8 and 24. The one at 8 points to 16, which points to 20.
+        let words = [8u32, 24, 16, 0xaa, 20, 0xbb, 0xcc, 0xdd];
+        let payload = words.map(u32::to_le_bytes).concat();
+        let dram = DramFile::parse(&file(&payload, &[0, 4, 8, 16])).unwrap();
+
+        let cut = DramFile::parse(&dram.cut(8).unwrap()).unwrap();
+        assert_eq!(cut.data, [8u32, 0xaa, 12, 0xbb].map(u32::to_le_bytes).concat());
+        assert_eq!(cut.pointer_slots, [0, 8]);
+        // The last one runs to the end of the payload.
+        let last = DramFile::parse(&dram.cut(24).unwrap()).unwrap();
+        assert_eq!(last.data, [0xccu32, 0xdd].map(u32::to_le_bytes).concat());
+
+        // One that points back at what is before it.
+        let back = DramFile::parse(&file(&[4u32, 0].map(u32::to_le_bytes).concat(), &[0, 4])).unwrap();
+        assert!(back.cut(4).is_err());
+        assert!(back.cut(8).is_err());
     }
 
     #[test]
