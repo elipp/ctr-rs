@@ -4,6 +4,7 @@
 //! track, for ours), and the one under it in the world's layer, behind the water surface, which
 //! tints it (and a mud surface, which is opaque, hides it). The halves are the kart's
 //! triangles split on the line every frame (`render::submerge`), as the retail renderer does.
+//! The bodies the GPU poses are cut there too (`bodies::cut`).
 //!
 //! The wake that glows on the line is `projectile`'s, and the bubbles are `exhaust`'s.
 
@@ -13,7 +14,7 @@ use bevy::prelude::*;
 use render::mesh::{MeshPart, SCALE};
 use render::submerge::split;
 
-use crate::kart::{KartRig, KartSlot};
+use crate::kart::{Body, KartRig, KartSlot};
 use crate::props::Sim;
 use crate::subtract::SubtractMaterial;
 
@@ -85,6 +86,7 @@ pub fn cut(
         &Transform,
         &KartSlot,
         &KartRig,
+        &Body,
         Option<&Children>,
         Option<&mut Submerged>,
     )>,
@@ -96,7 +98,11 @@ pub fn cut(
     )>,
     mut visibility: Query<&mut Visibility>,
 ) {
-    for (root, transform, slot, rig, children, submerged) in &mut karts {
+    for (root, transform, slot, rig, body, children, submerged) in &mut karts {
+        // Both halves would be in the world's layer, where together they are the whole.
+        if body.layer == 0 {
+            continue;
+        }
         let in_water = sim
             .race
             .karts

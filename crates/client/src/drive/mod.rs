@@ -201,6 +201,8 @@ impl Plugin for DrivePlugin {
                 (
                     crate::kart::reap,
                     crate::kart::animate,
+                    crate::bodies::pose,
+                    crate::bodies::cut,
                     crate::kart::show,
                     // (Before whatever despawns karts, as `follow_racer` above.)
                     crate::submerge::cut

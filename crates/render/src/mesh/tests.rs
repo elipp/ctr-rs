@@ -39,6 +39,22 @@ fn needs_disc_racer_models_mesh_with_valid_atlas() {
         for (a, b) in positions.iter().zip(&other) {
             assert_eq!(a.len(), b.len(), "racer {character}");
         }
+        // Picking a frame's vertices by the corners' numbers gives the same corners.
+        let k = vertex_scale(header, [0xccc; 3]);
+        let numbers = corner_vertices(header, frame.vertices.len());
+        for (corners, p) in numbers.iter().zip(&positions) {
+            let picked: Vec<[f32; 3]> = corners
+                .iter()
+                .map(|&i| match i.checked_sub(1) {
+                    Some(i) => {
+                        let v = frame.vertices[i as usize];
+                        std::array::from_fn(|a| v[a] as f32 * k[a])
+                    }
+                    None => [0.0; 3],
+                })
+                .collect();
+            assert_eq!(&picked, p, "racer {character}");
+        }
         let vertices: usize = m.parts.iter().map(|p| p.positions.len()).sum();
         assert!(
             vertices >= 3 * header.triangles(frame).len(),

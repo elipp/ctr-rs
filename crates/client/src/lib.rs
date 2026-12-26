@@ -58,6 +58,7 @@ mod assets;
 mod banner;
 mod bands;
 mod blink;
+mod bodies;
 mod between;
 mod billboard;
 mod command;
@@ -491,6 +492,7 @@ pub fn run() {
     ));
     app.add_plugins((
         wheels::WheelsPlugin,
+        bodies::BodiesPlugin,
         banner::BannerPlugin,
         podium::PodiumPlugin,
         ordered::OrderedPlugin,
