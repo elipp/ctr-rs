@@ -4,7 +4,7 @@
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::image::ImageSampler;
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::mesh::{MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use loader::icons::Icon;
@@ -14,7 +14,7 @@ use render::particles::{DrawMode, Particle, Rng, Sprite, quarter_units_to_world}
 
 use crate::drive::Kart;
 use crate::kart::{Attached, Body, KartMotion, KartSlot, takes_parts_along};
-use crate::mesh_write::{quad_indices, set_quads};
+use crate::mesh_write::{quad_indices, set_attributes, set_quads};
 use crate::billboard::{
     self, ATTRIBUTE_ALONG, ATTRIBUTE_CORNER, ATTRIBUTE_STREAK, BillboardMaterial,
     BillboardSubtractMaterial, StreakMaterial,
@@ -171,8 +171,13 @@ const LANDING_SPARKS: usize = 10;
 /// Width of a spark's streak, in game units.
 const SPARK_WIDTH: f32 = 1.2;
 
-/// The particles of one kart and one blend mode, of all its sprites (the smoke, a bubble, a pop, a
-/// drop, a clod): one mesh and one texture with all their pictures, as a draw is the cost.
+/// The particles of one blend mode, of all the sprites (the smoke, a bubble, a pop, a drop, a clod):
+/// one mesh and one texture with all their pictures, as a draw is the cost.
+///
+/// A local player's kart has its own ([`Attached`] to it), to be sorted with its wheels, flames and
+/// the water. Those of the karts in the world's layer share one without an [`Attached`], since a
+/// changed mesh costs the render world far more than the quads in it do; that one has a single place
+/// in the transparent sort, so it may be ordered wrong with what is near any one of them.
 #[derive(Component)]
 pub struct Smoke {
     mode: DrawMode,
@@ -272,7 +277,7 @@ fn texture(rgba: Vec<u8>, width: i32, height: i32) -> Image {
 /// for it, while the viewer's picture has square pixels, so their height needs the same stretch.
 pub(crate) const SCREEN_PIXEL_ASPECT: f32 = (512.0 * 3.0 / 4.0) / 216.0;
 
-/// Most quads one mesh draws: those of one kart.
+/// Most quads drawn of one kart in one mesh.
 const MAX_QUADS: usize = 64;
 
 /// A sprite's corners' places in its picture, in [`Particle::corners`]' order.
@@ -348,8 +353,10 @@ pub fn spawn_sparks(
 /// How far behind the kart the pipes are (`exhaust::POSITION_Z`, at the model's size).
 const PIPE_Z: f32 = -56.0;
 
-/// The meshes that draw the smoke of `kart`, one for each way it is blended, in the kart's render
-/// layer.
+/// The smoke of a local player's `kart`, in its render layer.
+///
+/// All of it is in the kart's own layer, as in retail (`otIndexOffset` is the kart's
+/// `depthBiasNormal`: it is ordered with the kart's parts and wheels, not put behind the water).
 pub fn spawn(
     commands: &mut Commands,
     images: &mut Assets<Image>,
@@ -362,26 +369,61 @@ pub fn spawn(
     kart: Entity,
     layer: usize,
 ) {
-    let quads = MAX_QUADS;
-    let mut mesh = || {
-        let mut mesh = Mesh::new(
-            PrimitiveTopology::TriangleList,
-            RenderAssetUsages::default(),
-        );
-        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; 4 * quads]);
-        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.0f32; 4]; 4 * quads]);
-        mesh.insert_attribute(ATTRIBUTE_CORNER, vec![[0.0f32; 2]; 4 * quads]);
-        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0f32; 2]; 4 * quads]);
-        mesh.insert_indices(Indices::U32(
-            (0..quads as u32)
-                .flat_map(|q| [0, 2, 1, 1, 2, 3].map(|i| q * 4 + i))
-                .collect(),
-        ));
-        meshes.add(mesh)
+    spawn_smoke(
+        commands,
+        images,
+        meshes,
+        billboard_materials,
+        billboard_subtract_materials,
+        icon,
+        water,
+        vram,
+        MAX_QUADS,
+        || (Attached(kart), RenderLayers::layer(layer)),
+    );
+}
+
+/// Spawns the race scene's [`Smoke`] of the karts in the world's layer, which `update_shared` fills.
+pub fn spawn_shared(
+    parts: Res<crate::KartParts>,
+    textures: Res<crate::Textures>,
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut billboard_materials: ResMut<Assets<BillboardMaterial>>,
+    mut billboard_subtract_materials: ResMut<Assets<BillboardSubtractMaterial>>,
+) {
+    let Some(icon) = &parts.smoke else {
+        return;
     };
-    // All of them in the kart's own layer, as in retail (`otIndexOffset` is the kart's
-    // `depthBiasNormal`: they are ordered with the kart's parts and wheels, not put behind the
-    // water).
+    spawn_smoke(
+        &mut commands,
+        &mut images,
+        &mut meshes,
+        &mut billboard_materials,
+        &mut billboard_subtract_materials,
+        icon,
+        &water_icons(&textures.dram),
+        &textures.vram,
+        // (A mesh is never empty.)
+        1,
+        || (Visibility::Hidden, RenderLayers::layer(0)),
+    );
+}
+
+/// A [`Smoke`] for each blend mode, with room for `quads`, and `with` on each.
+fn spawn_smoke<B: Bundle>(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    meshes: &mut Assets<Mesh>,
+    billboard_materials: &mut Assets<BillboardMaterial>,
+    billboard_subtract_materials: &mut Assets<BillboardSubtractMaterial>,
+    icon: &Icon,
+    water: &[Option<Icon>; 4],
+    vram: &Vram,
+    quads: usize,
+    with: impl Fn() -> B,
+) {
     let [bubble, pop, drop, mud] = water;
     let sprites = [
         (Sprite::Smoke, Some(icon)),
@@ -405,7 +447,6 @@ pub fn spawn(
     // Half the sprite and half the picture behind it (the clods of mud), on the texels that
     // are semi-transparent.
     let average = crate::shared_image(images, pictures(128).0);
-    let smoke_layer = RenderLayers::layer(layer);
     let base = |alpha_mode, texture: &Handle<Image>| StandardMaterial {
         base_color: Color::WHITE,
         base_color_texture: Some(texture.clone()),
@@ -415,49 +456,115 @@ pub fn spawn(
         alpha_mode,
         ..default()
     };
-    let smoke = |mode| Smoke {
-        mode,
-        sprites: places.clone(),
+    let mut smoke = |mode| {
+        let mut mesh = Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::default(),
+        );
+        for (attribute, values) in SmokeQuads::blank(quads).attributes() {
+            mesh.insert_attribute(attribute, values);
+        }
+        mesh.insert_indices(quad_indices(quads));
+        (
+            Smoke {
+                mode,
+                sprites: places.clone(),
+            },
+            Mesh3d(meshes.add(mesh)),
+            Transform::default(),
+            NoFrustumCulling,
+            with(),
+        )
     };
-    commands.spawn((
-        smoke(DrawMode::Add),
-        Mesh3d(mesh()),
-        MeshMaterial3d(billboard_materials.add(BillboardMaterial {
-            base: base(AlphaMode::Add, &image),
+    for (mode, alpha_mode, texture) in [
+        (DrawMode::Add, AlphaMode::Add, &image),
+        (DrawMode::Average, AlphaMode::Blend, &average),
+    ] {
+        let material = billboard_materials.add(BillboardMaterial {
+            base: base(alpha_mode, texture),
             extension: billboard::Billboard {},
-        })),
-        Attached(kart),
-        Transform::default(),
-        smoke_layer.clone(),
-        NoFrustumCulling,
-    ));
-    commands.spawn((
-        smoke(DrawMode::Average),
-        Mesh3d(mesh()),
-        MeshMaterial3d(billboard_materials.add(BillboardMaterial {
-            base: base(AlphaMode::Blend, &average),
-            extension: billboard::Billboard {},
-        })),
-        Attached(kart),
-        Transform::default(),
-        smoke_layer.clone(),
-        NoFrustumCulling,
-    ));
-    commands.spawn((
-        smoke(DrawMode::Subtract),
-        Mesh3d(mesh()),
-        MeshMaterial3d(billboard_subtract_materials.add(BillboardSubtractMaterial {
-            base: base(AlphaMode::Blend, &image),
-            extension: billboard::BillboardSubtract {},
-        })),
-        Attached(kart),
-        Transform::default(),
-        smoke_layer,
-        NoFrustumCulling,
-    ));
+        });
+        commands.spawn((smoke(mode), MeshMaterial3d(material)));
+    }
+    let material = billboard_subtract_materials.add(BillboardSubtractMaterial {
+        base: base(AlphaMode::Blend, &image),
+        extension: billboard::BillboardSubtract {},
+    });
+    commands.spawn((smoke(DrawMode::Subtract), MeshMaterial3d(material)));
 }
 
-/// Lays the particles out as camera-facing quads, between the last two ticks.
+/// The vertices of a [`Smoke`] mesh, four to a quad.
+#[derive(Default)]
+struct SmokeQuads {
+    positions: Vec<[f32; 3]>,
+    colors: Vec<[f32; 4]>,
+    corners: Vec<[f32; 2]>,
+    uvs: Vec<[f32; 2]>,
+}
+
+impl SmokeQuads {
+    /// `quads` quads that draw nothing.
+    fn blank(quads: usize) -> SmokeQuads {
+        let mut blank = SmokeQuads::default();
+        blank.pad(quads);
+        blank
+    }
+
+    fn pad(&mut self, quads: usize) {
+        self.positions.resize(4 * quads, [0.0; 3]);
+        self.colors.resize(4 * quads, [0.0; 4]);
+        self.corners.resize(4 * quads, [0.0; 2]);
+        self.uvs.resize(4 * quads, [0.0; 2]);
+    }
+
+    /// The particles of the kart at `kart` that `smoke` draws, `t` of the way to where their next
+    /// update puts them. `origin` is where the mesh is.
+    fn push(&mut self, smoke: &Smoke, particles: &[Particle], kart: Vec3, origin: Vec3, t: f32) {
+        let wanted = particles
+            .iter()
+            .filter(|p| !p.is_line() && p.draw_mode() == smoke.mode)
+            .filter_map(|p| {
+                let place = smoke.sprites.iter().find(|s| s.sprite == p.sprite)?;
+                Some((p, place, p.corners(place.width, place.height)?))
+            })
+            .take(MAX_QUADS);
+        for (p, place, corners) in wanted {
+            // (From the kart, in 1/256 game units.)
+            let (position, velocity) = (p.position(), p.velocity());
+            let at = Vec3::from_array(std::array::from_fn(|a| {
+                position[a] as f32 + velocity[a] as f32 * t
+            }));
+            let mut center = kart + at / 256.0 * SCALE;
+            // (The mud's and the wake's height is the world's, not the kart's.)
+            if p.ignores_kart_height() {
+                center.y = at.y / 256.0 * SCALE;
+            }
+            // (A particle with its own green and blue, like the mud's, is tinted in them.)
+            let gain = p.rgb().map(|c| c as f32 / 128.0);
+            for ([x, y], uv) in corners.into_iter().zip(QUAD_UVS) {
+                // The shader puts the offset on each view's own right and up.
+                self.corners.push([
+                    quarter_units_to_world(x as f32),
+                    -(quarter_units_to_world(y as f32) * SCREEN_PIXEL_ASPECT),
+                ]);
+                self.positions.push((center - origin).to_array());
+                self.colors.push([gain[0], gain[1], gain[2], 1.0]);
+                self.uvs.push((place.uv_min + uv * place.uv_size).to_array());
+            }
+        }
+    }
+
+    fn attributes(self) -> [(MeshVertexAttribute, VertexAttributeValues); 4] {
+        [
+            (Mesh::ATTRIBUTE_POSITION, self.positions.into()),
+            (Mesh::ATTRIBUTE_COLOR, self.colors.into()),
+            (ATTRIBUTE_CORNER, self.corners.into()),
+            (Mesh::ATTRIBUTE_UV_0, self.uvs.into()),
+        ]
+    }
+}
+
+/// Lays out the local players' own [`Smoke`].
 pub fn update(
     mut smoke: Query<(&Smoke, &Attached, &Mesh3d, &mut Transform)>,
     karts: Query<(&Transform, &KartSlot), Without<Smoke>>,
@@ -475,59 +582,42 @@ pub fn update(
         // wheels as that spot is (the particles are relative to it).
         let origin = kart + pose.rotation * Vec3::new(0.0, 0.0, PIPE_Z * SCALE);
         transform.translation = origin;
-        let quads = MAX_QUADS;
-        let mut positions = vec![[0.0f32; 3]; 4 * quads];
-        let mut colors = vec![[0.0f32; 4]; 4 * quads];
-        let mut corners_out = vec![[0.0f32; 2]; 4 * quads];
-        let mut uvs = vec![[0.0f32; 2]; 4 * quads];
-        let wanted = particles
-            .of(slot.0)
-            .iter()
-            .filter(|p| !p.is_line() && p.draw_mode() == smoke.mode)
-            .filter_map(|p| {
-                let place = smoke.sprites.iter().find(|s| s.sprite == p.sprite)?;
-                Some((p, place))
-            })
-            .take(quads);
-        for (n, (p, place)) in wanted.enumerate() {
-            let Some(corners) = p.corners(place.width, place.height) else {
-                continue;
-            };
-            // The offsets are from the kart, in 1/256 game units; a particle is
-            // `t` of the way to where its next update puts it.
-            let (position, velocity) = (p.position(), p.velocity());
-            let at = Vec3::from_array(std::array::from_fn(|a| {
-                position[a] as f32 + velocity[a] as f32 * t
-            }));
-            let mut center = kart + at / 256.0 * SCALE;
-            // (The mud's and the wake's height is the world's, not the kart's.)
-            if p.ignores_kart_height() {
-                center.y = at.y / 256.0 * SCALE;
-            }
-            // (A particle with its own green and blue, like the mud's, is tinted in them.)
-            let gain = p.rgb().map(|c| c as f32 / 128.0);
-            for (k, [x, y]) in corners.into_iter().enumerate() {
-                let offset = Vec2::new(
-                    quarter_units_to_world(x as f32),
-                    -(quarter_units_to_world(y as f32) * SCREEN_PIXEL_ASPECT),
-                );
-                // The shader puts the offset on each view's own right and up.
-                positions[n * 4 + k] = (center - origin).to_array();
-                corners_out[n * 4 + k] = offset.to_array();
-                colors[n * 4 + k] = [gain[0], gain[1], gain[2], 1.0];
-                uvs[n * 4 + k] = (place.uv_min + QUAD_UVS[k] * place.uv_size).to_array();
+        let mut quads = SmokeQuads::default();
+        quads.push(smoke, particles.of(slot.0), kart, origin, t);
+        // (Not only the live ones, as in the shared mesh: whether this one shows is up to
+        // `kart::hide_parts`, so it can't be hidden for being empty.)
+        quads.pad(MAX_QUADS);
+        set_attributes(&mut meshes, &mesh.0, quads.attributes());
+    }
+}
+
+/// Lays out the [`Smoke`] that the karts in the world's layer share.
+pub fn update_shared(
+    mut smoke: Query<(&Smoke, &Mesh3d, &mut Visibility), Without<Attached>>,
+    karts: Query<
+        (&Transform, &KartSlot, &Body, &KartMotion, &Visibility, Has<Kart>),
+        Without<Smoke>,
+    >,
+    practice: Res<crate::drive::Practice>,
+    particles: Res<Particles>,
+    between: crate::between::Between,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    let t = between.fraction();
+    let running_up = practice.running_up();
+    for (smoke, mesh, mut visibility) in &mut smoke {
+        let mut quads = SmokeQuads::default();
+        for (kart, slot, body, motion, shown, ours) in &karts {
+            if body.layer == 0 && !takes_parts_along(motion, shown, ours, running_up, false) {
+                quads.push(smoke, particles.of(slot.0), kart.translation, Vec3::ZERO, t);
             }
         }
-        crate::mesh_write::set_attributes(
-            &mut meshes,
-            &mesh.0,
-            [
-                (Mesh::ATTRIBUTE_POSITION, positions.into()),
-                (Mesh::ATTRIBUTE_COLOR, colors.into()),
-                (ATTRIBUTE_CORNER, corners_out.into()),
-                (Mesh::ATTRIBUTE_UV_0, uvs.into()),
-            ],
-        );
+        if quads.positions.is_empty() {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        }
+        visibility.set_if_neq(Visibility::Inherited);
+        set_quads(&mut meshes, &mesh.0, quads.attributes());
     }
 }
 

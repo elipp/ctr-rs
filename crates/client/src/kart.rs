@@ -646,7 +646,10 @@ impl KartBuilder<'_, '_> {
             kart,
             layer,
         );
-        if let Some(icon) = &self.parts.smoke {
+        // (The karts in the world's layer share theirs, `exhaust::spawn_shared`.)
+        if layer != 0
+            && let Some(icon) = &self.parts.smoke
+        {
             let water = crate::exhaust::water_icons(&self.textures.dram);
             crate::exhaust::spawn(
                 &mut self.commands,
