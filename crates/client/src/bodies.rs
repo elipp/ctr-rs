@@ -158,17 +158,11 @@ impl BodyState {
     }
 }
 
-static CPU_BODIES: std::sync::LazyLock<Option<String>> =
-    std::sync::LazyLock::new(|| std::env::var("CTR_CPU_BODIES").ok());
-
 /// `CTR_CPU_BODIES=1`: the bodies as WebGL2 has them, to compare the two on a desktop.
 fn cpu_asked() -> bool {
-    CPU_BODIES.as_deref() == Some("1")
-}
-
-/// `CTR_CPU_BODIES=beside`: each kart has both bodies, the CPU's to the side of the GPU's.
-pub(crate) fn cpu_beside() -> bool {
-    CPU_BODIES.as_deref() == Some("beside")
+    static ASKED: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("CTR_CPU_BODIES").as_deref() == Ok("1"));
+    *ASKED
 }
 
 /// How many rows the buffer of states grows by. The karts of a new race get theirs before the ones

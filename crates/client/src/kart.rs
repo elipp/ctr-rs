@@ -536,8 +536,8 @@ impl KartBuilder<'_, '_> {
                 fade,
             );
         }
-        let posed = if rigged {
-            self.bodies.spawn(
+        if rigged
+            && let Some(spawned) = self.bodies.spawn(
                 root,
                 kit,
                 fade,
@@ -547,24 +547,16 @@ impl KartBuilder<'_, '_> {
                 &mut self.images,
                 &mut self.meshes,
             )
-        } else {
-            None
-        };
-        let beside = crate::bodies::cpu_beside();
-        let posed = match posed {
-            Some(spawned) if !beside => return BodyParts::Posed(spawned),
-            posed => posed,
-        };
+        {
+            return BodyParts::Posed(spawned);
+        }
         let header = &kit.model.headers[0];
         let data = body_mesh(header, vram, fade);
         let base = crate::kart_material(data.atlas, &mut self.images);
-        let corners = data.parts.iter().flat_map(|part| &part.positions);
-        let half_width = corners.map(|p| p[0].abs()).fold(0.0, f32::max);
-        let aside = if posed.is_some() { 2.2 * half_width } else { 0.0 };
         let parts = crate::spawn_faded_parts(
             data.parts,
             &base,
-            Transform::from_xyz(aside, 0.0, 0.0),
+            Transform::default(),
             Some(root),
             &mut self.commands,
             &mut self.meshes,
@@ -582,10 +574,7 @@ impl KartBuilder<'_, '_> {
                 fade,
             });
         }
-        match posed {
-            Some(spawned) => BodyParts::Posed(spawned),
-            None => BodyParts::Own(parts, base),
-        }
+        BodyParts::Own(parts, base)
     }
 
     /// A kart of `kit` at `placement`. With a `sim` (the slot it draws and that slot's kart) it
