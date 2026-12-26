@@ -232,6 +232,7 @@ impl Plugin for DrivePlugin {
                     crate::shadow::update.after(crate::kart::show),
                     crate::flame::update,
                     crate::skid::update.after(crate::kart::show),
+                    crate::exhaust::update_sparks.after(crate::kart::show),
                     crate::mask::update.after(crate::kart::show),
                     crate::shield::update.after(crate::kart::show).after(chase),
                     // (After whatever despawns the canvases its plates go in.)
@@ -245,7 +246,7 @@ impl Plugin for DrivePlugin {
             )
             .add_systems(
                 PostUpdate,
-                (crate::exhaust::update, crate::exhaust::update_sparks)
+                crate::exhaust::update
                     .before(TransformSystems::Propagate)
                     .run_if(driving),
             );

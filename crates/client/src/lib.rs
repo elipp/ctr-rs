@@ -447,6 +447,7 @@ pub fn run() {
         race: vec![
             world.register_system(shadow::spawn),
             world.register_system(skid::spawn),
+            world.register_system(exhaust::spawn_sparks),
             world.register_system(drive::spawn_hud),
             world.register_system(lobby::spawn_waiting),
             world.register_system(nav::spawn_race_text),

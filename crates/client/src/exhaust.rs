@@ -12,7 +12,9 @@ use loader::vram::Vram;
 use render::mesh::SCALE;
 use render::particles::{DrawMode, Particle, Rng, Sprite, quarter_units_to_world};
 
-use crate::kart::{Attached, KartSlot};
+use crate::drive::Kart;
+use crate::kart::{Attached, Body, KartMotion, KartSlot, takes_parts_along};
+use crate::mesh_write::{quad_indices, set_quads};
 use crate::billboard::{
     self, ATTRIBUTE_ALONG, ATTRIBUTE_CORNER, ATTRIBUTE_STREAK, BillboardMaterial,
     BillboardSubtractMaterial, StreakMaterial,
@@ -281,23 +283,77 @@ const QUAD_UVS: [Vec2; 4] = [
     Vec2::new(1.0, 1.0),
 ];
 
-/// The streaks of the sparks of a kart, all in one mesh.
+/// The streaks of the sparks of all the karts that [`spark_layer`] puts in `layer`, in one mesh: a
+/// changed mesh costs the render world far more than the quads in it do. They need no sorting among
+/// themselves.
 #[derive(Component)]
 pub struct SparkLines {
+    layer: usize,
     /// The streaks that are drawn over the picture (the grass's), not added to it.
     solid: bool,
+}
+
+/// The render layer of the sparks of a kart in `layer`. Sparks start at the ground and the wall and
+/// fly into them; retail has no depth buffer to hide them there, so theirs are over the track: in
+/// the layer of the camera that draws over it. That is the kart's own layer for a local player (the
+/// others' views draw it in the world, depth tested, like the kart); the karts of an online game
+/// are in the world's, and their sparks in ours.
+fn spark_layer(layer: usize) -> usize {
+    if layer == 0 { crate::KART_LAYER } else { layer }
+}
+
+/// Spawns the race scene's [`SparkLines`], which `update_sparks` fills: untextured streaks that fade
+/// out towards their tails. Those of the grass are drawn over the picture, the others added to it.
+pub fn spawn_sparks(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StreakMaterial>>,
+) {
+    for (solid, alpha_mode) in [(false, AlphaMode::Add), (true, AlphaMode::Opaque)] {
+        let material = materials.add(StreakMaterial {
+            base: StandardMaterial {
+                base_color: Color::WHITE,
+                unlit: true,
+                cull_mode: None,
+                double_sided: true,
+                alpha_mode,
+                ..default()
+            },
+            extension: billboard::Streak {},
+        });
+        for layer in (0..crate::drive::MAX_PLAYERS).map(crate::player_layer) {
+            // (Room for one: a mesh is never empty.)
+            let mut mesh = Mesh::new(
+                PrimitiveTopology::TriangleList,
+                RenderAssetUsages::default(),
+            );
+            mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; 4]);
+            mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.0f32; 4]; 4]);
+            mesh.insert_attribute(ATTRIBUTE_STREAK, vec![[0.0f32; 2]; 4]);
+            mesh.insert_attribute(ATTRIBUTE_ALONG, vec![[0.0f32; 3]; 4]);
+            mesh.insert_indices(quad_indices(1));
+            commands.spawn((
+                SparkLines { layer, solid },
+                Mesh3d(meshes.add(mesh)),
+                MeshMaterial3d(material.clone()),
+                Transform::default(),
+                Visibility::Hidden,
+                RenderLayers::layer(layer),
+                NoFrustumCulling,
+            ));
+        }
+    }
 }
 
 /// How far behind the kart the pipes are (`exhaust::POSITION_Z`, at the model's size).
 const PIPE_Z: f32 = -56.0;
 
-/// The meshes that draw the smoke that adds, the smoke that subtracts and the sparks of `kart`.
-/// The smoke is in the kart's render layer.
+/// The meshes that draw the smoke of `kart`, one for each way it is blended, in the kart's render
+/// layer.
 pub fn spawn(
     commands: &mut Commands,
     images: &mut Assets<Image>,
     meshes: &mut Assets<Mesh>,
-    streak_materials: &mut Assets<StreakMaterial>,
     billboard_materials: &mut Assets<BillboardMaterial>,
     billboard_subtract_materials: &mut Assets<BillboardSubtractMaterial>,
     icon: &Icon,
@@ -399,49 +455,6 @@ pub fn spawn(
         smoke_layer,
         NoFrustumCulling,
     ));
-    // Sparks start at the ground and the wall and fly into them; retail has no depth buffer to
-    // hide them there, so theirs are over the track: in the layer of the camera that draws over
-    // it. That is the kart's own layer for a local player (the others' views draw it in the
-    // world, depth tested, like the kart); the karts of an online game are in the world's, and
-    // their sparks in ours.
-    let spark_layer = RenderLayers::layer(if layer == 0 { crate::KART_LAYER } else { layer });
-
-    // The sparks: untextured streaks that fade out towards their tails. Those of the grass are
-    // drawn over the picture, the others added to it.
-    for (solid, alpha_mode) in [(false, AlphaMode::Add), (true, AlphaMode::Opaque)] {
-        let mut spark_mesh = Mesh::new(
-            PrimitiveTopology::TriangleList,
-            RenderAssetUsages::default(),
-        );
-        spark_mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; 4 * quads]);
-        spark_mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.0f32; 4]; 4 * quads]);
-        spark_mesh.insert_attribute(ATTRIBUTE_STREAK, vec![[0.0f32; 2]; 4 * quads]);
-        spark_mesh.insert_attribute(ATTRIBUTE_ALONG, vec![[0.0f32; 3]; 4 * quads]);
-        spark_mesh.insert_indices(Indices::U32(
-            (0..quads as u32)
-                .flat_map(|q| [0, 2, 1, 1, 2, 3].map(|i| q * 4 + i))
-                .collect(),
-        ));
-        commands.spawn((
-            SparkLines { solid },
-            Attached(kart),
-            Mesh3d(meshes.add(spark_mesh)),
-            MeshMaterial3d(streak_materials.add(StreakMaterial {
-                base: StandardMaterial {
-                    base_color: Color::WHITE,
-                    unlit: true,
-                    cull_mode: None,
-                    double_sided: true,
-                    alpha_mode,
-                    ..default()
-                },
-                extension: billboard::Streak {},
-            })),
-            Transform::default(),
-            spark_layer.clone(),
-            NoFrustumCulling,
-        ));
-    }
 }
 
 /// Lays the particles out as camera-facing quads, between the last two ticks.
@@ -518,62 +531,70 @@ pub fn update(
     }
 }
 
-/// Lays the sparks out as streaks facing the camera, from a coloured head to a dark tail.
+/// Lays the sparks out as streaks facing the camera, from a coloured head to a dark tail, and hides
+/// the meshes that have none.
 pub fn update_sparks(
-    lines: Query<(&SparkLines, &Attached, &Mesh3d)>,
-    karts: Query<(&Transform, &KartSlot), Without<SparkLines>>,
+    mut lines: Query<(&SparkLines, &Mesh3d, &mut Visibility)>,
+    karts: Query<
+        (&Transform, &KartSlot, &Body, &KartMotion, &Visibility, Has<Kart>),
+        Without<SparkLines>,
+    >,
+    practice: Res<crate::drive::Practice>,
     particles: Res<Particles>,
     between: crate::between::Between,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let t = between.fraction();
-    for (lines, attached, mesh) in &lines {
-        let Ok((kart, slot)) = karts.get(attached.0) else {
-            continue;
-        };
-        let kart = kart.translation;
-        let quads = MAX_QUADS;
-        let mut positions = vec![[0.0f32; 3]; 4 * quads];
-        let mut colors = vec![[0.0f32; 4]; 4 * quads];
-        let mut streaks = vec![[0.0f32; 2]; 4 * quads];
-        let mut alongs = vec![[0.0f32; 3]; 4 * quads];
-        let wanted = particles
-            .of(slot.0)
-            .iter()
-            .filter(|p| p.is_line() && p.semi_transparent() != lines.solid)
-            .take(quads);
-        for (n, p) in wanted.enumerate() {
-            let world = |v: Vec3| v / 256.0 * SCALE;
-            let (position, velocity) = (p.position(), p.velocity());
-            let head = kart
-                + world(Vec3::from_array(std::array::from_fn(|a| {
-                    position[a] as f32 + velocity[a] as f32 * t
-                })));
-            let tail = head + world(Vec3::from_array(p.line_tail().map(|v| v as f32)));
-            let along = tail - head;
-            let half = SPARK_WIDTH * SCALE / 2.0;
-            let color = p.rgb().map(|c| c as f32 / 255.0);
-            // A line that does not fade keeps its colour to the tail.
-            let tail_shade = if p.line_fades() { 0.0 } else { 1.0 };
-            // Head and tail, each to either side.
-            for (k, (end, sign, shade)) in [
-                (0.0, 1.0, 1.0),
-                (0.0, -1.0, 1.0),
-                (1.0, 1.0, tail_shade),
-                (1.0, -1.0, tail_shade),
-            ]
-            .into_iter()
-            .enumerate()
+    let running_up = practice.running_up();
+    let world = |v: Vec3| v / 256.0 * SCALE;
+    let half = SPARK_WIDTH * SCALE / 2.0;
+    for (lines, mesh, mut visibility) in &mut lines {
+        let mut positions = Vec::new();
+        let mut colors = Vec::new();
+        let mut streaks = Vec::new();
+        let mut alongs = Vec::new();
+        for (kart, slot, body, motion, shown, ours) in &karts {
+            if spark_layer(body.layer) != lines.layer
+                || takes_parts_along(motion, shown, ours, running_up, false)
             {
-                let v = n * 4 + k;
-                // The shader finds the side for each view.
-                positions[v] = head.to_array();
-                streaks[v] = [sign * half, end];
-                alongs[v] = along.to_array();
-                colors[v] = [color[0] * shade, color[1] * shade, color[2] * shade, 1.0];
+                continue;
+            }
+            let wanted = particles
+                .of(slot.0)
+                .iter()
+                .filter(|p| p.is_line() && p.semi_transparent() != lines.solid)
+                .take(MAX_QUADS);
+            for p in wanted {
+                let (position, velocity) = (p.position(), p.velocity());
+                let head = kart.translation
+                    + world(Vec3::from_array(std::array::from_fn(|a| {
+                        position[a] as f32 + velocity[a] as f32 * t
+                    })));
+                let along = world(Vec3::from_array(p.line_tail().map(|v| v as f32)));
+                let color = p.rgb().map(|c| c as f32 / 255.0);
+                // A line that does not fade keeps its colour to the tail.
+                let tail_shade = if p.line_fades() { 0.0 } else { 1.0 };
+                // Head and tail, each to either side.
+                for (end, sign, shade) in [
+                    (0.0, 1.0, 1.0),
+                    (0.0, -1.0, 1.0),
+                    (1.0, 1.0, tail_shade),
+                    (1.0, -1.0, tail_shade),
+                ] {
+                    // The shader finds the side for each view.
+                    positions.push(head.to_array());
+                    streaks.push([sign * half, end]);
+                    alongs.push(along.to_array());
+                    colors.push([color[0] * shade, color[1] * shade, color[2] * shade, 1.0]);
+                }
             }
         }
-        crate::mesh_write::set_attributes(
+        if positions.is_empty() {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        }
+        visibility.set_if_neq(Visibility::Inherited);
+        set_quads(
             &mut meshes,
             &mesh.0,
             [

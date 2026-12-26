@@ -431,7 +431,7 @@ pub struct KartRig {
 #[derive(Component)]
 pub(crate) struct Body {
     pub(crate) character: usize,
-    layer: usize,
+    pub(crate) layer: usize,
 }
 
 /// The model of a kart at `placement`, in render layer `layer`, and its wheels. With a `motion`
@@ -560,7 +560,6 @@ pub struct KartBuilder<'w, 's> {
     subtract_materials: ResMut<'w, Assets<SubtractMaterial>>,
     wheel_materials: ResMut<'w, Assets<crate::wheels::WheelMaterial>>,
     depth_materials: ResMut<'w, Assets<crate::ghost::DepthOnlyMaterial>>,
-    streak_materials: ResMut<'w, Assets<crate::billboard::StreakMaterial>>,
     billboard_materials: ResMut<'w, Assets<crate::billboard::BillboardMaterial>>,
     billboard_subtract_materials: ResMut<'w, Assets<crate::billboard::BillboardSubtractMaterial>>,
     textures: Res<'w, crate::Textures>,
@@ -653,7 +652,6 @@ impl KartBuilder<'_, '_> {
                 &mut self.commands,
                 &mut self.images,
                 &mut self.meshes,
-                &mut self.streak_materials,
                 &mut self.billboard_materials,
                 &mut self.billboard_subtract_materials,
                 icon,
