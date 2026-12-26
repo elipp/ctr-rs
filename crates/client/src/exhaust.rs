@@ -18,21 +18,38 @@ use crate::billboard::{
     BillboardSubtractMaterial, StreakMaterial,
 };
 
-/// The live particles, each with the slot of the kart it belongs to; they tick with the game.
+/// The live particles; they tick with the game.
 /// (They are only drawn, so unlike the karts they are not part of the rollback: a puff from a
 /// predicted pad that turns out wrong is just a puff that was not quite right.)
 #[derive(Resource)]
 pub struct Particles {
-    pub list: Vec<(usize, Particle)>,
+    /// By the slot of the kart they belong to: every kart's meshes look for their own each frame,
+    /// which in one list for all would be quadratic in the karts.
+    by_slot: Vec<Vec<Particle>>,
     pub rng: Rng,
 }
 
 impl Particles {
     pub fn new() -> Particles {
         Particles {
-            list: Vec::new(),
+            by_slot: Vec::new(),
             rng: Rng::new(0x2545_f491),
         }
+    }
+
+    pub fn clear(&mut self) {
+        self.by_slot.clear();
+    }
+
+    fn of(&self, slot: usize) -> &[Particle] {
+        self.by_slot.get(slot).map_or(&[], Vec::as_slice)
+    }
+
+    fn push(&mut self, slot: usize, particle: Particle) {
+        if self.by_slot.len() <= slot {
+            self.by_slot.resize_with(slot + 1, Vec::new);
+        }
+        self.by_slot[slot].push(particle);
     }
 
     /// The sparks of this game tick (before [`Particles::tick`]) of kart `slot`: the landing and
@@ -46,14 +63,14 @@ impl Particles {
         if let Some(l) = landing {
             for _ in 0..LANDING_SPARKS {
                 let spark = Particle::landing_spark(l.back, l.side, l.push, &mut self.rng);
-                self.list.push((slot, spark));
+                self.push(slot, spark);
             }
         }
         if let Some(w) = wall {
             let m = w.matrix;
             let spark =
                 Particle::wall_spark(w.tire, |v| vehicle::exhaust::rotate(&m, v), &mut self.rng);
-            self.list.push((slot, spark));
+            self.push(slot, spark);
         }
     }
 
@@ -81,7 +98,7 @@ impl Particles {
                 timer,
                 &mut self.rng,
             );
-            self.list.push((slot, streak));
+            self.push(slot, streak);
         }
     }
 
@@ -95,7 +112,7 @@ impl Particles {
                 Particle::exhaust
             };
             let smoke = make(puff.position, puff.velocity, puff.dark, &mut self.rng);
-            self.list.push((slot, smoke));
+            self.push(slot, smoke);
         }
     }
 
@@ -103,7 +120,7 @@ impl Particles {
     pub fn splashes(&mut self, slot: usize, count: u8) {
         for _ in 0..count {
             let drop = Particle::splash(&mut self.rng);
-            self.list.push((slot, drop));
+            self.push(slot, drop);
         }
     }
 
@@ -111,7 +128,7 @@ impl Particles {
     pub fn clods(&mut self, slot: usize, count: u8) {
         for _ in 0..count {
             let clod = Particle::mud_splash(&mut self.rng);
-            self.list.push((slot, clod));
+            self.push(slot, clod);
         }
     }
 
@@ -120,13 +137,16 @@ impl Particles {
     /// height (`instSelf->matrix.t[1]`), which the bubbles pop at the surface by.
     pub fn tick(&mut self, heights: &[i32]) {
         let rng = &mut self.rng;
-        self.list.retain_mut(|(slot, p)| {
-            let alive = p.update();
-            if let Some(&y) = heights.get(*slot) {
-                p.surface(y, rng);
-            }
-            alive
-        });
+        for (slot, particles) in self.by_slot.iter_mut().enumerate() {
+            let height = heights.get(slot);
+            particles.retain_mut(|p| {
+                let alive = p.update();
+                if let Some(&y) = height {
+                    p.surface(y, rng);
+                }
+                alive
+            });
+        }
     }
 }
 
@@ -448,10 +468,10 @@ pub fn update(
         let mut corners_out = vec![[0.0f32; 2]; 4 * quads];
         let mut uvs = vec![[0.0f32; 2]; 4 * quads];
         let wanted = particles
-            .list
+            .of(slot.0)
             .iter()
-            .filter(|(of, p)| *of == slot.0 && !p.is_line() && p.draw_mode() == smoke.mode)
-            .filter_map(|(_, p)| {
+            .filter(|p| !p.is_line() && p.draw_mode() == smoke.mode)
+            .filter_map(|p| {
                 let place = smoke.sprites.iter().find(|s| s.sprite == p.sprite)?;
                 Some((p, place))
             })
@@ -518,11 +538,11 @@ pub fn update_sparks(
         let mut streaks = vec![[0.0f32; 2]; 4 * quads];
         let mut alongs = vec![[0.0f32; 3]; 4 * quads];
         let wanted = particles
-            .list
+            .of(slot.0)
             .iter()
-            .filter(|(of, p)| *of == slot.0 && p.is_line() && p.semi_transparent() != lines.solid)
+            .filter(|p| p.is_line() && p.semi_transparent() != lines.solid)
             .take(quads);
-        for (n, (_, p)) in wanted.enumerate() {
+        for (n, p) in wanted.enumerate() {
             let world = |v: Vec3| v / 256.0 * SCALE;
             let (position, velocity) = (p.position(), p.velocity());
             let head = kart
