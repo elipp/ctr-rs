@@ -258,7 +258,7 @@ pub(crate) const COMMANDS: &[Spec] = &[
             #[cfg(not(target_arch = "wasm32"))]
             Spec {
                 name: "policy",
-                about: "The \"brain\"/policy bots drive with: file or default",
+                about: "Policy file the \"brain\" bots drive with",
                 options: &[leaf("default", "BRAIN_POLICY, or else the built-in one")],
                 arg: Some("[<file>]"),
             },
@@ -274,7 +274,7 @@ pub(crate) const COMMANDS: &[Spec] = &[
     Spec {
         name: "players",
         about: "How many players share the screen",
-        options: &[],
+        options: &[leaf("reassign", "Everyone picks a controller again")],
         arg: Some("[1 to 8]"),
     },
     Spec {

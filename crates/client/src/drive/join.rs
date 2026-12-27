@@ -1,7 +1,8 @@
 //! Press to join: while the screen is split, each local player ([`Device::Unclaimed`], as all
 //! are after a change of `/players`) takes, in turn from the first, the first pad pressed that
 //! nobody has, or a set of keys nobody has: the config's or the second. Their view says so until
-//! then, and their kart coasts. (Not retail: there the pads are the ports.)
+//! then, and their kart coasts. One whose pad is gone ([`Device::lost`]) joins again the same way,
+//! unless the pad comes back first. (Not retail: there the pads are the ports.)
 
 use bevy::prelude::*;
 use render::font::{Font, Gradient};
@@ -20,7 +21,8 @@ pub(super) fn claim(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     config: Res<Config>,
 ) {
-    let Some(waiting) = seats.all().iter().position(|d| *d == Device::Unclaimed) else {
+    let waiting = |d: &Device| *d == Device::Unclaimed || d.lost(&pads);
+    let Some(waiting) = seats.all().iter().position(waiting) else {
         return;
     };
     let device = if let Some(pad) = pads.take_press(|pad| !seats.all().contains(&Device::Pad(pad)))
@@ -63,7 +65,7 @@ fn second_taken(seats: &Seats) -> bool {
     seats.all().iter().any(|d| matches!(d, Device::Keys(_)))
 }
 
-/// The prompt's blink, on for the first half.
+/// The prompt's blink, on for the first half. For a lost pad the other half says so.
 const BLINK_MS: u128 = 1500;
 
 #[derive(Component, Default)]
@@ -71,6 +73,7 @@ pub(super) struct JoinPrompt;
 
 pub(super) fn prompt(
     seats: Res<Seats>,
+    pads: Pads,
     config: Res<Config>,
     time: Res<Time<Real>>,
     mut lines: ViewTexts<JoinPrompt>,
@@ -100,7 +103,14 @@ pub(super) fn prompt(
             )
         },
         |kart| {
-            (on && *kart.device == Device::Unclaimed).then(|| (text.clone(), gradient))
+            let lost = kart.device.lost(&pads);
+            if on && (lost || *kart.device == Device::Unclaimed) {
+                Some((text.clone(), gradient))
+            } else if lost {
+                Some(("CONTROLLER DISCONNECTED".to_string(), gradient))
+            } else {
+                None
+            }
         },
     );
 }

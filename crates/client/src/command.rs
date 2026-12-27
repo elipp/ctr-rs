@@ -118,6 +118,9 @@ pub enum Action {
     /// How many players share the screen (`/players`, 1 to [`crate::drive::MAX_PLAYERS`]), or
     /// say how many there are with none given. Not during a race or a cup.
     Players(Option<u8>),
+    /// `/players reassign`: everyone on the split screen joins anew with a press (`drive/join.rs`).
+    /// During a race or a cup too.
+    ReassignControllers,
     /// `/split`: the split screen's layout, or say which it is with none given.
     SplitLayout(Option<crate::drive::SplitLayout>),
     /// Shortcut practice (`drive/practice.rs`), as its keys do.
@@ -305,7 +308,7 @@ const RACE_USAGE: &str = "Usage: /race start | relic | time-trial | restart | st
 const HELP_USAGE: &str = "Usage: /help [update | welcome | host | multiplayer | solo | tracks]";
 const BOTS_USAGE: &str = "Usage: /bots [0 to 7, up to 15 with 16 lobby slots, or up to 127 in a lobby of your own] [easy | medium | hard] [brain | retail] [ordered | random], or /bots off, or /bots pool all | <mask> | <character,character,...>, or /bots policy [<file> | default]";
 const AUTOPILOT_USAGE: &str = "Usage: /autopilot [on | off]";
-const PLAYERS_USAGE: &str = "Usage: /players [1 to 8]";
+const PLAYERS_USAGE: &str = "Usage: /players [1 to 8 | reassign]";
 const SPLIT_USAGE: &str = "Usage: /split [wide | tall]";
 const PRACTICE_USAGE: &str = "Usage: /practice set | run-up (keys F and T, or L3 and R3, at first)";
 const CUP_USAGE: &str = "Usage: /cup create <name> <track,track,...> <laps> | start <name> | random <tracks> [laps] | pause | resume | next | previous | stop | delete <name>\nA track is its name, its short name (dingo_canyon), or its number (/track list)";
@@ -362,6 +365,7 @@ impl Action {
             },
             "players" => match rest {
                 "" => Ok(Action::Players(None)),
+                "reassign" => Ok(Action::ReassignControllers),
                 _ => match rest.parse::<u8>() {
                     Ok(n) if (1..=crate::drive::MAX_PLAYERS as u8).contains(&n) => {
                         Ok(Action::Players(Some(n)))
@@ -2040,6 +2044,10 @@ mod tests {
         assert_eq!(parsed("players 8"), Some(Some(8)));
         assert_eq!(parsed("players 9"), None);
         assert_eq!(parsed("players two"), None);
+        assert!(matches!(
+            Action::parse("players reassign"),
+            Ok(Action::ReassignControllers)
+        ));
     }
 
     #[test]

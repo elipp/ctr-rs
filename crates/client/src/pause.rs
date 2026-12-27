@@ -297,6 +297,8 @@ pub(crate) enum Item {
     SplitScreen,
     /// `Config::split_layout`, which Left, Right and taking it toggle.
     SplitLayout,
+    /// `/players reassign`.
+    ReassignControllers,
     LeaveLobby,
     Multiplayer,
     /// `/quick`.
@@ -372,6 +374,8 @@ impl Item {
             Item::CharSelect => !racing && !now.racers_locked,
             Item::PlaySolo => now.place == Place::Out && !racing && now.players == 1,
             Item::SplitScreen => !racing && !now.racers_locked,
+            // (In a race and a cup too: a pad may fail at any time.)
+            Item::ReassignControllers => now.players > 1,
             Item::Multiplayer => now.place == Place::Out && !racing,
             Item::Rejoin => now.last_match,
             // What the lobby's next race is of. (Bots only race in a lobby: offline there's
@@ -644,6 +648,8 @@ fn items(
         entry(Item::TrackSelect, "Track select"),
         entry(Item::CharSelect, "Character select"),
         entry(Item::PlaySolo, "Play solo"),
+        entry(Item::ReassignControllers, "Reassign controllers")
+            .help("Each player presses a button to join again, starting with player 1."),
         entry(Item::CupWizard, "Cup wizard"),
         entry(Item::BotsMenu, "Bots"),
         Entry::new(
@@ -1332,6 +1338,11 @@ pub(crate) fn input(
             Some(Item::CharSelect) => {
                 menu.open = false;
                 actions.write(Action::RacerMenu);
+            }
+            // (Closed, as the presses that join are the menu's while it is open.)
+            Some(Item::ReassignControllers) => {
+                menu.open = false;
+                actions.write(Action::ReassignControllers);
             }
             Some(Item::EndRace) => {
                 menu.open = false;
@@ -2812,6 +2823,9 @@ mod tests {
         // Between a cup's races too.
         let cup = Situation { racers_locked: true, ..at(Place::Guest, Race::None) };
         assert!(!Item::SplitScreen.applies(cup) && !Item::CharSelect.applies(cup));
+        // A pad may still be swapped for another.
+        assert!(Item::ReassignControllers.applies(Situation { players: 2, ..cup }));
+        assert!(!Item::ReassignControllers.applies(cup));
     }
 
     #[test]

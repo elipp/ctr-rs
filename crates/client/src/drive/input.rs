@@ -29,6 +29,12 @@ impl Pads<'_, '_> {
         self.pads.iter().filter(move |_| focused)
     }
 
+    /// Whether the pad is plugged in, whatever window has focus. (Bevy keeps the entity of one that
+    /// is not, for when it comes back, without its `Gamepad`.)
+    pub(crate) fn connected(&self, pad: Entity) -> bool {
+        self.pads.contains(pad)
+    }
+
     /// The buttons pushed or let go of this frame are not for anything that reads them later in
     /// it. Held ones stay held.
     pub(crate) fn consume(&mut self) {
@@ -118,6 +124,12 @@ impl Device {
     pub(crate) fn bound_keys(&self) -> bool {
         matches!(self, Device::Primary | Device::Bound)
     }
+
+    /// Whether it is a pad that is gone. Its player keeps it until they join with something else:
+    /// it may come back as the same entity, though not on every platform (never on macOS).
+    pub(super) fn lost(&self, pads: &Pads) -> bool {
+        matches!(self, Device::Pad(pad) if !pads.connected(*pad))
+    }
 }
 
 /// What each local player drives with, by view, while the screen is split; none while we play
@@ -139,6 +151,13 @@ impl Seats {
     /// Everyone of `n` players joins anew.
     pub(super) fn reset(&mut self, n: usize) {
         self.0 = if n > 1 { vec![Device::Unclaimed; n] } else { Vec::new() };
+    }
+
+    /// Everyone joins anew, as many as they are; false if we play alone. Local only, so any time
+    /// will do, a race or a cup too.
+    pub(crate) fn reassign(&mut self) -> bool {
+        self.0.fill(Device::Unclaimed);
+        !self.0.is_empty()
     }
 
     pub(super) fn all(&self) -> &[Device] {

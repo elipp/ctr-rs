@@ -202,6 +202,7 @@ pub(super) fn run(
     mut config: ResMut<crate::config::Config>,
     mut brains: ResMut<crate::learned::Brains>,
     mut players: ResMut<crate::drive::LocalPlayers>,
+    mut seats: ResMut<crate::drive::Seats>,
     sim: Res<crate::props::Sim>,
     mut toasts: MessageWriter<Toast>,
     mut logs: MessageWriter<Log>,
@@ -555,6 +556,13 @@ pub(super) fn run(
                 let text = format!("{} player(s) on the screen", players.0);
                 console!("{text}");
                 toasts.write(Toast::new(text, 2500));
+                continue;
+            }
+            // (The views' prompts say the rest.)
+            Action::ReassignControllers => {
+                if !seats.reassign() {
+                    toasts.write(Toast::error("The screen is not split", 2500));
+                }
                 continue;
             }
             Action::SplitLayout(wanted) => {
