@@ -29,8 +29,10 @@
 //!   any time
 //! * `/net relay add <url>`: use that relay too, besides the public ones (kept in the config; `clear` drops them all)
 //! * `/race stop`: end the race in progress for everyone, with no winner (the host only)
+//! * `/lobby slots 8|16`: how many karts the host's races take, players and bots, from the next
+//!   race (the pause menu's "Lobby slots" too). Quick play always has 8
 //! * `/bots [count] [easy|medium|hard] [brain|retail] [ordered|random]`, `/bots off`: fill the
-//!   grid of the host's races with bots, up to eight karts: the learned policy's
+//!   grid of the host's races with bots, up to the lobby's slots: the learned policy's
 //!   (`learned.rs`, whose pads the host sends; the difficulty is their rubber band's,
 //!   `race::Band`), or retail's (`vehicle::bot`, which every client drives itself). A race has
 //!   one kind or the other. In a cup, a change applies from its next race, and bots keep their
@@ -93,6 +95,8 @@ pub struct Lobby {
     /// The bots the host's races are filled with, as the last [`Event::Lobby`] said (the count
     /// the most: as many as there is room for).
     lobby_bots: net::LobbyBots,
+    /// How many karts the lobby's races take, as the same said.
+    lobby_slots: net::Slots,
     /// The `/bots` we, the host, have told the session to show, if we have (see
     /// [`tell_bots`](Self::tell_bots)).
     bots_told: Option<BotSettings>,
@@ -121,6 +125,11 @@ pub struct Lobby {
     pub(crate) starting: Option<Starting>,
     /// The bots our races have, when we host (`/bots`). Kept when the lobby closes.
     pub bots: BotSettings,
+    /// How many karts our races take, when we host (`/lobby slots`). Kept when the lobby closes,
+    /// and taken over from the host before us.
+    pub slots: net::Slots,
+    /// What we have told the session of it, if we have (see [`tell_slots`](Self::tell_slots)).
+    slots_told: Option<net::Slots>,
     /// The track of the race that is about to start, as the standings of the race before told it
     /// (a cup's next), or as its start did: its start brings the loading screen's flag in over
     /// what is shown (`scene::switch_level`).
@@ -359,7 +368,7 @@ impl Lobby {
                 });
             }
         }
-        rows.truncate(race::MAX_KARTS);
+        rows.truncate(self.max_karts());
         // (After the cut: "@1" only where an extra made it in.)
         let shared: Vec<EndpointId> = rows.iter().filter(|r| r.seat > 0).map(|r| r.id).collect();
         for row in rows.iter_mut().filter(|r| r.seat == 0 && shared.contains(&r.id)) {
@@ -408,6 +417,7 @@ impl Lobby {
         self.session = Some(net::host(character, extras, nick, race::SIM_VERSION));
         self.address = None;
         self.bots_told = None;
+        self.slots_told = None;
         self.public = public.map(|name| {
             Some(name)
                 .filter(|name| !name.is_empty())
@@ -433,7 +443,12 @@ impl Lobby {
     pub fn max_karts(&self) -> usize {
         // (Quick play is `joined` throughout.)
         let alone = !self.joined && self.roster.len() <= 1 && self.watchers.is_empty();
-        if alone { race::CAPACITY } else { race::MAX_KARTS }
+        if alone { race::CAPACITY } else { self.slots_now().get() }
+    }
+
+    /// The slots of the lobby we are in: our setting if we host it, else what its host said.
+    fn slots_now(&self) -> net::Slots {
+        if self.joined { self.lobby_slots } else { self.slots }
     }
 
     /// The characters of the bots of a race the players in the lobby now drive in, as many as
@@ -518,7 +533,7 @@ impl Lobby {
         let rows = self.rows();
         let taken: Vec<u8> = rows.iter().map(|row| row.character).collect();
         let free = (0..crate::CHARACTERS.len() as u8).filter(|c| !taken.contains(c));
-        let bots = (0..race::MAX_KARTS.saturating_sub(rows.len()) as u8)
+        let bots = (0..self.slots_now().get().saturating_sub(rows.len()) as u8)
             .zip(free)
             .map(|(bot, character)| (Who::Bot(bot), format!("Bot {}", bot + 1), character));
         let mut totals: Vec<net::Score> = (rows.into_iter())
@@ -762,6 +777,16 @@ impl Lobby {
                 difficulty: bots.difficulty,
             });
             self.bots_told = Some(bots);
+        }
+    }
+
+    /// Has the session make our races as big as `/lobby slots` says (the host only).
+    fn tell_slots(&mut self) {
+        if self.slots_told != Some(self.slots)
+            && let Some(session) = &self.session
+        {
+            session.set_slots(self.slots);
+            self.slots_told = Some(self.slots);
         }
     }
 

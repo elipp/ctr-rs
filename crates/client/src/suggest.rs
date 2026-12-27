@@ -217,6 +217,11 @@ pub(crate) const COMMANDS: &[Spec] = &[
             ),
             takes("join", "Join a lobby", "<address>"),
             takes("spectate", "Spectate a lobby", "[address]"),
+            node(
+                "slots",
+                "Room for players and bots (host only)",
+                &[leaf("8", "8 karts (default)"), leaf("16", "16 karts")],
+            ),
             leaf("close", "Leave/close a lobby"),
         ],
     ),
@@ -258,7 +263,7 @@ pub(crate) const COMMANDS: &[Spec] = &[
                 arg: Some("[<file>]"),
             },
         ],
-        arg: Some("[0 to 7]"),
+        arg: Some("[0 to 15]"),
     },
     Spec {
         name: "autopilot",
@@ -569,6 +574,7 @@ pub(crate) const COMMANDS: &[Spec] = &[
                 &[takes("bias", "Depth bias of the crates, live", "[number]")],
             ),
             leaf("ranking", "Random ranking (host)"),
+            leaf("standings", "Made-up cup standings, a full grid of them"),
             leaf("navpaths", "Draw the bot paths in the race too (toggle)"),
             takes("stall", "Freeze this client, online", "<duration, like 3s>"),
             Spec {

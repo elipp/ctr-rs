@@ -100,7 +100,7 @@ fn set(bots: BotSettings, change: impl FnOnce(&mut BotSettings)) -> Option<Actio
 }
 
 /// The count clamps, as the cup's laps do; the two-or-three-way choices wrap.
-pub(crate) fn step(item: BotsItem, way: i32, bots: BotSettings) -> Option<Action> {
+pub(crate) fn step(item: BotsItem, way: i32, bots: BotSettings, slots: net::Slots) -> Option<Action> {
     set(bots, |to| match item {
         BotsItem::Kind => {
             to.kind = match to.kind {
@@ -122,7 +122,7 @@ pub(crate) fn step(item: BotsItem, way: i32, bots: BotSettings) -> Option<Action
         }
         BotsItem::Count => {
             // (`/bots` can have set more, for a lobby of our own: it can only go down from there.)
-            let most = (race::MAX_KARTS as i32 - 1).max(to.count as i32);
+            let most = (slots.get() as i32 - 1).max(to.count as i32);
             to.count = (to.count as i32 + way).clamp(0, most) as u8;
         }
         _ => {}
@@ -173,13 +173,14 @@ mod tests {
     #[test]
     fn the_count_clamps_and_the_difficulty_wraps() {
         let bots = BotSettings::default();
-        assert!(step(BotsItem::Count, 1, bots).is_none());
+        assert!(step(BotsItem::Count, 1, bots, net::Slots::default()).is_none());
+        assert!(step(BotsItem::Count, 1, bots, net::Slots::new(16)).is_some());
         let hard = BotSettings {
             difficulty: HARD as u16,
             ..bots
         };
         assert!(matches!(
-            step(BotsItem::Difficulty, 1, hard),
+            step(BotsItem::Difficulty, 1, hard, net::Slots::default()),
             Some(Action::Bots { difficulty: Some(d), count: None, kind: None, pool: None, .. })
                 if d == EASY as u16
         ));

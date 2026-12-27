@@ -24,6 +24,7 @@ pub(super) fn report(
     if !lobby.joined {
         lobby.tell_lock();
         lobby.tell_bots();
+        lobby.tell_slots();
     }
     let Some(session) = &lobby.session else {
         return;
@@ -103,12 +104,13 @@ pub(super) fn report(
                 you,
                 locked,
                 bots,
+                slots,
             } => {
                 // The match's lobby is up: the queue is behind us.
                 if let Some(Queue::Found { found, .. }) = lobby.queue.take() {
                     lobby.last_match = Some(found.lobby);
                 }
-                roster = Some((players, spectators, you, locked, bots));
+                roster = Some((players, spectators, you, locked, bots, slots));
             }
             Event::Announce(text) => announce(&mut toasts, text),
             Event::Countdown(countdown) => {
@@ -175,7 +177,7 @@ pub(super) fn report(
                 let mut characters = characters;
                 characters.iter_mut().for_each(on_roster);
                 let mut retail = retail;
-                let most = if lobby.joined { race::MAX_KARTS } else { race::CAPACITY };
+                let most = if lobby.joined { net::MAX_SLOTS } else { race::CAPACITY };
                 retail.characters.truncate(most.saturating_sub(characters.len()));
                 retail.characters.iter_mut().for_each(on_roster);
                 stopped = false;
@@ -274,6 +276,9 @@ pub(super) fn report(
         lobby.joined = false;
         // (The lobby shows the bots of ours now.)
         lobby.bots_told = None;
+        // (But it stays as big as it was: it may have the players for it.)
+        lobby.slots = lobby.lobby_slots;
+        lobby.slots_told = None;
         lobby.public = public.map(|public| public.name);
         lobby.address = Some(ticket);
         lobby.list("");
@@ -384,9 +389,10 @@ pub(super) fn report(
         lobby.close(&mut race_on);
         return;
     }
-    if let Some((players, spectators, you, locked, bots)) = roster {
+    if let Some((players, spectators, you, locked, bots, slots)) = roster {
         lobby.characters_locked = locked;
         lobby.lobby_bots = bots;
+        lobby.lobby_slots = slots;
         // The names are told apart among everyone in the lobby, those who only watch too.
         let mut labels = net::display_names(
             &players

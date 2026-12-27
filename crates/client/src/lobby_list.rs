@@ -38,6 +38,9 @@ const FIRST_Y: f32 = 12.0;
 /// portrait, hence [`spawn_beside`].
 const SCALE: f32 = 0.55;
 const SLOT: f32 = 15.0;
+/// The rows there is height for at that size: more of them (`/lobby slots 16`) shrink to fit. At
+/// 16 a row is just the height of a name.
+const FULL_SIZE_ROWS: usize = 8;
 
 const NAME_SIZE: f32 = 16.0;
 const BADGE_SIZE: f32 = 16.0;
@@ -140,24 +143,26 @@ fn build(
         Pickable::IGNORE,
         ChildOf(column),
     ));
+    let fit = FULL_SIZE_ROWS as f32 / (players.len() + free).max(FULL_SIZE_ROWS) as f32;
+    let (scale, slot) = (SCALE * fit, SLOT * fit);
     // (On our first row only: the others at our machine are ready with it.)
     let ours = players.iter().position(|row| row.you);
     for (n, row) in players.iter().enumerate() {
-        let y = FIRST_Y + n as f32 * SLOT;
+        let y = FIRST_Y + n as f32 * slot;
         let at = Vec2::new(X, y);
-        let portrait = spawn_portrait(&mut commands, column, &image, row.character, at, SCALE);
+        let portrait = spawn_portrait(&mut commands, column, &image, row.character, at, scale);
         let hint = hint.0.as_deref().filter(|_| ours == Some(n));
         let color = if row.you { HIGHLIGHT } else { Color::WHITE };
         let copy = invite && ours == Some(n);
         spawn_beside(&mut commands, portrait, &row.name, color, row.host, row.ready, copy, hint);
     }
     for n in 0..free {
-        let y = FIRST_Y + (players.len() + n) as f32 * SLOT;
-        let place = spawn_empty_portrait(&mut commands, column, Vec2::new(X, y), SCALE);
+        let y = FIRST_Y + (players.len() + n) as f32 * slot;
+        let place = spawn_empty_portrait(&mut commands, column, Vec2::new(X, y), scale);
         let text = if n < bots.0 { &open_bot } else { OPEN };
         spawn_beside(&mut commands, place, text, DIM, false, false, false, None);
     }
-    let mut below = FIRST_Y + (players.len() + free) as f32 * SLOT + WATCHER_GAP;
+    let mut below = FIRST_Y + (players.len() + free) as f32 * slot + WATCHER_GAP;
     if bots.0 > 0 && free == 0 {
         let count = match bots.0 {
             1 => "+1 bot".to_string(),

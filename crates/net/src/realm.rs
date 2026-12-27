@@ -19,10 +19,6 @@ use crate::{Error, Event};
 /// The realm that lobbies are listed in unless the player picks another.
 pub const DEFAULT_REALM: &str = "255860d3bf91bdb74ba38490edad92a818a760496dd1465f1f583c2a49d6c2e9";
 
-/// How many players a lobby is listed as having room for. (The listing says it; the host does
-/// not hold the lobby to it.)
-pub const LOBBY_CAPACITY: u8 = 8;
-
 /// What a listing says of the builds that can play together: the lobby protocol, and the sim.
 pub(crate) fn version(build: u32) -> String {
     format!("{} sim {build}", String::from_utf8_lossy(&crate::ALPN))
@@ -179,12 +175,13 @@ impl Publisher {
     }
 
     /// Sends the listing if it changed. `players` is how many play in the lobby (the host
-    /// too), and `build` the sim version, which a guest has to share.
-    pub(crate) fn refresh(&self, players: u8, racing: bool, build: u32) {
+    /// too), `slots` how many it is listed as having room for (the host does not hold the lobby
+    /// to it), and `build` the sim version, which a guest has to share.
+    pub(crate) fn refresh(&self, players: u8, slots: u8, racing: bool, build: u32) {
         let listing = self.about.as_ref().map(|(name, track)| Listing {
             name: name.clone(),
             players,
-            max_players: LOBBY_CAPACITY.max(players),
+            max_players: slots.max(players),
             state: if racing { State::Racing } else { State::Lobby },
             track: track.clone(),
             version: version(build),

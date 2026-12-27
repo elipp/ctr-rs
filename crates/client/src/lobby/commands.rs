@@ -145,6 +145,7 @@ pub(crate) fn refusal(action: &Action, lobby: &Lobby, race_on: &RaceOn) -> Optio
         Action::Bots { .. } | Action::BotPolicy(_) if lobby.joined => {
             "Only the host of a lobby can do that"
         }
+        Action::LobbySlots(_) if lobby.joined => "Only the host of a lobby can do that",
         // (Every bit is a character, so any other mask has one.)
         Action::Bots { pool: Some(0), .. } => "The pool needs at least one character",
         Action::BotPolicy(_) if cfg!(target_arch = "wasm32") => {
@@ -467,8 +468,9 @@ pub(super) fn run(
                 };
                 if bots.count > 0 {
                     text += ", as many as the grid has room for";
-                    if usize::from(bots.count) >= race::MAX_KARTS && lobby.max_karts() == race::MAX_KARTS {
-                        text += &format!(" ({} karts unless you're alone in the lobby)", race::MAX_KARTS);
+                    let most = lobby.max_karts();
+                    if usize::from(bots.count) >= most {
+                        text += &format!(" ({most} karts unless you're alone in the lobby)");
                     }
                 }
                 if bots.pool != super::ALL_CHARACTERS {
@@ -494,6 +496,17 @@ pub(super) fn run(
                 if !quiet {
                     toasts.write(Toast::new(text, 3000));
                 }
+                continue;
+            }
+            Action::LobbySlots(slots) => {
+                if let Some(slots) = slots {
+                    lobby.slots = *slots;
+                }
+                let mut text = format!("{} lobby slots, for players and bots", lobby.slots.get());
+                if slots.is_some() && race_on.is_on() {
+                    text += " (from the next race you start)";
+                }
+                toasts.write(Toast::new(text, 3000));
                 continue;
             }
             Action::BotPolicy(choice) => {

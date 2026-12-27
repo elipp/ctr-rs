@@ -210,6 +210,7 @@ pub(crate) async fn tell_lobby(
             .map(|p| (*p.realm.as_bytes(), p.name.clone(), p.track.clone())),
         locked: host.locked,
         bots: host.shown_bots,
+        slots: host.slots.get() as u8,
     };
     for guest in &guests {
         let _ = send_reliably(&guest.connection, &message).await;
@@ -220,6 +221,7 @@ pub(crate) async fn tell_lobby(
         you: Some(0),
         locked: host.locked,
         bots: host.shown_bots,
+        slots: host.slots,
     });
 }
 
@@ -235,6 +237,7 @@ fn refresh_listing(host: &HostState, build: u32) {
             .count();
         publisher.refresh(
             (1 + driving).min(u8::MAX as usize) as u8,
+            host.slots.get() as u8,
             host.racing,
             build,
         );
@@ -517,7 +520,7 @@ pub(crate) async fn run(
                 {
                     io.event(Event::Announce(MATCHMADE.into()));
                 }
-                Command::Lock(_) | Command::ShowBots(_) | Command::Bots(_) if matchmade.is_some() => {}
+                Command::Lock(_) | Command::ShowBots(_) | Command::Slots(_) | Command::Bots(_) if matchmade.is_some() => {}
                 // Goes ahead below, once every guest has said what it drives.
                 Command::Start { track, hash, rules, retail } => if let Some(host) = &mut host
                     && host.handoff.is_none()
@@ -618,6 +621,13 @@ pub(crate) async fn run(
                     && host.shown_bots != bots
                 {
                     host.shown_bots = bots;
+                    tell_lobby(me, character, &nick, host, &io).await;
+                },
+                Command::Slots(slots) => if let Some(host) = &mut host
+                    && host.slots != slots
+                {
+                    host.slots = slots;
+                    refresh_listing(host, build);
                     tell_lobby(me, character, &nick, host, &io).await;
                 },
                 Command::Spectate(watch) => if watch != spectator && let Some(connection) = &host_connection {
@@ -949,7 +959,7 @@ pub(crate) async fn run(
                             io.event(Event::Announce(format!("{name} is now the lobby host")));
                         }
                     }
-                    Message::Lobby { players, watching, public, locked, bots } if from == host_id && host.is_none() => {
+                    Message::Lobby { players, watching, public, locked, bots, slots } if from == host_id && host.is_none() => {
                         let players: Vec<Player> = players
                             .iter()
                             .map(|(bytes, character, nick, extras)| {
@@ -986,10 +996,12 @@ pub(crate) async fn run(
                         heirs.public = public.and_then(|(realm, name, track)| {
                             Some(Public { realm: EndpointId::from_bytes(&realm).ok()?, name, track })
                         });
+                        let slots = crate::Slots::new(slots);
+                        heirs.slots = slots;
                         heirs.dead.clear();
                         heirs.heard.clear();
                         heirs.handed_over = false;
-                        io.event(Event::Lobby { players, spectators, you, locked, bots });
+                        io.event(Event::Lobby { players, spectators, you, locked, bots, slots });
                     }
                     Message::Start { epoch: new, slot, characters, track, hash, rules, retail, roster, hard, bots }
                         if from == host_id && host.is_none() =>
@@ -1404,6 +1416,7 @@ pub(crate) async fn run(
                     let mut state = HostState {
                         extras: extras.clone(),
                         public: heirs.public.clone(),
+                        slots: heirs.slots,
                         shown_bots: matchmade.as_ref().map(Matchmade::shown_bots).unwrap_or_default(),
                         ..HostState::default()
                     };
@@ -1638,7 +1651,7 @@ pub(crate) async fn run(
             // The extras take what room the players leave, ours first, then the guests' in the
             // order they joined.
             let alone = host.guests.is_empty() && matchmade.is_none();
-            let most = if alone { MAX_KARTS_ALONE } else { MAX_PLAYERS };
+            let most = if alone { MAX_KARTS_ALONE } else { host.slots.get() };
             let mut room = most.saturating_sub(1 + racers.len());
             let mut fit = |extras: &[u8]| {
                 let take = extras.len().min(room);

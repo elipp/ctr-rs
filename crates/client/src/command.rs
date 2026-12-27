@@ -56,6 +56,8 @@ pub enum Action {
         public: Option<String>,
     },
     JoinLobby(Ticket),
+    /// How many karts our lobby's races take (`/lobby slots`), or say how many with none given.
+    LobbySlots(Option<net::Slots>),
     /// Queue for quick play (`/quick`), until a match is found and goes; or to get back into
     /// the last match's lobby (`/quick rejoin`), if it is still on.
     QuickPlay { rejoin: bool },
@@ -292,7 +294,7 @@ fn pool(text: &str) -> Result<u16, String> {
         })
 }
 
-const LOBBY_USAGE: &str = "Usage: /lobby create [private | public [name]] | join <address> | spectate [address] | address | close";
+const LOBBY_USAGE: &str = "Usage: /lobby create [private | public [name]] | join <address> | spectate [address] | slots [8 | 16] | address | close";
 const CONFIG_USAGE: &str = "Usage: /config set <setting> <value>, like /config set nick Penta";
 const CONTROLS_USAGE: &str = "Usage: /controls reset";
 const PROMOTE_USAGE: &str = "Usage: /promote <player>, to make them the host of the lobby";
@@ -301,13 +303,13 @@ const CACHE_USAGE: &str = "Usage: /cache purge";
 const SCORE_USAGE: &str = "Usage: /score submit | top relic | time-trial [track] | forget | key export | key import <key>";
 const RACE_USAGE: &str = "Usage: /race start | relic | time-trial | restart | stop";
 const HELP_USAGE: &str = "Usage: /help [update | welcome | host | multiplayer | solo | tracks]";
-const BOTS_USAGE: &str = "Usage: /bots [0 to 7, or up to 127 in a lobby of your own] [easy | medium | hard] [brain | retail] [ordered | random], or /bots off, or /bots pool all | <mask> | <character,character,...>, or /bots policy [<file> | default]";
+const BOTS_USAGE: &str = "Usage: /bots [0 to 7, up to 15 with 16 lobby slots, or up to 127 in a lobby of your own] [easy | medium | hard] [brain | retail] [ordered | random], or /bots off, or /bots pool all | <mask> | <character,character,...>, or /bots policy [<file> | default]";
 const AUTOPILOT_USAGE: &str = "Usage: /autopilot [on | off]";
 const PLAYERS_USAGE: &str = "Usage: /players [1 to 8]";
 const SPLIT_USAGE: &str = "Usage: /split [wide | tall]";
 const PRACTICE_USAGE: &str = "Usage: /practice set | run-up (keys F and T, or L3 and R3, at first)";
 const CUP_USAGE: &str = "Usage: /cup create <name> <track,track,...> <laps> | start <name> | random <tracks> [laps] | pause | resume | next | previous | stop | delete <name>\nA track is its name, its short name (dingo_canyon), or its number (/track list)";
-const DEBUG_USAGE: &str = "Usage: /debug wumpa <0 to 10> | weapon <0 to 4 or 6 to 11> | stall <duration, like 3s> | lag <delay> [jitter] | lag off | viewer | podium [first] [second] [third] | ranking | hud [full|fps|off] | toast <text> | level hidden|cull|colors|crate-fixup | crate bias <number> | fx [...] | navpaths | panic";
+const DEBUG_USAGE: &str = "Usage: /debug wumpa <0 to 10> | weapon <0 to 4 or 6 to 11> | stall <duration, like 3s> | lag <delay> [jitter] | lag off | viewer | podium [first] [second] [third] | ranking | standings | hud [full|fps|off] | toast <text> | level hidden|cull|colors|crate-fixup | crate bias <number> | fx [...] | navpaths | panic";
 const NET_USAGE: &str =
     "Usage: /net info | smoothing ping|replay|<duration, like 120ms> | relay add <url> | relay clear | relay only on|off";
 
@@ -440,6 +442,12 @@ impl Action {
                 .map_err(|e| format!("Not a lobby address: {e}")),
             "close" => Ok(Action::CloseLobby),
             "address" => Ok(Action::CopyLobbyAddress),
+            "slots" => match rest {
+                "" => Ok(Action::LobbySlots(None)),
+                "8" => Ok(Action::LobbySlots(Some(net::Slots::new(8)))),
+                "16" => Ok(Action::LobbySlots(Some(net::Slots::new(16)))),
+                _ => Err(LOBBY_USAGE.into()),
+            },
             "" => Err(LOBBY_USAGE.into()),
             _ => Err(format!("Unknown command: /lobby {sub}\n{LOBBY_USAGE}")),
         }
@@ -2084,6 +2092,14 @@ mod tests {
             Action::parse("lobby close"),
             Ok(Action::CloseLobby)
         ));
+        let slots = |line| match Action::parse(line) {
+            Ok(Action::LobbySlots(slots)) => Some(slots.map(net::Slots::get)),
+            _ => None,
+        };
+        assert_eq!(slots("lobby slots"), Some(None));
+        assert_eq!(slots("lobby slots 8"), Some(Some(8)));
+        assert_eq!(slots("lobby slots 16"), Some(Some(16)));
+        assert_eq!(slots("lobby slots 12"), None);
         assert!(matches!(
             Action::parse("cache purge"),
             Ok(Action::PurgeCache)

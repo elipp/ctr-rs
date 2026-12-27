@@ -33,7 +33,7 @@ pub use n0_future::time::Instant;
 pub use pending::{Pending, Stopped};
 pub use names::{CHAT_MAX, NICK_COOLDOWN, NICK_MAX, clean_chat, clean_nick, display_names, nick_char};
 pub use realm::{
-    Browse, BrowseError, DEFAULT_LOBBY_NAME, DEFAULT_REALM, LOBBY_CAPACITY, MAX_LOBBY_NAME, Public, PublicLobby,
+    Browse, BrowseError, DEFAULT_LOBBY_NAME, DEFAULT_REALM, MAX_LOBBY_NAME, Public, PublicLobby,
     browse, default_realm, greet, lobby_name,
 };
 pub use realm_proto::is_name_char as is_lobby_name_char;
@@ -195,7 +195,7 @@ pub const NOT_NOW: &str = "You can't do that right now";
 /// game's own tracks are made from each player's disc and told apart by `Map::hash`, which changes
 /// with it, so builds of two versions can never start a race together.
 pub static ALPN: LazyLock<Vec<u8>> =
-    LazyLock::new(|| format!("ctr-rust/lobby/22/map/{}", map::VERSION).into_bytes());
+    LazyLock::new(|| format!("ctr-rust/lobby/23/map/{}", map::VERSION).into_bytes());
 
 /// What the connections between the players of a race speak. They carry the pads and nothing
 /// else; the lobby's own connection (to the host) carries the rest. Every pair of players has
@@ -203,8 +203,34 @@ pub static ALPN: LazyLock<Vec<u8>> =
 /// to the network.
 pub const MESH_ALPN: &[u8] = b"ctr-rust/mesh/4";
 
-/// The most karts a race has: the host's bots fill it up to this (see [`Session::set_bots`]).
+/// The most karts a race has, unless the host raised it ([`Slots`]): its bots fill it up to this
+/// (see [`Session::set_bots`]). A match's always has this many.
 pub const MAX_PLAYERS: usize = 8;
+
+/// The most karts a host can make room for in its lobby's races ([`Session::set_slots`]).
+pub const MAX_SLOTS: usize = 16;
+
+/// How many karts the races of a lobby take: [`MAX_PLAYERS`], unless its host made it more. The
+/// bots and the split screen's extra players are kept to it; a guest that joins is not turned away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slots(u8);
+
+impl Slots {
+    /// Kept between [`MAX_PLAYERS`] and [`MAX_SLOTS`]: it may be a peer's word.
+    pub fn new(slots: u8) -> Slots {
+        Slots(slots.clamp(MAX_PLAYERS as u8, MAX_SLOTS as u8))
+    }
+
+    pub fn get(self) -> usize {
+        self.0.into()
+    }
+}
+
+impl Default for Slots {
+    fn default() -> Slots {
+        Slots(MAX_PLAYERS as u8)
+    }
+}
 
 /// The same for a host nobody has joined, whose race is sent to no one (`race::CAPACITY`). Not in a
 /// match, whose places are for the queue.
@@ -277,6 +303,8 @@ pub enum Event {
         /// How many bots the host's races are filled with, as many as the grid has room for
         /// ([`Session::show_bots`]).
         bots: LobbyBots,
+        /// The karts the next race has room for ([`Session::set_slots`]).
+        slots: Slots,
     },
     /// We joined the lobby of this host. (Also when the host left and the lobby went on with
     /// another one: we joined that one.)
@@ -494,6 +522,7 @@ enum Command {
     Character(u8),
     Lock(bool),
     ShowBots(LobbyBots),
+    Slots(Slots),
     Spectate(bool),
     Nickname(String),
     RaceOver,
@@ -646,6 +675,12 @@ impl Session {
         let _ = self.commands.send(Command::ShowBots(bots));
     }
 
+    /// How many karts our races take, from the next one started, if we host the lobby (not a
+    /// match's). Everyone is told in [`Event::Lobby`], and whoever hosts after us keeps it.
+    pub fn set_slots(&self, slots: Slots) {
+        let _ = self.commands.send(Command::Slots(slots));
+    }
+
     /// Changes whether we only watch, for the race that has not started yet (a guest's to do;
     /// the host always plays). The lobby's [`Event::Lobby`] follows.
     pub fn set_spectator(&self, spectator: bool) {
@@ -692,7 +727,7 @@ impl Session {
     }
 
     /// The host's: the races started from now on have bots after the players, up to
-    /// [`MAX_PLAYERS`] (alone, [`MAX_KARTS_ALONE`]), of these characters (as many of the first of
+    /// the lobby's [`Slots`] (alone, [`MAX_KARTS_ALONE`]), of these characters (as many of the first of
     /// them as it takes). None, to race without.
     pub fn set_bots(&self, characters: Vec<u8>) {
         let _ = self.commands.send(Command::Bots(characters));

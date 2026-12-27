@@ -753,6 +753,37 @@ fn a_host_alone_has_room_for_many_more_bots() {
 }
 
 #[test]
+fn a_host_can_make_room_for_more_karts_and_its_guests_are_told() {
+    let host = net::host(3, &[], "", BUILD);
+    let mut ticket = None;
+    wait_for(&host, "the lobby to open", |e| match e {
+        Event::Open(t) => {
+            ticket = Some(t);
+            true
+        }
+        _ => false,
+    });
+    let guest = net::join(ticket.unwrap(), 7, &[], "", BUILD);
+    host.set_slots(net::Slots::new(16));
+    wait_for(&guest, "the lobby's slots", |e| match e {
+        Event::Lobby { slots, players, .. } => slots.get() == net::MAX_SLOTS && players.len() == 2,
+        _ => false,
+    });
+    host.set_bots(vec![1; 200]);
+    host.start(5, 0, RULES, net::RetailBots::default());
+    for session in [&host, &guest] {
+        wait_for(session, "the start", |e| match e {
+            Event::Started { characters, bots, .. } => {
+                assert_eq!(characters.len(), net::MAX_SLOTS);
+                assert_eq!(bots, net::MAX_SLOTS - 2);
+                true
+            }
+            _ => false,
+        });
+    }
+}
+
+#[test]
 fn the_hosts_bots_fill_the_race_and_their_pads_reach_the_guests() {
     let host = net::host(3, &[], "", BUILD);
     let mut ticket = None;

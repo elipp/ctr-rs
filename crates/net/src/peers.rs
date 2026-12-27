@@ -47,6 +47,8 @@ pub(crate) struct HostState {
     pub(crate) locked: bool,
     /// The bots the races are filled with, for the lobby to show (`Session::show_bots`).
     pub(crate) shown_bots: crate::LobbyBots,
+    /// How many karts the races take (`Session::set_slots`).
+    pub(crate) slots: crate::Slots,
     /// The players that left the race, whose pads are still being settled, by slot.
     pub(crate) departures: HashMap<usize, Departure>,
     /// The listing of the lobby in the realm, if it is public.
@@ -57,7 +59,7 @@ pub(crate) struct HostState {
     pub(crate) handoff: Option<Handoff>,
     /// Our own extra players' characters (split screen), for the lobby to tell of.
     pub(crate) extras: Vec<u8>,
-    /// The characters of the bots that fill a race up to [`MAX_PLAYERS`], as many of them as
+    /// The characters of the bots that fill a race up to `slots`, as many of them as
     /// it takes (`Session::set_bots`); none, to race without.
     pub(crate) bots: Vec<u8>,
 }
@@ -80,6 +82,8 @@ pub(crate) struct Heirs {
     pub(crate) nicks: HashMap<EndpointId, String>,
     /// How the lobby is listed, if it is.
     pub(crate) public: Option<Public>,
+    /// How many karts its races take: it may have more players than the default by now.
+    pub(crate) slots: crate::Slots,
     /// The hosts that are gone, as far as we have found out (the one that closed, and every heir
     /// that could not be reached or closed in turn).
     pub(crate) dead: HashSet<EndpointId>,

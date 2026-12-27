@@ -325,6 +325,8 @@ pub(crate) enum Item {
     Cup(CupItem),
     BotsMenu,
     Bots(BotsItem),
+    /// `/lobby slots`, which Left, Right and taking it toggle.
+    LobbySlots,
     /// The host's Leave lobby: asks first (`View::ConfirmCloseLobby`).
     CloseLobby,
     /// Asks first (`View::ConfirmQuit`).
@@ -373,7 +375,7 @@ impl Item {
             Item::Rejoin => now.last_match,
             // What the lobby's next race is of. (Bots only race in a lobby: offline there's
             // nothing for them to fill.)
-            Item::CupWizard | Item::BotsMenu => now.place == Place::Host && !racing,
+            Item::CupWizard | Item::BotsMenu | Item::LobbySlots => now.place == Place::Host && !racing,
             // (The host's leaving takes the lobby away from everyone in it.)
             Item::CloseLobby => now.place == Place::Host,
             Item::LeaveLobby => {
@@ -643,6 +645,13 @@ fn items(
         entry(Item::PlaySolo, "Play solo"),
         entry(Item::CupWizard, "Cup wizard"),
         entry(Item::BotsMenu, "Bots"),
+        Entry::new(
+            Item::LobbySlots,
+            "Lobby slots",
+            Kind::Cycle(lobby.slots.get().to_string()),
+        )
+        .inline()
+        .help("How many karts can race, players and bots together. 8 by default, up to 16."),
         entry(Item::LeaveLobby, leave),
         entry(Item::CloseLobby, "Close lobby"),
         entry(Item::Multiplayer, "Multiplayer"),
@@ -1473,7 +1482,12 @@ pub(crate) fn input(
                 actions.write(Action::Track(id));
             }
             Some(
-                Item::Info | Item::Volume(_) | Item::LobbyName | Item::SplitScreen | Item::Video(_),
+                Item::Info
+                | Item::Volume(_)
+                | Item::LobbyName
+                | Item::SplitScreen
+                | Item::LobbySlots
+                | Item::Video(_),
             )
             | None => {}
             Some(Item::CloseLobby) => {
@@ -1553,7 +1567,13 @@ fn step(
             true
         }
         Item::Cup(item) => cup_wizard::step(item, way, &mut menu.cup, config, &mut menu.unsaved),
-        Item::Bots(item) => write(actions, bots_menu::step(item, way, lobby.bots)),
+        Item::Bots(item) => write(actions, bots_menu::step(item, way, lobby.bots, lobby.slots)),
+        Item::LobbySlots => {
+            let raised = lobby.slots.get() == net::MAX_SLOTS;
+            let to = if raised { net::MAX_PLAYERS } else { net::MAX_SLOTS };
+            actions.write(Action::LobbySlots(Some(net::Slots::new(to as u8))));
+            true
+        }
         Item::Video(item) => write(actions, video_menu::step(item, way, config, window)),
         Item::NewLobby => {
             menu.private_lobby ^= true;

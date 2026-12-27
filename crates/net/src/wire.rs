@@ -252,6 +252,8 @@ pub enum Message {
         /// How many bots the host's races are filled with, as many as there is room for
         /// (`Session::show_bots`).
         bots: LobbyBots,
+        /// How many karts the host's races take ([`Slots`](crate::Slots)).
+        slots: u8,
     },
     /// Reliable, host to each client: a message for the players to read.
     Announce { text: String },
@@ -564,6 +566,7 @@ mod tests {
                     retail: true,
                     difficulty: 0xa0,
                 },
+                slots: 16,
             },
             Message::Announce {
                 text: "Restarting in 5".into(),
