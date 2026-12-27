@@ -141,6 +141,7 @@ mod scoreboard;
 mod screenshot;
 mod shadow;
 mod shield;
+mod situation;
 mod skid;
 mod sky;
 mod slide_meter;

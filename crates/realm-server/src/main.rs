@@ -182,6 +182,7 @@ async fn run() -> Result<(), Error> {
     let db = Db::open(&args.db).map_err(|e| format!("{}: {e}", args.db.display()))?;
     let endpoint = bind(secret_key(&args.key)?, args.port).await?;
     info!("realm id: {} (sim version {})", endpoint.id(), race::SIM_VERSION);
+    info!("latest release: {}", realm::RELEASE.unwrap_or("unknown (built without CTR_RELEASE)"));
     info!("listening on {:?}", endpoint.bound_sockets());
 
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());

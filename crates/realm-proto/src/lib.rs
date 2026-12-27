@@ -120,6 +120,8 @@ pub enum Request {
     /// The relays the realm recommends besides iroh's public ones, as [`Response::Relays`]. (A
     /// realm older than this closes the connection on it: it does not parse.)
     Relays,
+    /// The latest release of the game, as [`Response::Latest`]. (An older realm: as `Relays`.)
+    Latest,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
@@ -130,6 +132,8 @@ pub enum Response {
     Lobbies(Vec<Entry>),
     /// Relay URLs, as the realm's operator configured them (unchecked: the client parses them).
     Relays(Vec<String>),
+    /// The tag of the latest release (`v0.3.14`), if the realm knows it.
+    Latest(Option<String>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
@@ -222,6 +226,8 @@ mod tests {
             Request::Transfer([3; 32]),
             Request::Claim,
             Request::List,
+            Request::Relays,
+            Request::Latest,
         ] {
             assert_eq!(Request::from_bytes(&request.to_bytes()).unwrap(), request);
         }
@@ -229,13 +235,63 @@ mod tests {
             id: [7; 32],
             listing: listing(),
         }]);
-        for response in [Response::Ok, Response::Rejected(Reject::Full), lobbies] {
+        for response in [
+            Response::Ok,
+            Response::Rejected(Reject::Full),
+            lobbies,
+            Response::Relays(vec!["https://relay.example".into()]),
+            Response::Latest(Some("v0.3.14".into())),
+            Response::Latest(None),
+        ] {
             assert_eq!(
                 Response::from_bytes(&response.to_bytes()).unwrap(),
                 response
             );
         }
         assert!(Request::from_bytes(b"\xff\xff\xff").is_err());
+    }
+
+    /// The enums as v0.3.14 has them, under the same ALPN: what it sends and is sent has to be
+    /// the same bytes still.
+    #[test]
+    fn builds_without_latest_are_understood() {
+        #[derive(Encode)]
+        #[allow(dead_code)]
+        enum OldRequest {
+            Announce(Listing),
+            Withdraw,
+            Transfer([u8; 32]),
+            Claim,
+            List,
+            Relays,
+        }
+        #[derive(Debug, PartialEq, Decode)]
+        enum OldResponse {
+            Ok,
+            Rejected(Reject),
+            Lobbies(Vec<Entry>),
+            Relays(Vec<String>),
+        }
+        for (old, new) in [
+            (OldRequest::Announce(listing()), Request::Announce(listing())),
+            (OldRequest::Withdraw, Request::Withdraw),
+            (OldRequest::Transfer([3; 32]), Request::Transfer([3; 32])),
+            (OldRequest::Claim, Request::Claim),
+            (OldRequest::List, Request::List),
+            (OldRequest::Relays, Request::Relays),
+        ] {
+            assert_eq!(Request::from_bytes(&bitcode::encode(&old)).unwrap(), new);
+        }
+        let entries = vec![Entry { id: [7; 32], listing: listing() }; 2];
+        let relays = vec!["https://relay.example".to_string()];
+        for (new, old) in [
+            (Response::Ok, OldResponse::Ok),
+            (Response::Rejected(Reject::Full), OldResponse::Rejected(Reject::Full)),
+            (Response::Lobbies(entries.clone()), OldResponse::Lobbies(entries)),
+            (Response::Relays(relays.clone()), OldResponse::Relays(relays)),
+        ] {
+            assert_eq!(bitcode::decode::<OldResponse>(&new.to_bytes()).unwrap(), old);
+        }
     }
 
     #[test]

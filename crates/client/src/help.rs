@@ -1,5 +1,5 @@
 //! The help box in the middle of the screen: the pause menu's panel (`rect_menu`) around a page
-//! of tips, sections of a subtitle and a paragraph. D-pad Left/Right (Pg Down/Pg Up) cycle the pages that apply where the player is ([`Context`]).
+//! of tips, sections of a subtitle and a paragraph. D-pad Left/Right (Pg Down/Pg Up) cycle the pages that apply where the player is ([`Situation`]).
 //! A page that [`Page::opens_itself`] does so once, the first time it applies at a calm moment
 //! ([`open`]): the welcome once the first level is up, the host's on first hosting. `/help [page]`
 //! opens any page any time. (Not retail.)
@@ -15,6 +15,8 @@ use crate::pad_glyph::PadGlyph;
 use crate::portrait_row::DIM;
 use crate::prompt::Prompt;
 use crate::rect_menu::TEXT;
+use crate::situation::{Here, Place, Situation};
+use crate::version::Release;
 
 const MENU: Prompt = Prompt::new(PadGlyph::Start, KeyCode::Escape, "menu");
 const DISMISS: Prompt = Prompt::new(PadGlyph::Triangle, KeyCode::Space, "dismiss");
@@ -36,30 +38,9 @@ const PANEL: Color = Color::srgba(0.04, 0.04, 0.06, 0.83);
 /// The page arrows' height, in texels.
 const ARROW_TEXELS: usize = 10;
 
-/// What the pages care about of where the player is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Context {
-    /// In a lobby, or searching for a match.
-    lobby: bool,
-    /// Hosts a lobby of their own: a quick play match's host is only picked to run it, and
-    /// its bots and races are the matchmaker's.
-    host: bool,
-    /// No race on: free drive.
-    free: bool,
-}
-
-impl Context {
-    fn of(lobby: &crate::lobby::Lobby, race_on: &crate::race_on::RaceOn) -> Context {
-        Context {
-            lobby: lobby.is_open() || lobby.queue.is_some(),
-            host: lobby.is_host() && !lobby.quick_play,
-            free: !race_on.is_on(),
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Page {
+    Update,
     Welcome,
     Host,
     Multiplayer,
@@ -70,7 +51,8 @@ pub(crate) enum Page {
 impl Page {
     /// In the order they cycle, and the order they open by themselves when several come to apply
     /// at once.
-    pub(crate) const ALL: [Page; 5] = [
+    pub(crate) const ALL: [Page; 6] = [
+        Page::Update,
         Page::Welcome,
         Page::Host,
         Page::Multiplayer,
@@ -81,6 +63,7 @@ impl Page {
     /// As `/help` takes it.
     pub(crate) fn name(self) -> &'static str {
         match self {
+            Page::Update => "update",
             Page::Welcome => "welcome",
             Page::Host => "host",
             Page::Multiplayer => "multiplayer",
@@ -89,24 +72,26 @@ impl Page {
         }
     }
 
-    fn applies(self, context: Context) -> bool {
+    fn applies(self, now: Situation, update: Option<Release>) -> bool {
         match self {
+            Page::Update => update.is_some(),
             Page::Welcome => true,
-            Page::Host => context.host,
+            Page::Host => now.place == Place::Host,
             // (Where the pause menu offers them.)
-            Page::Multiplayer | Page::Solo => !context.lobby && context.free,
-            Page::Tracks => context.free,
+            Page::Multiplayer | Page::Solo => now.place == Place::Out && !now.racing(),
+            Page::Tracks => !now.racing(),
         }
     }
 
     /// The rest wait to be paged to, or asked for: at the start they would queue up one after
     /// the other.
     fn opens_itself(self) -> bool {
-        matches!(self, Page::Welcome | Page::Host)
+        matches!(self, Page::Update | Page::Welcome | Page::Host)
     }
 
     fn title(self) -> &'static str {
         match self {
+            Page::Update => "GAME UPDATE",
             Page::Welcome => "WELCOME TO CTR-RS!",
             Page::Host => "YOU ARE THE HOST",
             Page::Multiplayer => "MULTIPLAYER",
@@ -117,10 +102,16 @@ impl Page {
 
     /// Its sections: a subtitle, and a paragraph. Read from the config: with a nickname set, how
     /// to set one is left out, and the ghost's key is the one bound.
-    fn sections(self, pad: bool, config: &Config) -> Vec<(&'static str, String)> {
+    fn sections(
+        self,
+        pad: bool,
+        config: &Config,
+        update: Option<Release>,
+    ) -> Vec<(&'static str, String)> {
         let menu = menu(pad);
         let line = line();
         match self {
+            Page::Update => update_sections(update),
             Page::Welcome => vec![
                 (
                     "MAIN MENU",
@@ -225,19 +216,13 @@ impl Page {
     }
 }
 
-/// The pages that apply in `context`, in [`Page::ALL`]'s order.
-fn pages(context: Context) -> Vec<Page> {
-    Page::ALL
-        .into_iter()
-        .filter(|p| p.applies(context))
-        .collect()
-}
-
 #[derive(Resource, Default)]
 pub(crate) struct Help {
     up: Option<Page>,
     /// Those that were up already, by themselves or asked for: none opens by itself again.
     seen: Vec<Page>,
+    /// The latest release, if it is newer than this build (`version.rs`).
+    pub(crate) update: Option<Release>,
 }
 
 impl Help {
@@ -245,6 +230,14 @@ impl Help {
     /// ([`keys`]).
     pub(crate) fn is_up(&self) -> bool {
         self.up.is_some()
+    }
+
+    /// The pages that apply, in [`Page::ALL`]'s order.
+    fn pages(&self, now: Situation) -> Vec<Page> {
+        Page::ALL
+            .into_iter()
+            .filter(|p| p.applies(now, self.update))
+            .collect()
     }
 
     fn show(&mut self, page: Page) {
@@ -256,8 +249,8 @@ impl Help {
 
     /// `way` pages on from the one up, among those that apply, round. One asked for that does
     /// not apply counts as before the first.
-    fn turn(&mut self, way: i32, context: Context) {
-        let pages = pages(context);
+    fn turn(&mut self, way: i32, now: Situation) {
+        let pages = self.pages(now);
         let at = self.up.and_then(|up| pages.iter().position(|p| *p == up));
         let to = match at {
             Some(at) => (at as i32 + way).rem_euclid(pages.len() as i32) as usize,
@@ -290,9 +283,9 @@ impl Plugin for HelpPlugin {
 /// this box is, with the same keys).
 fn open(
     loading: Option<Res<crate::loading::Loading>>,
-    race_on: Res<crate::race_on::RaceOn>,
     mut actions: MessageReader<Action>,
     lobby: Res<crate::lobby::Lobby>,
+    here: Here,
     mut help: ResMut<Help>,
 ) {
     for action in actions.read() {
@@ -304,13 +297,13 @@ fn open(
         help.up = None;
         return;
     }
-    let calm = loading.is_none() && !race_on.is_on();
+    let now = here.situation();
+    let calm = loading.is_none() && !now.racing();
     if !calm || help.up.is_some() {
         return;
     }
-    let context = Context::of(&lobby, &race_on);
     let unseen = |p: &Page| p.opens_itself() && !help.seen.contains(p);
-    if let Some(page) = pages(context).into_iter().find(unseen) {
+    if let Some(page) = help.pages(now).into_iter().find(unseen) {
         help.show(page);
     }
 }
@@ -323,8 +316,7 @@ fn keys(
     mut pads: crate::drive::Pads,
     menu: Res<crate::pause::PauseMenu>,
     line: Res<crate::command::CommandLine>,
-    lobby: Res<crate::lobby::Lobby>,
-    race_on: Res<crate::race_on::RaceOn>,
+    here: Here,
     sounds: Option<Res<crate::sound::Sounds>>,
     mut help: ResMut<Help>,
 ) {
@@ -357,11 +349,12 @@ fn keys(
             .sum::<i32>();
     let dismissed = DISMISS_KEYS.iter().any(|k| keys.just_pressed(*k))
         || (pads.iter()).any(|p| DISMISS_BUTTONS.iter().any(|b| p.just_pressed(*b)));
+    let now = here.situation();
     let sound = if dismissed {
         help.up = None;
         Some(crate::sound::MENU_BACK_SFX)
-    } else if way != 0 && pages(Context::of(&lobby, &race_on)).len() > 1 {
-        help.turn(way, Context::of(&lobby, &race_on));
+    } else if way != 0 && help.pages(now).len() > 1 {
+        help.turn(way, now);
         Some(crate::sound::MENU_MOVE_SFX)
     } else {
         None
@@ -378,8 +371,7 @@ fn show(
     mut commands: Commands,
     help: Res<Help>,
     menu: Res<crate::pause::PauseMenu>,
-    lobby: Res<crate::lobby::Lobby>,
-    race_on: Res<crate::race_on::RaceOn>,
+    here: Here,
     last: Res<crate::last_input::LastInput>,
     size: Res<TexelSize>,
     config: Res<crate::config::Config>,
@@ -388,10 +380,10 @@ fn show(
 ) {
     // The panel is in pixels of the texel size it was built for, the buttons follow the last
     // input, the footer the count of pages that apply, and the text the config.
-    let count = pages(Context::of(&lobby, &race_on)).len();
+    let count = help.pages(here.situation()).len();
     let wanted = help.up.filter(|_| !menu.open).map(|page| {
         let pad = last.pad();
-        (page, pad, *size, count, page.sections(pad, &config))
+        (page, pad, *size, count, page.sections(pad, &config, help.update))
     });
     if wanted == *shown {
         return;
@@ -444,6 +436,31 @@ fn menu(pad: bool) -> String {
     }
 }
 
+/// (`/help update` opens the page with no update too.)
+fn update_sections(update: Option<Release>) -> Vec<(&'static str, String)> {
+    let Some(latest) = update else {
+        return vec![("NO UPDATES", "No newer version was found.".into())];
+    };
+    let ours = Release::ours().map_or(String::new(), |ours| format!(" You have version {ours}."));
+    let how = if cfg!(target_arch = "wasm32") {
+        "Reload the page to update."
+    } else {
+        "Download it from {blue}github.com/elipp/ctr-rs/releases{/}."
+    };
+    vec![
+        (
+            "NEW VERSION",
+            format!("Version {{gold}}{latest}{{/}} is out!{ours} {how}"),
+        ),
+        (
+            "MULTIPLAYER",
+            "Players on different versions may not be able to play together, so update before \
+             you join a lobby."
+                .into(),
+        ),
+    ]
+}
+
 /// A browser lets go of the disc image once the game has started, and a patch is of the whole of
 /// it (`drop_map.rs`).
 fn drop_hint() -> &'static str {
@@ -493,12 +510,11 @@ fn spawn_arrow(commands: &mut Commands, parent: Entity, size: &TexelSize, pad: b
     }
     arrow.observe(
         move |mut release: On<PointerRelease>,
-              lobby: Res<crate::lobby::Lobby>,
-              race_on: Res<crate::race_on::RaceOn>,
+              here: Here,
               sounds: Option<Res<crate::sound::Sounds>>,
               mut help: ResMut<Help>| {
             release.propagate(false);
-            help.turn(way, Context::of(&lobby, &race_on));
+            help.turn(way, here.situation());
             if let Some(sounds) = sounds {
                 sounds.menu(crate::sound::MENU_MOVE_SFX);
             }
@@ -578,17 +594,16 @@ fn spawn(
         // Any pointer: a touch has no press on what it starts over, and so no click.
         .observe(
             |mut release: On<PointerRelease>,
-             lobby: Res<crate::lobby::Lobby>,
-             race_on: Res<crate::race_on::RaceOn>,
+             here: Here,
              mut help: ResMut<Help>| {
                 release.propagate(false);
-                let context = Context::of(&lobby, &race_on);
-                let pages = pages(context);
+                let now = here.situation();
+                let pages = help.pages(now);
                 if help
                     .up
                     .is_some_and(|up| pages.last() != Some(&up) && pages.contains(&up))
                 {
-                    help.turn(1, context);
+                    help.turn(1, now);
                 } else {
                     help.up = None;
                 }

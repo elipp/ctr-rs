@@ -7,6 +7,9 @@ services:
     build:
       context: ../..
       dockerfile: crates/realm-server/Dockerfile
+      # The tag the clients are told is the latest release: `just realm-build` sets it.
+      args:
+        CTR_RELEASE: ${CTR_RELEASE:-}
     # Host networking: QUIC gets the real addresses of the box (and the iptables rule for the
     # port is the one that counts, not docker's own).
     network_mode: host

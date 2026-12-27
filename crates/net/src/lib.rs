@@ -34,7 +34,7 @@ pub use pending::{Pending, Stopped};
 pub use names::{CHAT_MAX, NICK_COOLDOWN, NICK_MAX, clean_chat, clean_nick, display_names, nick_char};
 pub use realm::{
     Browse, BrowseError, DEFAULT_LOBBY_NAME, DEFAULT_REALM, LOBBY_CAPACITY, MAX_LOBBY_NAME, Public, PublicLobby,
-    browse, default_realm, fetch_recommended_relays, lobby_name,
+    browse, default_realm, greet, lobby_name,
 };
 pub use realm_proto::is_name_char as is_lobby_name_char;
 pub use ticket::Ticket;
@@ -42,7 +42,7 @@ pub use wire::{Countdown, LobbyBots, Pad, RetailBots, Rules, Score, Standings, T
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 #[cfg(not(target_arch = "wasm32"))]
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -98,7 +98,7 @@ pub fn set_relays(urls: &[String]) {
     *RELAYS.lock().unwrap() = relays;
 }
 
-/// The relays the realm recommends ([`realm::fetch_recommended_relays`]).
+/// The relays the realm recommends ([`realm::greet`]).
 static RECOMMENDED: Mutex<Vec<RelayUrl>> = Mutex::new(Vec::new());
 
 fn public_relays() -> RelayMap {
@@ -191,8 +191,11 @@ fn session_transport() -> iroh::endpoint::QuicTransportConfig {
 /// race, a promotion is under way, ...), when the reason is plain to see.
 pub const NOT_NOW: &str = "You can't do that right now";
 
-/// What the clients speak, exchanged in the connection handshake.
-pub const ALPN: &[u8] = b"ctr-rust/lobby/21";
+/// What the clients speak, exchanged in the connection handshake. It has the maps' version: the
+/// game's own tracks are made from each player's disc and told apart by `Map::hash`, which changes
+/// with it, so builds of two versions can never start a race together.
+pub static ALPN: LazyLock<Vec<u8>> =
+    LazyLock::new(|| format!("ctr-rust/lobby/22/map/{}", map::VERSION).into_bytes());
 
 /// What the connections between the players of a race speak. They carry the pads and nothing
 /// else; the lobby's own connection (to the host) carries the rest. Every pair of players has

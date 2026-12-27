@@ -69,6 +69,7 @@ use crate::maps;
 use crate::prompt::Prompt;
 use crate::public_lobbies::{self, PublicLobbies, Status};
 use crate::race_on::RaceOn;
+use crate::situation::{Here, Place, Race, Situation};
 use crate::sound::{MENU_BACK_SFX, MENU_MOVE_SFX, MENU_TAKE_SFX, Sounds};
 use crate::suggest;
 use crate::text_field::{TextField, Typed};
@@ -249,6 +250,31 @@ impl View {
             _ => View::Main,
         }
     }
+
+    /// Whether the view may be up: the row that opens it is offered, and so on up to the main
+    /// view. One that no longer may (a race started) is taken down in `input`.
+    fn applies(self, now: Situation) -> bool {
+        let opener = match self {
+            View::Main => return true,
+            View::PlaySolo => Item::PlaySolo,
+            View::Multiplayer => Item::Multiplayer,
+            View::Options => Item::Options,
+            View::About => Item::About,
+            View::CupWizard => Item::CupWizard,
+            View::Bots => Item::BotsMenu,
+            View::Tracks => Item::TrackSelect,
+            View::ConfirmQuit => Item::Quit,
+            View::ConfirmCloseLobby => Item::CloseLobby,
+            View::Leaderboards
+            | View::Browser
+            | View::NameLobby
+            | View::Controls
+            | View::Video
+            | View::Weapons
+            | View::BotPool => return self.parent().applies(now),
+        };
+        opener.applies(now)
+    }
 }
 
 /// Something the menu offers.
@@ -325,6 +351,40 @@ pub(crate) enum Item {
     Back,
     /// A line that says something and does nothing.
     Info,
+}
+
+impl Item {
+    /// Whether the menu offers it `now`: the one place that says so, for the main view's rows and
+    /// Multiplayer's ([`offered`]). A row whose action `lobby::commands::refusal` would turn down
+    /// has no business in the menu.
+    fn applies(self, now: Situation) -> bool {
+        let racing = now.racing();
+        match self {
+            Item::QuickReady => now.ready == Some(false),
+            // (Not once the countdown has told the race.)
+            Item::QuickUnready => now.ready == Some(true) && !now.starting,
+            // (A lobby's host restarts and ends it for everyone, as `/race restart|stop`.)
+            Item::Restart | Item::EndRace => now.race == Race::Alone,
+            // (Same lock as the racer menu's own key: the racers are fixed in a race or a cup.)
+            Item::CharSelect => !racing && !now.racers_locked,
+            Item::PlaySolo => now.place == Place::Out && !racing && now.players == 1,
+            Item::Multiplayer => now.place == Place::Out && !racing,
+            Item::Rejoin => now.last_match,
+            // What the lobby's next race is of. (Bots only race in a lobby: offline there's
+            // nothing for them to fill.)
+            Item::CupWizard | Item::BotsMenu => now.place == Place::Host && !racing,
+            // (The host's leaving takes the lobby away from everyone in it.)
+            Item::CloseLobby => now.place == Place::Host,
+            Item::LeaveLobby => {
+                matches!(now.place, Place::Searching | Place::Match | Place::Guest)
+            }
+            Item::CopyCrashLog => crate::crash::crashed_last_time(),
+            // A page cannot close its tab: in a browser quitting would only stop the game, on its
+            // last frame.
+            Item::Quit => cfg!(not(target_arch = "wasm32")),
+            _ => true,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -432,15 +492,20 @@ pub(crate) fn entry(item: Item, label: impl Into<String>) -> Entry {
     Entry::new(item, label, Kind::Button)
 }
 
-/// The title of the menu and what it offers now. An online race cannot be restarted by one
-/// player.
+/// The rows of `items` that apply `now`.
+fn offered(mut items: Vec<Entry>, now: Situation) -> Vec<Entry> {
+    items.retain(|e| e.item.applies(now));
+    items
+}
+
+/// The title of the menu and what it offers now.
 fn items(
+    now: Situation,
     lobby: &Lobby,
     race_on: &RaceOn,
     menu: &PauseMenu,
     public: &PublicLobbies,
     config: &Config,
-    players: usize,
     window: Option<UVec2>,
 ) -> (String, Vec<Entry>) {
     match menu.view {
@@ -478,6 +543,10 @@ fn items(
                     "Join a 3-lap race on a random track with other players. You can keep \
                      driving while it searches.",
                 ),
+                entry(Item::Rejoin, "Rejoin match").help(
+                    "Return to your last quick play match if it's still running. Otherwise, \
+                     starts a new search.",
+                ),
                 entry(Item::PublicLobbies, "Public lobbies").help(if config.nickname.is_empty() {
                     "Browse and join open lobbies. Set your nickname with /config set nick <name>."
                 } else {
@@ -495,35 +564,21 @@ fn items(
                     "Public: anyone can find and join it under Public lobbies."
                 }),
             ];
-            if lobby.last_match.is_some() {
-                items.insert(
-                    1,
-                    entry(Item::Rejoin, "Rejoin match").help(
-                        "Return to your last quick play match if it's still running. Otherwise, \
-                         starts a new search.",
-                    ),
-                );
-            }
-            // (`/players` is refused in a race; the view is only offered out of a lobby.)
-            if !race_on.is_on() {
-                items.push(
-                    Entry::new(
-                        Item::SplitScreen,
-                        SPLIT_SCREEN,
-                        Kind::Cycle(split_screen_value(players)),
-                    )
+            let layout = split_layout_values(now.players)[config.split_layout as usize];
+            items.extend([
+                Entry::new(
+                    Item::SplitScreen,
+                    SPLIT_SCREEN,
+                    Kind::Cycle(split_screen_value(now.players)),
+                )
+                .inline()
+                .starts_section(),
+                Entry::new(Item::SplitLayout, SPLIT_LAYOUT, Kind::Cycle(layout.into()))
                     .inline()
-                    .starts_section(),
-                );
-                let value = split_layout_values(players)[config.split_layout as usize];
-                items.push(
-                    Entry::new(Item::SplitLayout, SPLIT_LAYOUT, Kind::Cycle(value.into()))
-                        .inline()
-                        .help("How the screen is divided between the players."),
-                );
-            }
+                    .help("How the screen is divided between the players."),
+            ]);
             items.push(entry(Item::Back, "Back"));
-            return ("Multiplayer".into(), items);
+            return ("Multiplayer".into(), offered(items, now));
         }
         View::Browser => return ("Public lobbies".into(), browser_items(public)),
         View::NameLobby => {
@@ -568,70 +623,38 @@ fn items(
         }
         View::Main => {}
     }
-    let mut items = vec![entry(Item::Resume, "Resume")];
-    if lobby.matched_waiting(race_on) && !lobby.again {
-        items.insert(
-            0,
-            entry(Item::QuickReady, "Ready").help(
-                "The next race starts early once everyone is ready. Use Leave lobby to quit \
-                 the match.",
-            ),
-        );
-    }
-    // (Not once the countdown has told the race.)
-    if lobby.matched_waiting(race_on) && lobby.again && lobby.starting.is_none() {
-        items.insert(0, entry(Item::QuickUnready, "Not ready"));
-    }
-    // (Not a lobby's: the host restarts and ends it for everyone, as `/race restart|stop`.)
-    if race_on.is_on() && !race_on.shared() {
-        items.push(entry(Item::Restart, "Restart"));
-        items.push(entry(Item::EndRace, "End race").help("Return to free drive."));
-    }
-    items.push(entry(Item::TrackSelect, "Track select"));
-    // (Same lock as the racer menu's own key: the racers are fixed in a race or a cup.)
-    if !race_on.is_on() && !lobby.characters_locked() {
-        items.push(entry(Item::CharSelect, "Character select"));
-    }
-    // (A race on, or a split screen, refuses `/race relic|time-trial`: the buttons would only
-    // toast why.)
-    if !lobby.is_open() && !race_on.is_on() && players == 1 {
-        items.push(entry(Item::PlaySolo, "Play solo"));
-    }
-    // (Bots only race in a lobby's series: offline there's nothing for them to fill.)
-    if lobby.is_host() {
-        items.push(entry(Item::CupWizard, "Cup wizard"));
-        items.push(entry(Item::BotsMenu, "Bots"));
-    }
-    // (Out of a lobby, a race on is one alone: it ends before any lobby begins.)
-    if lobby.queue.is_some() {
-        items.push(entry(Item::LeaveLobby, "Cancel search"));
-    } else if lobby.is_open() {
-        // (The host's leaving takes the lobby away from everyone in it.)
-        if lobby.is_host() {
-            items.push(entry(Item::CloseLobby, "Close lobby"));
-        } else {
-            items.push(entry(Item::LeaveLobby, "Leave lobby"));
-        }
-    } else if !race_on.is_on() {
-        items.push(entry(Item::Multiplayer, "Multiplayer"));
-    }
-    items.push(entry(Item::Options, "Options"));
-    items.push(entry(Item::Help, "Help"));
-    items.push(entry(Item::About, "About"));
-    if crate::crash::crashed_last_time() {
-        items.push(
-            entry(Item::CopyCrashLog, "Copy crash log")
-                .help("The game crashed last time. Copy the details and send them to the developer."),
-        );
-    }
-    // A page cannot close its tab: in a browser quitting would only stop the game, on its last
-    // frame.
-    if cfg!(not(target_arch = "wasm32")) {
-        items.push(entry(Item::Quit, "Quit"));
-    }
+    let leave = if now.place == Place::Searching {
+        "Cancel search"
+    } else {
+        "Leave lobby"
+    };
+    let items = vec![
+        entry(Item::QuickReady, "Ready").help(
+            "The next race starts early once everyone is ready. Use Leave lobby to quit \
+             the match.",
+        ),
+        entry(Item::QuickUnready, "Not ready"),
+        entry(Item::Resume, "Resume"),
+        entry(Item::Restart, "Restart"),
+        entry(Item::EndRace, "End race").help("Return to free drive."),
+        entry(Item::TrackSelect, "Track select"),
+        entry(Item::CharSelect, "Character select"),
+        entry(Item::PlaySolo, "Play solo"),
+        entry(Item::CupWizard, "Cup wizard"),
+        entry(Item::BotsMenu, "Bots"),
+        entry(Item::LeaveLobby, leave),
+        entry(Item::CloseLobby, "Close lobby"),
+        entry(Item::Multiplayer, "Multiplayer"),
+        entry(Item::Options, "Options"),
+        entry(Item::Help, "Help"),
+        entry(Item::About, "About"),
+        entry(Item::CopyCrashLog, "Copy crash log")
+            .help("The game crashed last time. Copy the details and send them to the developer."),
+        entry(Item::Quit, "Quit"),
+    ];
     // A lobby's race goes on.
-    let title = if !race_on.shared() { "Paused" } else { "Menu" };
-    (title.into(), items)
+    let title = if now.race != Race::Shared { "Paused" } else { "Menu" };
+    (title.into(), offered(items, now))
 }
 
 /// Item builders don't know about typing; the live text is overlaid here so they stay pure.
@@ -930,7 +953,8 @@ pub(crate) fn input(
     size: Res<TexelSize>,
     mut pads: crate::drive::Pads,
     lobby: Res<Lobby>,
-    (race_on, level, players, windows): (
+    (here, race_on, level, players, windows): (
+        Here,
         Res<RaceOn>,
         Res<LevelNumber>,
         Res<crate::drive::LocalPlayers>,
@@ -1006,6 +1030,12 @@ pub(crate) fn input(
             return finish(was_open, &menu, &mut keys, &mut pads);
         }
     }
+    // What the view was opened for is gone. (What it has to send goes all the same.)
+    let now = here.situation();
+    if menu.open && !menu.view.applies(now) {
+        leave(&menu, &lobby, &mut actions, &mut toasts);
+        go_to(&mut menu, View::Main);
+    }
     let key = |codes: &[KeyCode]| codes.iter().any(|&k| keys.just_pressed(k));
     let pad = |button: GamepadButton| pads.iter().any(|p| p.just_pressed(button));
     // The left stick of the first pad that has it pushed, as the D-pad: tapped as it is pushed
@@ -1068,7 +1098,7 @@ pub(crate) fn input(
             }
             Some(Typed::Moved(text, way)) => {
                 commit(item, text, false, &mut menu, &config, &mut actions);
-                let (_, items) = items(&lobby, &race_on, &menu, &public, &config, players.0, window(&windows));
+                let (_, items) = items(now, &lobby, &race_on, &menu, &public, &config, window(&windows));
                 navigate(&mut menu, &items, IVec2::new(0, way));
                 menu.follow = true;
                 sound(MENU_MOVE_SFX);
@@ -1103,7 +1133,7 @@ pub(crate) fn input(
         save(&mut menu, &config, &mut toasts);
         return finish(was_open, &menu, &mut keys, &mut pads);
     } else if menu.open {
-        let (_, items) = items(&lobby, &race_on, &menu, &public, &config, players.0, window(&windows));
+        let (_, items) = items(now, &lobby, &race_on, &menu, &public, &config, window(&windows));
         let enter = key(&[KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space])
             || pad(GamepadButton::South);
         let about = menu.view == View::About;
@@ -1758,7 +1788,7 @@ fn finish(
 fn show(
     mut commands: Commands,
     mut menu: ResMut<PauseMenu>,
-    (lobby, race_on, players): (Res<Lobby>, Res<RaceOn>, Res<crate::drive::LocalPlayers>),
+    (here, lobby, race_on): (Here, Res<Lobby>, Res<RaceOn>),
     public: Res<PublicLobbies>,
     (config, last, windows): (
         Res<Config>,
@@ -1797,7 +1827,8 @@ fn show(
     mut captions: icon_grid::Captions<PauseMenu>,
 ) {
     let wanted = menu.open.then(|| {
-        let (title, items) = items(&lobby, &race_on, &menu, &public, &config, players.0, window(&windows));
+        let now = here.situation();
+        let (title, items) = items(now, &lobby, &race_on, &menu, &public, &config, window(&windows));
         let subtitle = matches!(menu.view, View::PlaySolo | View::Leaderboards)
             .then(|| crate::maps::name(level.0).to_uppercase());
         Shown {
@@ -2705,4 +2736,48 @@ fn make_arrows(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         right: arrow(false),
     };
     commands.insert_resource(arrows);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(place: Place, race: Race) -> Situation {
+        Situation {
+            race,
+            place,
+            ready: None,
+            starting: false,
+            racers_locked: false,
+            last_match: false,
+            players: 1,
+        }
+    }
+
+    #[test]
+    fn a_race_takes_the_hosts_rows_and_their_views_away() {
+        let (waiting, racing) = (at(Place::Host, Race::None), at(Place::Host, Race::Shared));
+        for item in [Item::CupWizard, Item::BotsMenu] {
+            assert!(item.applies(waiting) && !item.applies(racing), "{item:?}");
+        }
+        for view in [View::CupWizard, View::Weapons, View::Bots, View::BotPool] {
+            assert!(view.applies(waiting) && !view.applies(racing), "{view:?}");
+        }
+        for place in [Place::Out, Place::Searching, Place::Match, Place::Guest] {
+            assert!(!Item::BotsMenu.applies(at(place, Race::None)), "{place:?}");
+        }
+        // Not the views that a race has nothing to do with.
+        assert!(View::Video.applies(racing) && View::ConfirmCloseLobby.applies(racing));
+    }
+
+    #[test]
+    fn there_is_one_way_out_of_a_lobby() {
+        for place in [Place::Searching, Place::Match, Place::Guest, Place::Host] {
+            for race in [Race::None, Race::Shared] {
+                let now = at(place, race);
+                assert!(Item::LeaveLobby.applies(now) != Item::CloseLobby.applies(now));
+                assert!(!Item::Multiplayer.applies(now) && !Item::EndRace.applies(now));
+            }
+        }
+    }
 }

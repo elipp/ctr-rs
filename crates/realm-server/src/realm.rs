@@ -12,6 +12,14 @@ use realm_proto::{
     Entry, Listing, MAX_LOBBIES, MAX_REQUEST, Reject, Request, Response, State, TRANSFER_SECONDS,
 };
 
+/// The release this server was built at (`v0.3.14`), which the clients are told is the latest: so
+/// the server is redeployed once a release is published. From `just realm-build`, as the image is
+/// built without git; none in any other build, and the clients are told of no updates.
+pub const RELEASE: Option<&str> = match option_env!("CTR_RELEASE") {
+    Some(tag) if !tag.is_empty() => Some(tag),
+    _ => None,
+};
+
 /// A connection tells a lobby from another by this.
 pub type Connection = usize;
 
@@ -180,6 +188,7 @@ impl Realm {
                 Response::Ok
             }
             Request::Relays => Response::Relays(self.relays.clone()),
+            Request::Latest => Response::Latest(RELEASE.map(str::to_string)),
             Request::List => {
                 debug!(lobbies = lobbies.len(), "list requested");
                 Response::Lobbies(

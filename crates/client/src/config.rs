@@ -574,7 +574,7 @@ impl Plugin for ConfigPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ResolutionAsked>()
             .add_systems(PreStartup, find_sample_counts)
-            .add_systems(Startup, (no_gpu_clustering, recommended_relays))
+            .add_systems(Startup, (no_gpu_clustering, greet_realm))
             .add_systems(
                 Update,
                 (apply, present_mode, net_transport, msaa),
@@ -666,9 +666,10 @@ fn msaa(config: Res<Config>, mut cameras: Query<&mut Msaa>) {
     }
 }
 
-/// The realm's recommended relays join the config's for the sessions after they come.
-fn recommended_relays() {
-    net::fetch_recommended_relays(net::default_realm());
+/// The realm's recommended relays join the config's for the sessions after they come, and the
+/// latest release goes to `version.rs`.
+fn greet_realm(mut commands: Commands) {
+    commands.insert_resource(crate::version::Asked(net::greet(net::default_realm())));
 }
 
 /// The network does as the config says: the relays from the next session on, the kick at once.

@@ -318,7 +318,7 @@ pub(crate) async fn run(
         Role::Join(ticket) => {
             let connected = tokio::select! {
                 _ = &mut io.stop => return Ok(()),
-                connection = endpoint.connect(ticket.addr(), ALPN) => connection,
+                connection = endpoint.connect(ticket.addr(), &ALPN) => connection,
             };
             match connected {
                 Ok(connection) => {
@@ -342,6 +342,9 @@ pub(crate) async fn run(
                 Err(_) if matchmade.is_some() => {
                     heirs.dead.insert(ticket.id);
                     heirs.searching = true;
+                }
+                Err(e) if crate::realm::is_alpn_mismatch(&e) => {
+                    return Err("the host is on a different version of the game".into());
                 }
                 Err(e) => return Err(e.into()),
             }
@@ -1478,7 +1481,7 @@ pub(crate) async fn run(
                         let deadline = Instant::now() + HEIR_DIAL_TIMEOUT;
                         let mut connection = None;
                         while Instant::now() < deadline {
-                            let connect = endpoint.connect(EndpointAddr::new(id), ALPN);
+                            let connect = endpoint.connect(EndpointAddr::new(id), &ALPN);
                             match timeout(
                                 deadline.saturating_duration_since(Instant::now()),
                                 connect,

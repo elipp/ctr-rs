@@ -416,6 +416,7 @@ pub(crate) const COMMANDS: &[Spec] = &[
         "help",
         "Open the help box",
         &[
+            leaf("update", "Whether a newer version is out"),
             leaf("welcome", "The bindings worth knowing"),
             leaf("host", "Bots and cups, for the host"),
             leaf("multiplayer", "Quick play and lobbies"),

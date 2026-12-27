@@ -25,7 +25,7 @@ pub const LOBBY_CAPACITY: u8 = 8;
 
 /// What a listing says of the builds that can play together: the lobby protocol, and the sim.
 pub(crate) fn version(build: u32) -> String {
-    format!("{} sim {build}", String::from_utf8_lossy(crate::ALPN))
+    format!("{} sim {build}", String::from_utf8_lossy(&crate::ALPN))
 }
 
 /// The first wait before the realm is tried again, and the longest.
@@ -278,7 +278,7 @@ async fn list(
                 return Err("asking the realm too often".into());
             }
             Response::Rejected(Reject::Full) => return Err("the realm is full".into()),
-            Response::Rejected(_) | Response::Lobbies(_) | Response::Relays(_) => {
+            Response::Rejected(_) | Response::Lobbies(_) | Response::Relays(_) | Response::Latest(_) => {
                 return Err("the realm answered nonsense".into());
             }
         }
@@ -313,7 +313,7 @@ async fn list(
                 Response::Rejected(Reject::NotListed | Reject::NothingToClaim) => {
                     return Err("the realm answered nonsense".into());
                 }
-                Response::Lobbies(_) | Response::Relays(_) => return Err("the realm answered nonsense".into()),
+                Response::Lobbies(_) | Response::Relays(_) | Response::Latest(_) => return Err("the realm answered nonsense".into()),
             },
         }
         tokio::select! {
@@ -325,7 +325,7 @@ async fn list(
                 let result = match ask(&connection, &Request::Transfer(*to.as_bytes())).await {
                     Ok(Response::Ok) => Ok(()),
                     Ok(Response::Rejected(why)) => Err(format!("the realm turned the handover down: {why:?}")),
-                    Ok(Response::Lobbies(_) | Response::Relays(_)) => Err("the realm answered nonsense".to_string()),
+                    Ok(Response::Lobbies(_) | Response::Relays(_) | Response::Latest(_)) => Err("the realm answered nonsense".to_string()),
                     Err(e) => Err(e.to_string()),
                 };
                 let handed = result.is_ok();
@@ -472,17 +472,23 @@ async fn fetch(realm: EndpointId, build: u32) -> Result<Vec<PublicLobby>, Browse
         .collect())
 }
 
-/// Asks `realm` for the relays it recommends, in the background, and adds them to
-/// [`crate::extra_relays`] for the endpoints built after the answer. A realm that is down, or too
-/// old to know the request, leaves them as they are.
-pub fn fetch_recommended_relays(realm: EndpointId) {
-    // (Dropped: the job runs on, detached, and keeps what it gets.)
-    let _ = Pending::spawn("realm relays", move || async move {
+/// What the game asks `realm` once, at the start: the relays it recommends, which are added to
+/// [`crate::extra_relays`] for the endpoints built after the answer, and the latest release of the
+/// game (its tag), which is the [`Pending`]'s answer. None if the realm is down, does not know, or
+/// is too old for the request.
+pub fn greet(realm: EndpointId) -> Pending<Option<String>> {
+    Pending::spawn("realm greeting", move || async move {
         let fetch = async {
             let endpoint = crate::dialer_builder().bind().await?;
             let response = async {
                 let connection = endpoint.connect(EndpointAddr::new(realm), ALPN).await?;
-                let response = ask(&connection, &Request::Relays).await;
+                // (Kept at once: a realm that does not know the next request hangs up on it.
+                // `/net info` shows what came: there is no log here to tell.)
+                if let Response::Relays(urls) = ask(&connection, &Request::Relays).await? {
+                    let urls = urls.iter().filter_map(|url| crate::relay_url(url).ok()).collect();
+                    *crate::RECOMMENDED.lock().unwrap() = urls;
+                }
+                let response = ask(&connection, &Request::Latest).await;
                 connection.close(0u32.into(), b"bye");
                 response
             }
@@ -490,17 +496,23 @@ pub fn fetch_recommended_relays(realm: EndpointId) {
             endpoint.close().await;
             response
         };
-        // (`/net info` shows what came: there is no log here to tell.)
-        if let Ok(Ok(Response::Relays(urls))) = n0_future::time::timeout(BROWSE_TIMEOUT, fetch).await {
-            let urls = urls.iter().filter_map(|url| crate::relay_url(url).ok()).collect();
-            *crate::RECOMMENDED.lock().unwrap() = urls;
+        match n0_future::time::timeout(BROWSE_TIMEOUT, fetch).await {
+            Ok(Ok(Response::Latest(tag))) => tag,
+            _ => None,
         }
-    });
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// (The realm turns down a listing with a longer one.)
+    #[test]
+    fn the_version_fits_a_listing() {
+        let version = version(999);
+        assert!(version.chars().count() <= realm_proto::MAX_VERSION, "{version}");
+    }
 
     #[test]
     fn lobby_names_are_checked() {
