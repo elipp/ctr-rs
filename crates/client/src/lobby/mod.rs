@@ -1121,7 +1121,8 @@ mod tests {
         assert_eq!(lobby.players(), 6);
         assert_eq!(lobby.rows().len(), 6);
         assert_eq!(lobby.next_bots(), 2);
-        lobby.lobby_slots = net::Slots::new(16);
+        // (No session in a test, so `slots_now` reads the setting, not `lobby_slots`.)
+        lobby.slots = net::Slots::new(16);
         assert_eq!(lobby.next_bots(), 10);
         lobby.lobby_bots.count = 3;
         assert_eq!(lobby.next_bots(), 3);

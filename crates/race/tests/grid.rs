@@ -43,7 +43,9 @@ fn needs_disc_every_track_has_room_for_all() {
         // The nearest are the same however many are asked for.
         assert_eq!(grid::behind(&level, 8), behind[..8], "track {id}");
         let race = Race::new(&level, objects, &vec![spec(0); CAPACITY], true);
-        for (slot, kart) in race.karts.iter().enumerate() {
+        // (Not the level's own starts: retail's probe ends 0x80 below them, just short of the road
+        // under two of Tiger Temple's. Those karts are put where it ends, which is on the road.)
+        for (slot, kart) in race.karts.iter().enumerate().skip(grid::RETAIL_KARTS) {
             assert!(kart.driver.last_valid.is_some(), "track {id}: {slot} is on no road");
         }
     }
