@@ -445,7 +445,7 @@ fn update_sections(update: Option<Release>) -> Vec<(&'static str, String)> {
     let how = if cfg!(target_arch = "wasm32") {
         "Reload the page to update."
     } else {
-        "Download it from {blue}github.com/elipp/ctr-rs/releases{/}."
+        "Download it from {link}github.com/elipp/ctr-rs/releases{/}."
     };
     vec![
         (
@@ -468,7 +468,7 @@ fn drop_hint() -> &'static str {
         "Drag and drop a .ctrmap file on the page. It is kept, and listed in {blue}Track select{/} after the \
          game's own tracks."
     } else {
-        "Download custom tracks (from e.g. {blue}ctrcustomtracks.com{/}), and drag and drop a .xdelta patch or \
+        "Download custom tracks (from e.g. {link}ctrcustomtracks.com{/}), and drag and drop a .xdelta patch or \
         a .ctrmap file onto the window. If successful, it is listed in {blue}Track select{/} after the game's \
         builtin tracks, and playable even in multiplayer lobbies."
     }
@@ -522,6 +522,20 @@ fn spawn_arrow(commands: &mut Commands, parent: Entity, size: &TexelSize, pad: b
     );
 }
 
+fn open_link(url: String) {
+    let open = move || {
+        if let Err(e) = webbrowser::open(&url) {
+            warn!("could not open {url}: {e}");
+        }
+    };
+    // On Linux it can wait for `xdg-open` to finish. A browser has no threads, and only lets a
+    // page open a tab shortly after a click.
+    #[cfg(not(target_arch = "wasm32"))]
+    std::thread::spawn(open);
+    #[cfg(target_arch = "wasm32")]
+    open();
+}
+
 /// A word at a time, so a keycap or a pad glyph (`{key:Esc}`, `{start}`) can sit in the line:
 /// Bevy's text has no room for one, and only the game's ([`CtrText`]) draws them. A word with
 /// markup is all the game's font, a comma after it too, and all in the tint it starts in
@@ -561,6 +575,14 @@ fn spawn_paragraph(
             } else {
                 let word = commands.spawn((TextLayout::no_wrap(), ChildOf(row))).id();
                 crate::tint::insert_text(commands, word, &runs, font, crate::pause::FOOTER_TEXT);
+                if let Some(link) = runs.iter().find(|r| r.tint == Some(crate::tint::Tint::Link)) {
+                    let url = format!("https://{}", link.text);
+                    commands.entity(word).observe(move |mut release: On<PointerRelease>| {
+                        // The box turns the page on a release anywhere in it.
+                        release.propagate(false);
+                        open_link(url.clone());
+                    });
+                }
             }
         }
     }

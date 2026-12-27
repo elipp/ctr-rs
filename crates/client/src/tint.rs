@@ -3,6 +3,10 @@
 //! `{...}` that isn't one of [`Tint`]'s names (`{cross}`, `{key:H}`) is left in the text for
 //! `CtrText` to draw.
 //!
+//! `{link}ctrcustomtracks.com{/}` is a tint too, whose text is the address: without the
+//! `https://`, and without spaces, as the tips box makes each word its own button. Only the tips
+//! box opens links; elsewhere they just look like one.
+//!
 //! Read by the tips box (`help.rs`), a word at a time, and the pause menu's footer. `CtrText`
 //! doesn't read it: a game-font line has one gradient (`font.rs`).
 
@@ -18,10 +22,11 @@ pub(crate) enum Tint {
     Cyan,
     Blue,
     Dim,
+    Link,
 }
 
 impl Tint {
-    const ALL: [Tint; 7] = [
+    const ALL: [Tint; 8] = [
         Tint::Gold,
         Tint::Yellow,
         Tint::Red,
@@ -29,6 +34,7 @@ impl Tint {
         Tint::Cyan,
         Tint::Blue,
         Tint::Dim,
+        Tint::Link,
     ];
 
     fn name(self) -> &'static str {
@@ -40,6 +46,7 @@ impl Tint {
             Tint::Cyan => "cyan",
             Tint::Blue => "blue",
             Tint::Dim => "dim",
+            Tint::Link => "link",
         }
     }
 
@@ -60,6 +67,7 @@ impl Tint {
             // (Light: dark blue is lost on the panels' near-black.)
             Tint::Blue => Color::srgb(0.45, 0.65, 1.0),
             Tint::Dim => Color::srgb(0.6, 0.6, 0.6),
+            Tint::Link => Tint::Cyan.color(),
         }
     }
 
@@ -127,18 +135,29 @@ pub(crate) fn insert_text(
         Some((first, rest)) => (Some(first), rest),
         None => (None, &[][..]),
     };
-    commands.entity(entity).insert((
+    let is_link = |run: &Run| run.tint == Some(Tint::Link);
+    let mut text = commands.entity(entity);
+    text.insert((
         Text::new(first.map_or("", |r| r.text)),
         font.clone(),
         first.map_or(TextColor(color), color_of),
     ));
+    // (The pause menu's footer reuses its entity from help to help.)
+    if first.is_some_and(is_link) {
+        text.insert(Underline);
+    } else {
+        text.remove::<Underline>();
+    }
     for run in rest {
-        commands.spawn((
+        let mut span = commands.spawn((
             TextSpan::new(run.text),
             font.clone(),
             color_of(run),
             ChildOf(entity),
         ));
+        if is_link(run) {
+            span.insert(Underline);
+        }
     }
 }
 
