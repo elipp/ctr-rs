@@ -88,7 +88,8 @@ pub struct PauseMenu {
     selected: usize,
     /// The item that was clicked, to take in the next update.
     clicked: Option<usize>,
-    /// The way the keyboard slides a volume, -1, 0 or 1: Left or Right is held.
+    /// The way the keyboard slides a volume, -1, 0 or 1: Left or Right is held,
+    /// pressed (or repeated) with a volume picked.
     slide_keys: i32,
     /// The ways the left stick was pushed the last frame (right and up 1), to tap with it.
     stick: IVec2,
@@ -1286,6 +1287,10 @@ pub(crate) fn input(
                 way.signum(),
                 time.delta_secs(),
             );
+        } else {
+            // Only a key pressed on a slider slides it: macOS can swallow the release of the key that
+            // toggled fullscreen, which would slide the first volume come back to.
+            menu.slide_keys = 0;
         }
         if key(&[KeyCode::Backspace, KeyCode::Escape]) || pad(GamepadButton::North) {
             sound(MENU_BACK_SFX);
@@ -1762,7 +1767,6 @@ fn test_sound(
 fn save(menu: &mut PauseMenu, config: &Config, toasts: &mut MessageWriter<Toast>) {
     if menu.unsaved && !(menu.open && menu.view == View::Options) {
         menu.unsaved = false;
-        menu.slide_keys = 0;
         if let Err(why) = config.save() {
             toasts.write(Toast::error(why, 3000));
         }
