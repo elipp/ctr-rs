@@ -195,7 +195,7 @@ pub const NOT_NOW: &str = "You can't do that right now";
 /// game's own tracks are made from each player's disc and told apart by `Map::hash`, which changes
 /// with it, so builds of two versions can never start a race together.
 pub static ALPN: LazyLock<Vec<u8>> =
-    LazyLock::new(|| format!("ctr-rust/lobby/23/map/{}", map::VERSION).into_bytes());
+    LazyLock::new(|| format!("ctr-rust/lobby/24/map/{}", map::VERSION).into_bytes());
 
 /// What the connections between the players of a race speak. They carry the pads and nothing
 /// else; the lobby's own connection (to the host) carries the rest. Every pair of players has
@@ -211,7 +211,9 @@ pub const MAX_PLAYERS: usize = 8;
 pub const MAX_SLOTS: usize = 16;
 
 /// How many karts the races of a lobby take: [`MAX_PLAYERS`], unless its host made it more. The
-/// bots and the split screen's extra players are kept to it; a guest that joins is not turned away.
+/// players, those of a split screen included, come before the bots, and one there is no room for is
+/// turned away. (Not in a match, whose places are the matchmaker's: there the extras that do not
+/// fit are left out of the race.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slots(u8);
 
@@ -306,6 +308,10 @@ pub enum Event {
         /// The karts the next race has room for ([`Session::set_slots`]).
         slots: Slots,
     },
+    /// The lobby has no room for what we asked: more players at our machine, or to drive after
+    /// watching. It has this many `free` slots ([`no_room`] says so), and we are in it as before:
+    /// watching, if `spectator`.
+    NoRoom { free: usize, spectator: bool },
     /// We joined the lobby of this host. (Also when the host left and the lobby went on with
     /// another one: we joined that one.)
     Joined(EndpointId),
@@ -656,8 +662,9 @@ impl Session {
     }
 
     /// Changes the characters of the other players at our machine, for the race that has not
-    /// started yet, as `set_character` does ours. Like it, nothing changes while the host has
-    /// characters fixed (or if we only watch). Cut to fit with [`MAX_PLAYERS`].
+    /// started yet, as `set_character` does ours, and how many they are. Like it, nothing changes
+    /// while the host has characters fixed. More than there is room for are not
+    /// taken ([`Event::NoRoom`]). If we only watch, they come in when we drive.
     pub fn set_extras(&self, extras: &[u8]) {
         let _ = self.commands.send(Command::Extras(clean_extras(extras)));
     }
@@ -676,7 +683,8 @@ impl Session {
     }
 
     /// How many karts our races take, from the next one started, if we host the lobby (not a
-    /// match's). Everyone is told in [`Event::Lobby`], and whoever hosts after us keeps it.
+    /// match's). Everyone is told in [`Event::Lobby`], and whoever hosts after us keeps it. Not
+    /// taken if there are more players than that.
     pub fn set_slots(&self, slots: Slots) {
         let _ = self.commands.send(Command::Slots(slots));
     }
@@ -809,8 +817,8 @@ impl Io {
 }
 
 /// Opens a lobby, driving `character` and called `nick` (empty for none, see [`clean_nick`]).
-/// `extras` are the characters of the other players at our machine (split screen); a race takes
-/// up to [`MAX_PLAYERS`] players in all, so the ones that do not fit are left out.
+/// `extras` are the characters of the other players at our machine (split screen); at most
+/// [`MAX_PLAYERS`] with the first.
 /// [`Event::Open`] comes once it can be reached.
 ///
 /// `build` is the version of the sim (`race::SIM_VERSION`): a guest with another is turned away.
@@ -854,6 +862,15 @@ fn enter(ticket: Ticket, character: u8, extras: Vec<u8>, nick: &str, build: u32,
             None,
         ))
     })
+}
+
+/// What a player is told when the lobby has only `free` slots, fewer than it needs.
+pub fn no_room(free: usize) -> String {
+    match free {
+        0 => "The lobby is full".into(),
+        1 => "Not enough room in the lobby: 1 slot left".into(),
+        n => format!("Not enough room in the lobby: {n} slots left"),
+    }
 }
 
 /// The extra players a machine can have: no more than the race has room for besides the first.
@@ -928,6 +945,12 @@ mod relay_url_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slots_stay_between_a_retail_grid_and_the_most() {
+        assert_eq!(Slots::default().get(), MAX_PLAYERS);
+        assert_eq!([0, 8, 12, 16, 255].map(|n| Slots::new(n).get()), [8, 8, 12, 16, 16]);
+    }
 
     #[test]
     fn public_relays_have_no_trailing_dot() {

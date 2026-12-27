@@ -116,7 +116,7 @@ pub enum Action {
     /// the two for none given. Kept until the game closes.
     Autopilot(Option<bool>),
     /// How many players share the screen (`/players`, 1 to [`crate::drive::MAX_PLAYERS`]), or
-    /// say how many there are with none given. Not in a lobby yet.
+    /// say how many there are with none given. Not during a race or a cup.
     Players(Option<u8>),
     /// `/split`: the split screen's layout, or say which it is with none given.
     SplitLayout(Option<crate::drive::SplitLayout>),

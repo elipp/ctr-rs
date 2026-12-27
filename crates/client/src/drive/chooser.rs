@@ -125,6 +125,18 @@ impl Chosen {
         self.1.get(view).copied().flatten()
     }
 
+    /// What the other local players of `players` drive in a lobby whose host has them down as
+    /// `acked`: their latest pick, or else that, or else as outside one.
+    pub(crate) fn extras(&self, players: usize, first: usize, acked: &[u8]) -> Vec<u8> {
+        (1..players)
+            .map(|view| {
+                self.wanted(view)
+                    .or_else(|| acked.get(view - 1).map(|&c| c as usize))
+                    .unwrap_or_else(|| self.character(view, first)) as u8
+            })
+            .collect()
+    }
+
     /// The racer of local player `view`, when the first drives `first`.
     pub fn character(&self, view: usize, first: usize) -> usize {
         self.0
@@ -261,16 +273,7 @@ pub(super) fn input(
             // The kart changes when the host says so (`sync`): it may have fixed the racers.
             chosen.want(view, character);
             let acked = lobby.own_extras().unwrap_or_default();
-            let extras: Vec<u8> = (1..drive.views.len())
-                .map(|v| {
-                    chosen
-                        .wanted(v)
-                        .or_else(|| acked.get(v - 1).map(|&c| c as usize))
-                        .unwrap_or_else(|| chosen.character(v, drive.character))
-                        as u8
-                })
-                .collect();
-            lobby.set_extras(&extras);
+            lobby.set_extras(&chosen.extras(drive.views.len(), drive.character, acked));
         } else {
             chosen.set(view, character);
             swap(view, character, &mut drive, &mut sim, &mut kits);
@@ -278,16 +281,24 @@ pub(super) fn input(
     }
 }
 
-/// Takes the host's word on our extras' racers: in a lobby, their karts follow the roster (our
-/// entry of it), not the picks, which the host may have turned down.
+/// Takes the host's word on our extras: in a lobby, how many they are and what they drive follow
+/// the roster (our entry of it), not `/players` or the picks, which the host may have turned down.
 pub(super) fn sync(
     mut drive: ResMut<Drive>,
     mut sim: ResMut<Sim>,
     mut chosen: ResMut<Chosen>,
     lobby: Res<Lobby>,
     race_on: Res<crate::race_on::RaceOn>,
+    mut players: ResMut<super::LocalPlayers>,
     mut kits: ResMut<crate::Kits>,
 ) {
+    if lobby.is_open()
+        && !race_on.is_on()
+        && let Some(acked) = lobby.own_extras()
+        && players.0 != 1 + acked.len()
+    {
+        players.0 = 1 + acked.len();
+    }
     if !lobby.is_open() || lobby.characters_locked() {
         // (A pick that never came back is dropped.)
         chosen.1.clear();
@@ -680,6 +691,21 @@ fn spawn(
 mod tests {
     use super::*;
     use vehicle::stats::EngineClass;
+
+    #[test]
+    fn a_lobbys_extras_are_the_picks_then_the_hosts_word_then_the_defaults() {
+        let mut chosen = Chosen::default();
+        chosen.set(3, 9);
+        // One more than the host knows of, who picked before the lobby; one fewer.
+        assert_eq!(chosen.extras(4, 0, &[5, 6]), [5, 6, 9]);
+        assert_eq!(chosen.extras(2, 0, &[5, 6]), [5]);
+        assert!(chosen.extras(1, 0, &[5, 6]).is_empty());
+        // A pick that is on its way to the host is not lost to a change of count.
+        chosen.want(1, 12);
+        assert_eq!(chosen.extras(3, 0, &[5, 6]), [12, 6]);
+        // Never picked, nor known to the host: the ones after the first's.
+        assert_eq!(Chosen::default().extras(3, 14, &[]), [15, 0]);
+    }
 
     #[test]
     fn the_cursor_wraps_round_the_columns() {

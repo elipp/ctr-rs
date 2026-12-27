@@ -61,10 +61,7 @@ pub(crate) fn refusal(action: &Action, lobby: &Lobby, race_on: &RaceOn) -> Optio
         Action::Promote(_) if racing || lobby.series.is_some() || lobby.countdown.is_some() => {
             net::NOT_NOW
         }
-        Action::Players(Some(_)) if lobby.is_open() => {
-            "The players are set before joining: close the lobby first"
-        }
-        Action::Players(Some(_)) if racing => "Stop the race first (/race stop)",
+        Action::Players(Some(_)) if racing || lobby.characters_locked() => net::NOT_NOW,
         Action::PurgeCache if racing => net::NOT_NOW,
         Action::Character(_) if racing || lobby.characters_locked() => net::NOT_NOW,
         // (A host's countdown is to the track it is on.)
@@ -500,9 +497,19 @@ pub(super) fn run(
             }
             Action::LobbySlots(slots) => {
                 if let Some(slots) = slots {
-                    lobby.slots = *slots;
+                    let players = lobby.players();
+                    if players > slots.get() {
+                        let why = format!("There are {players} players in the lobby");
+                        toasts.write(Toast::error(why, 3000));
+                        continue;
+                    }
+                    match &lobby.session {
+                        Some(session) => session.set_slots(*slots),
+                        None => lobby.slots = *slots,
+                    }
                 }
-                let mut text = format!("{} lobby slots, for players and bots", lobby.slots.get());
+                let shown = slots.unwrap_or(lobby.slots_now());
+                let mut text = format!("{} lobby slots, for players and bots", shown.get());
                 if slots.is_some() && race_on.is_on() {
                     text += " (from the next race you start)";
                 }
@@ -535,7 +542,15 @@ pub(super) fn run(
             }
             Action::Players(wanted) => {
                 if let Some(n) = wanted {
-                    players.0 = (*n as usize).clamp(1, crate::drive::MAX_PLAYERS);
+                    let n = (*n as usize).clamp(1, crate::drive::MAX_PLAYERS);
+                    let acked = lobby.own_extras();
+                    lobby.set_extras(&chosen.extras(n, character, acked.unwrap_or_default()));
+                    // In a lobby the screen follows the host's word (`chooser::sync`), as it may
+                    // have no room for them.
+                    if acked.is_some() {
+                        continue;
+                    }
+                    players.0 = n;
                 }
                 let text = format!("{} player(s) on the screen", players.0);
                 console!("{text}");

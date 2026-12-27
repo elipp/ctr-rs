@@ -95,7 +95,8 @@ pub struct Lobby {
     /// The bots the host's races are filled with, as the last [`Event::Lobby`] said (the count
     /// the most: as many as there is room for).
     lobby_bots: net::LobbyBots,
-    /// How many karts the lobby's races take, as the same said.
+    /// How many karts the lobby's races take, as the same said (the session's word, in our own
+    /// lobby too: it does not go below the players there are).
     lobby_slots: net::Slots,
     /// The `/bots` we, the host, have told the session to show, if we have (see
     /// [`tell_bots`](Self::tell_bots)).
@@ -125,11 +126,9 @@ pub struct Lobby {
     pub(crate) starting: Option<Starting>,
     /// The bots our races have, when we host (`/bots`). Kept when the lobby closes.
     pub bots: BotSettings,
-    /// How many karts our races take, when we host (`/lobby slots`). Kept when the lobby closes,
-    /// and taken over from the host before us.
-    pub slots: net::Slots,
-    /// What we have told the session of it, if we have (see [`tell_slots`](Self::tell_slots)).
-    slots_told: Option<net::Slots>,
+    /// The slots a lobby we open starts with (`/lobby slots` before it). Back to the default when
+    /// the lobby closes.
+    pub(crate) slots: net::Slots,
     /// The track of the race that is about to start, as the standings of the race before told it
     /// (a cup's next), or as its start did: its start brings the loading screen's flag in over
     /// what is shown (`scene::switch_level`).
@@ -414,10 +413,12 @@ impl Lobby {
     /// `net::lobby_name` has checked it).
     /// The name is the lobby's, not ours: it stays as it is when we change nickname.
     pub fn host(&mut self, character: u8, extras: &[u8], nick: &str, public: Option<&str>) {
-        self.session = Some(net::host(character, extras, nick, race::SIM_VERSION));
+        let session = net::host(character, extras, nick, race::SIM_VERSION);
+        session.set_slots(self.slots);
+        self.session = Some(session);
+        self.lobby_slots = self.slots;
         self.address = None;
         self.bots_told = None;
-        self.slots_told = None;
         self.public = public.map(|name| {
             Some(name)
                 .filter(|name| !name.is_empty())
@@ -446,9 +447,14 @@ impl Lobby {
         if alone { race::CAPACITY } else { self.slots_now().get() }
     }
 
-    /// The slots of the lobby we are in: our setting if we host it, else what its host said.
-    fn slots_now(&self) -> net::Slots {
-        if self.joined { self.lobby_slots } else { self.slots }
+    /// The slots of the lobby we are in, or of the one we would open.
+    pub(crate) fn slots_now(&self) -> net::Slots {
+        if self.is_open() { self.lobby_slots } else { self.slots }
+    }
+
+    /// The players in the lobby, those of split screens included.
+    pub(crate) fn players(&self) -> usize {
+        self.roster.iter().map(|m| 1 + m.extras.len()).sum()
     }
 
     /// The characters of the bots of a race the players in the lobby now drive in, as many as
@@ -780,16 +786,6 @@ impl Lobby {
         }
     }
 
-    /// Has the session make our races as big as `/lobby slots` says (the host only).
-    fn tell_slots(&mut self) {
-        if self.slots_told != Some(self.slots)
-            && let Some(session) = &self.session
-        {
-            session.set_slots(self.slots);
-            self.slots_told = Some(self.slots);
-        }
-    }
-
     /// What the host's bots are, as the lobby shows them: "medium, brain", in the order `/bots` takes them.
     pub fn next_bots_kind(&self) -> String {
         let b = self.lobby_bots;
@@ -800,8 +796,7 @@ impl Lobby {
     /// How many bots the next race of the lobby has, as far as we know: as many as the host's
     /// `/bots` asks and the grid has room for after the players.
     pub fn next_bots(&self) -> usize {
-        let karts: usize = self.roster.iter().map(|m| 1 + m.extras.len()).sum();
-        let room = self.max_karts().saturating_sub(karts.max(1));
+        let room = self.max_karts().saturating_sub(self.players().max(1));
         (self.lobby_bots.count as usize).min(room)
     }
 
@@ -817,8 +812,9 @@ impl Lobby {
         self.roster.iter().find(|m| m.you).map(|m| m.extras.as_slice())
     }
 
-    /// The other local players drive other characters now, which the others learn before the
-    /// race starts.
+    /// The other local players drive other characters now, or are more or fewer, which the
+    /// others learn before the race starts. The host's word on it comes in the roster
+    /// ([`own_extras`](Self::own_extras)).
     pub fn set_extras(&self, extras: &[u8]) {
         if let Some(session) = &self.session {
             session.set_extras(extras);
@@ -1098,6 +1094,38 @@ const ANNOUNCE_COLOR: Color = Color::srgb(1.0, 0.9, 0.2);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn member(extras: &[u8]) -> Member {
+        // (An id has to be a point of the curve: this is the encoding of its base point.)
+        let mut key = [0x66; 32];
+        key[0] = 0x58;
+        Member {
+            id: EndpointId::from_bytes(&key).unwrap(),
+            key: String::new(),
+            label: String::new(),
+            nick: String::new(),
+            character: 0,
+            extras: extras.to_vec(),
+            you: false,
+        }
+    }
+
+    #[test]
+    fn split_screens_count_as_players_and_bots_get_what_is_left() {
+        let mut lobby = Lobby {
+            roster: vec![member(&[1, 2]), member(&[]), member(&[3])],
+            lobby_bots: net::LobbyBots { count: 15, ..Default::default() },
+            joined: true,
+            ..Lobby::default()
+        };
+        assert_eq!(lobby.players(), 6);
+        assert_eq!(lobby.rows().len(), 6);
+        assert_eq!(lobby.next_bots(), 2);
+        lobby.lobby_slots = net::Slots::new(16);
+        assert_eq!(lobby.next_bots(), 10);
+        lobby.lobby_bots.count = 3;
+        assert_eq!(lobby.next_bots(), 3);
+    }
 
     #[test]
     fn the_free_characters_go_first_then_the_pool_repeats() {

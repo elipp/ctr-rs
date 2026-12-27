@@ -24,13 +24,13 @@ pub(super) fn report(
     if !lobby.joined {
         lobby.tell_lock();
         lobby.tell_bots();
-        lobby.tell_slots();
     }
     let Some(session) = &lobby.session else {
         return;
     };
     let mut failed = None;
     let mut promoted = None;
+    let mut no_room = None;
     let mut handed_over = false;
     let mut listed = None;
     let mut wanted_map = None;
@@ -111,6 +111,10 @@ pub(super) fn report(
                     lobby.last_match = Some(found.lobby);
                 }
                 roster = Some((players, spectators, you, locked, bots, slots));
+            }
+            Event::NoRoom { free, spectator } => {
+                no_room = Some(spectator);
+                toasts.write(Toast::error(net::no_room(free), 3000));
             }
             Event::Announce(text) => announce(&mut toasts, text),
             Event::Countdown(countdown) => {
@@ -261,6 +265,9 @@ pub(super) fn report(
         let gone = (time.elapsed_secs() - *at).max(0.0) as u32;
         *left = score::matching::ACCEPT_SECONDS.saturating_sub(gone);
     }
+    if let Some(spectator) = no_room {
+        lobby.spectator = spectator;
+    }
     // We handed the lobby over, and are a guest of the new host: what only the host has is theirs.
     if handed_over {
         lobby.joined = true;
@@ -276,9 +283,6 @@ pub(super) fn report(
         lobby.joined = false;
         // (The lobby shows the bots of ours now.)
         lobby.bots_told = None;
-        // (But it stays as big as it was: it may have the players for it.)
-        lobby.slots = lobby.lobby_slots;
-        lobby.slots_told = None;
         lobby.public = public.map(|public| public.name);
         lobby.address = Some(ticket);
         lobby.list("");

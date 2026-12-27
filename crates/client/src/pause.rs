@@ -371,6 +371,7 @@ impl Item {
             // (Same lock as the racer menu's own key: the racers are fixed in a race or a cup.)
             Item::CharSelect => !racing && !now.racers_locked,
             Item::PlaySolo => now.place == Place::Out && !racing && now.players == 1,
+            Item::SplitScreen => !racing && !now.racers_locked,
             Item::Multiplayer => now.place == Place::Out && !racing,
             Item::Rejoin => now.last_match,
             // What the lobby's next race is of. (Bots only race in a lobby: offline there's
@@ -631,7 +632,7 @@ fn items(
     } else {
         "Leave lobby"
     };
-    let items = vec![
+    let mut items = vec![
         entry(Item::QuickReady, "Ready").help(
             "The next race starts early once everyone is ready. Use Leave lobby to quit \
              the match.",
@@ -648,10 +649,10 @@ fn items(
         Entry::new(
             Item::LobbySlots,
             "Lobby slots",
-            Kind::Cycle(lobby.slots.get().to_string()),
+            Kind::Cycle(lobby.slots_now().get().to_string()),
         )
         .inline()
-        .help("How many karts can race, players and bots together. 8 by default, up to 16."),
+        .help("How many karts can race, players and bots together. 8 by default, up to 16. Bots only get the slots players leave free."),
         entry(Item::LeaveLobby, leave),
         entry(Item::CloseLobby, "Close lobby"),
         entry(Item::Multiplayer, "Multiplayer"),
@@ -662,6 +663,14 @@ fn items(
             .help("The game crashed last time. Copy the details and send them to the developer."),
         entry(Item::Quit, "Quit"),
     ];
+    // (Outside a lobby it is on the Multiplayer page, which a lobby has not.)
+    if now.place != Place::Out
+        && let Some(at) = items.iter().position(|e| e.item == Item::PlaySolo)
+    {
+        let value = Kind::Cycle(split_screen_value(now.players));
+        let row = Entry::new(Item::SplitScreen, SPLIT_SCREEN, value).inline();
+        items.insert(at, row.help("How many players share this screen. Each takes a lobby slot."));
+    }
     // A lobby's race goes on.
     let title = if now.race != Race::Shared { "Paused" } else { "Menu" };
     (title.into(), offered(items, now))
@@ -1567,9 +1576,9 @@ fn step(
             true
         }
         Item::Cup(item) => cup_wizard::step(item, way, &mut menu.cup, config, &mut menu.unsaved),
-        Item::Bots(item) => write(actions, bots_menu::step(item, way, lobby.bots, lobby.slots)),
+        Item::Bots(item) => write(actions, bots_menu::step(item, way, lobby.bots, lobby.slots_now())),
         Item::LobbySlots => {
-            let raised = lobby.slots.get() == net::MAX_SLOTS;
+            let raised = lobby.slots_now().get() == net::MAX_SLOTS;
             let to = if raised { net::MAX_PLAYERS } else { net::MAX_SLOTS };
             actions.write(Action::LobbySlots(Some(net::Slots::new(to as u8))));
             true
@@ -2792,6 +2801,17 @@ mod tests {
         }
         // Not the views that a race has nothing to do with.
         assert!(View::Video.applies(racing) && View::ConfirmCloseLobby.applies(racing));
+    }
+
+    #[test]
+    fn a_race_or_a_cup_takes_the_split_screen_row_away() {
+        for place in [Place::Out, Place::Searching, Place::Match, Place::Guest, Place::Host] {
+            assert!(Item::SplitScreen.applies(at(place, Race::None)), "{place:?}");
+            assert!(!Item::SplitScreen.applies(at(place, Race::Shared)), "{place:?}");
+        }
+        // Between a cup's races too.
+        let cup = Situation { racers_locked: true, ..at(Place::Guest, Race::None) };
+        assert!(!Item::SplitScreen.applies(cup) && !Item::CharSelect.applies(cup));
     }
 
     #[test]

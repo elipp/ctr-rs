@@ -175,8 +175,7 @@ impl Publisher {
     }
 
     /// Sends the listing if it changed. `players` is how many play in the lobby (the host
-    /// too), `slots` how many it is listed as having room for (the host does not hold the lobby
-    /// to it), and `build` the sim version, which a guest has to share.
+    /// and split screens' extras too), `slots` how many it has room for, and `build` the sim version, which a guest has to share.
     pub(crate) fn refresh(&self, players: u8, slots: u8, racing: bool, build: u32) {
         let listing = self.about.as_ref().map(|(name, track)| Listing {
             name: name.clone(),
