@@ -140,7 +140,8 @@ const RNG_SHIFT: u32 = 3;
 ///
 /// DEVIATION: retail has no set for 7 racers or for 1, which leaves the roulette without an
 /// item. 7 or more go by the table for 8 here, and 2 or fewer give the leader `RACE1` and the
-/// rest `RACE2`. (Retail's 2 is a boss race, which is not here.)
+/// rest `RACE2`. (Retail's 2 is a boss race, which is not here.) More than 8 go by the table for 8
+/// too, by the place among eight theirs is most like.
 fn item_set(racers: usize, place: usize, lap: u8, random_number: &mut i32) -> usize {
     let mut set = match racers {
         0..=2 => usize::from(place != 0),
@@ -158,7 +159,7 @@ fn item_set(racers: usize, place: usize, lap: u8, random_number: &mut i32) -> us
             5 => 3,
             p => (p - 1) / 2 + 1,
         },
-        _ => match place {
+        _ => match crate::grid::place_of_eight(place, racers) {
             1 => 1,
             p => (p / 2).min(3),
         },
@@ -901,6 +902,13 @@ mod tests {
             shoot_on_circle_press(&mut d, &mut Vec::new()),
             Some(Fired::Weapon(Launch::Warpball))
         );
+    }
+
+    #[test]
+    fn the_item_sets_spread_over_any_number_of_racers() {
+        let mut rng = 0;
+        let sets: Vec<_> = (0..16).map(|p| item_set(16, p, 1, &mut rng)).collect();
+        assert_eq!(sets, [0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3]);
     }
 
     #[test]

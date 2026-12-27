@@ -80,15 +80,20 @@ impl MaterialExtension for DepthOnly {
         _layout: &MeshVertexBufferLayoutRef,
         _key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        for target in descriptor
-            .fragment
-            .iter_mut()
-            .flat_map(|f| f.targets.iter_mut())
-            .flatten()
-        {
-            target.write_mask = ColorWrites::empty();
-        }
+        set_depth_only(descriptor);
         Ok(())
+    }
+}
+
+/// No colour, on every target of the pipeline.
+pub fn set_depth_only(descriptor: &mut RenderPipelineDescriptor) {
+    for target in descriptor
+        .fragment
+        .iter_mut()
+        .flat_map(|f| f.targets.iter_mut())
+        .flatten()
+    {
+        target.write_mask = ColorWrites::empty();
     }
 }
 

@@ -29,8 +29,10 @@
 //!   any time
 //! * `/net relay add <url>`: use that relay too, besides the public ones (kept in the config; `clear` drops them all)
 //! * `/race stop`: end the race in progress for everyone, with no winner (the host only)
+//! * `/lobby slots 8|16`: how many karts the host's races take, players and bots, from the next
+//!   race (the pause menu's "Lobby slots" too). Quick play always has 8
 //! * `/bots [count] [easy|medium|hard] [brain|retail] [ordered|random]`, `/bots off`: fill the
-//!   grid of the host's races with bots, up to eight karts: the learned policy's
+//!   grid of the host's races with bots, up to the lobby's slots: the learned policy's
 //!   (`learned.rs`, whose pads the host sends; the difficulty is their rubber band's,
 //!   `race::Band`), or retail's (`vehicle::bot`, which every client drives itself). A race has
 //!   one kind or the other. In a cup, a change applies from its next race, and bots keep their
@@ -93,6 +95,9 @@ pub struct Lobby {
     /// The bots the host's races are filled with, as the last [`Event::Lobby`] said (the count
     /// the most: as many as there is room for).
     lobby_bots: net::LobbyBots,
+    /// How many karts the lobby's races take, as the same said (the session's word, in our own
+    /// lobby too: it does not go below the players there are).
+    lobby_slots: net::Slots,
     /// The `/bots` we, the host, have told the session to show, if we have (see
     /// [`tell_bots`](Self::tell_bots)).
     bots_told: Option<BotSettings>,
@@ -121,6 +126,9 @@ pub struct Lobby {
     pub(crate) starting: Option<Starting>,
     /// The bots our races have, when we host (`/bots`). Kept when the lobby closes.
     pub bots: BotSettings,
+    /// The slots a lobby we open starts with (`/lobby slots` before it). Back to the default when
+    /// the lobby closes.
+    pub(crate) slots: net::Slots,
     /// The track of the race that is about to start, as the standings of the race before told it
     /// (a cup's next), or as its start did: its start brings the loading screen's flag in over
     /// what is shown (`scene::switch_level`).
@@ -359,7 +367,7 @@ impl Lobby {
                 });
             }
         }
-        rows.truncate(race::MAX_KARTS);
+        rows.truncate(self.max_karts());
         // (After the cut: "@1" only where an extra made it in.)
         let shared: Vec<EndpointId> = rows.iter().filter(|r| r.seat > 0).map(|r| r.id).collect();
         for row in rows.iter_mut().filter(|r| r.seat == 0 && shared.contains(&r.id)) {
@@ -405,7 +413,10 @@ impl Lobby {
     /// `net::lobby_name` has checked it).
     /// The name is the lobby's, not ours: it stays as it is when we change nickname.
     pub fn host(&mut self, character: u8, extras: &[u8], nick: &str, public: Option<&str>) {
-        self.session = Some(net::host(character, extras, nick, race::SIM_VERSION));
+        let session = net::host(character, extras, nick, race::SIM_VERSION);
+        session.set_slots(self.slots);
+        self.session = Some(session);
+        self.lobby_slots = self.slots;
         self.address = None;
         self.bots_told = None;
         self.public = public.map(|name| {
@@ -428,11 +439,29 @@ impl Lobby {
         });
     }
 
+    /// The most karts the next race takes: more with nobody else in the lobby, as the session has it
+    /// (`net::MAX_KARTS_ALONE`), which decides when the race starts.
+    pub fn max_karts(&self) -> usize {
+        // (Quick play is `joined` throughout.)
+        let alone = !self.joined && self.roster.len() <= 1 && self.watchers.is_empty();
+        if alone { race::CAPACITY } else { self.slots_now().get() }
+    }
+
+    /// The slots of the lobby we are in, or of the one we would open.
+    pub(crate) fn slots_now(&self) -> net::Slots {
+        if self.is_open() { self.lobby_slots } else { self.slots }
+    }
+
+    /// The players in the lobby, those of split screens included.
+    pub(crate) fn players(&self) -> usize {
+        self.roster.iter().map(|m| 1 + m.extras.len()).sum()
+    }
+
     /// The characters of the bots of a race the players in the lobby now drive in, as many as
     /// `/bots` asks and the grid has room for.
     fn bot_characters(&self, seed: u64) -> Vec<u8> {
         let taken: Vec<u8> = self.roster.iter().map(|m| m.character).collect();
-        let room = race::MAX_KARTS.saturating_sub(taken.len().max(1));
+        let room = self.max_karts().saturating_sub(taken.len().max(1));
         let count = (self.bots.count as usize).min(room);
         pick_bots(self.bots.pool, self.bots.pick, &taken, count, seed)
     }
@@ -510,7 +539,7 @@ impl Lobby {
         let rows = self.rows();
         let taken: Vec<u8> = rows.iter().map(|row| row.character).collect();
         let free = (0..crate::CHARACTERS.len() as u8).filter(|c| !taken.contains(c));
-        let bots = (0..race::MAX_KARTS.saturating_sub(rows.len()) as u8)
+        let bots = (0..self.slots_now().get().saturating_sub(rows.len()) as u8)
             .zip(free)
             .map(|(bot, character)| (Who::Bot(bot), format!("Bot {}", bot + 1), character));
         let mut totals: Vec<net::Score> = (rows.into_iter())
@@ -767,8 +796,7 @@ impl Lobby {
     /// How many bots the next race of the lobby has, as far as we know: as many as the host's
     /// `/bots` asks and the grid has room for after the players.
     pub fn next_bots(&self) -> usize {
-        let karts: usize = self.roster.iter().map(|m| 1 + m.extras.len()).sum();
-        let room = race::MAX_KARTS.saturating_sub(karts.max(1));
+        let room = self.max_karts().saturating_sub(self.players().max(1));
         (self.lobby_bots.count as usize).min(room)
     }
 
@@ -784,8 +812,9 @@ impl Lobby {
         self.roster.iter().find(|m| m.you).map(|m| m.extras.as_slice())
     }
 
-    /// The other local players drive other characters now, which the others learn before the
-    /// race starts.
+    /// The other local players drive other characters now, or are more or fewer, which the
+    /// others learn before the race starts. The host's word on it comes in the roster
+    /// ([`own_extras`](Self::own_extras)).
     pub fn set_extras(&self, extras: &[u8]) {
         if let Some(session) = &self.session {
             session.set_extras(extras);
@@ -1065,6 +1094,39 @@ const ANNOUNCE_COLOR: Color = Color::srgb(1.0, 0.9, 0.2);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn member(extras: &[u8]) -> Member {
+        // (An id has to be a point of the curve: this is the encoding of its base point.)
+        let mut key = [0x66; 32];
+        key[0] = 0x58;
+        Member {
+            id: EndpointId::from_bytes(&key).unwrap(),
+            key: String::new(),
+            label: String::new(),
+            nick: String::new(),
+            character: 0,
+            extras: extras.to_vec(),
+            you: false,
+        }
+    }
+
+    #[test]
+    fn split_screens_count_as_players_and_bots_get_what_is_left() {
+        let mut lobby = Lobby {
+            roster: vec![member(&[1, 2]), member(&[]), member(&[3])],
+            lobby_bots: net::LobbyBots { count: 15, ..Default::default() },
+            joined: true,
+            ..Lobby::default()
+        };
+        assert_eq!(lobby.players(), 6);
+        assert_eq!(lobby.rows().len(), 6);
+        assert_eq!(lobby.next_bots(), 2);
+        // (No session in a test, so `slots_now` reads the setting, not `lobby_slots`.)
+        lobby.slots = net::Slots::new(16);
+        assert_eq!(lobby.next_bots(), 10);
+        lobby.lobby_bots.count = 3;
+        assert_eq!(lobby.next_bots(), 3);
+    }
 
     #[test]
     fn the_free_characters_go_first_then_the_pool_repeats() {

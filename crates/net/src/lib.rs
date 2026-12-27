@@ -33,8 +33,8 @@ pub use n0_future::time::Instant;
 pub use pending::{Pending, Stopped};
 pub use names::{CHAT_MAX, NICK_COOLDOWN, NICK_MAX, clean_chat, clean_nick, display_names, nick_char};
 pub use realm::{
-    Browse, BrowseError, DEFAULT_LOBBY_NAME, DEFAULT_REALM, LOBBY_CAPACITY, MAX_LOBBY_NAME, Public, PublicLobby,
-    browse, default_realm, fetch_recommended_relays, lobby_name,
+    Browse, BrowseError, DEFAULT_LOBBY_NAME, DEFAULT_REALM, MAX_LOBBY_NAME, Public, PublicLobby,
+    browse, default_realm, greet, lobby_name,
 };
 pub use realm_proto::is_name_char as is_lobby_name_char;
 pub use ticket::Ticket;
@@ -42,7 +42,7 @@ pub use wire::{Countdown, LobbyBots, Pad, RetailBots, Rules, Score, Standings, T
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 #[cfg(not(target_arch = "wasm32"))]
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -98,7 +98,7 @@ pub fn set_relays(urls: &[String]) {
     *RELAYS.lock().unwrap() = relays;
 }
 
-/// The relays the realm recommends ([`realm::fetch_recommended_relays`]).
+/// The relays the realm recommends ([`realm::greet`]).
 static RECOMMENDED: Mutex<Vec<RelayUrl>> = Mutex::new(Vec::new());
 
 fn public_relays() -> RelayMap {
@@ -191,8 +191,11 @@ fn session_transport() -> iroh::endpoint::QuicTransportConfig {
 /// race, a promotion is under way, ...), when the reason is plain to see.
 pub const NOT_NOW: &str = "You can't do that right now";
 
-/// What the clients speak, exchanged in the connection handshake.
-pub const ALPN: &[u8] = b"ctr-rust/lobby/21";
+/// What the clients speak, exchanged in the connection handshake. It has the maps' version: the
+/// game's own tracks are made from each player's disc and told apart by `Map::hash`, which changes
+/// with it, so builds of two versions can never start a race together.
+pub static ALPN: LazyLock<Vec<u8>> =
+    LazyLock::new(|| format!("ctr-rust/lobby/24/map/{}", map::VERSION).into_bytes());
 
 /// What the connections between the players of a race speak. They carry the pads and nothing
 /// else; the lobby's own connection (to the host) carries the rest. Every pair of players has
@@ -200,8 +203,40 @@ pub const ALPN: &[u8] = b"ctr-rust/lobby/21";
 /// to the network.
 pub const MESH_ALPN: &[u8] = b"ctr-rust/mesh/4";
 
-/// The most karts a race has: the host's bots fill it up to this (see [`Session::set_bots`]).
+/// The most karts a race has, unless the host raised it ([`Slots`]): its bots fill it up to this
+/// (see [`Session::set_bots`]). A match's always has this many.
 pub const MAX_PLAYERS: usize = 8;
+
+/// The most karts a host can make room for in its lobby's races ([`Session::set_slots`]).
+pub const MAX_SLOTS: usize = 16;
+
+/// How many karts the races of a lobby take: [`MAX_PLAYERS`], unless its host made it more. The
+/// players, those of a split screen included, come before the bots, and one there is no room for is
+/// turned away. (Not in a match, whose places are the matchmaker's: there the extras that do not
+/// fit are left out of the race.)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slots(u8);
+
+impl Slots {
+    /// Kept between [`MAX_PLAYERS`] and [`MAX_SLOTS`]: it may be a peer's word.
+    pub fn new(slots: u8) -> Slots {
+        Slots(slots.clamp(MAX_PLAYERS as u8, MAX_SLOTS as u8))
+    }
+
+    pub fn get(self) -> usize {
+        self.0.into()
+    }
+}
+
+impl Default for Slots {
+    fn default() -> Slots {
+        Slots(MAX_PLAYERS as u8)
+    }
+}
+
+/// The same for a host nobody has joined, whose race is sent to no one (`race::CAPACITY`). Not in a
+/// match, whose places are for the queue.
+pub const MAX_KARTS_ALONE: usize = 128;
 
 /// The characters there are (`GAME_CHARACTER_IDS`); a peer's character past them is the first.
 pub const CHARACTERS: u8 = 16;
@@ -270,7 +305,13 @@ pub enum Event {
         /// How many bots the host's races are filled with, as many as the grid has room for
         /// ([`Session::show_bots`]).
         bots: LobbyBots,
+        /// The karts the next race has room for ([`Session::set_slots`]).
+        slots: Slots,
     },
+    /// The lobby has no room for what we asked: more players at our machine, or to drive after
+    /// watching. It has this many `free` slots ([`no_room`] says so), and we are in it as before:
+    /// watching, if `spectator`.
+    NoRoom { free: usize, spectator: bool },
     /// We joined the lobby of this host. (Also when the host left and the lobby went on with
     /// another one: we joined that one.)
     Joined(EndpointId),
@@ -487,6 +528,7 @@ enum Command {
     Character(u8),
     Lock(bool),
     ShowBots(LobbyBots),
+    Slots(Slots),
     Spectate(bool),
     Nickname(String),
     RaceOver,
@@ -620,8 +662,9 @@ impl Session {
     }
 
     /// Changes the characters of the other players at our machine, for the race that has not
-    /// started yet, as `set_character` does ours. Like it, nothing changes while the host has
-    /// characters fixed (or if we only watch). Cut to fit with [`MAX_PLAYERS`].
+    /// started yet, as `set_character` does ours, and how many they are. Like it, nothing changes
+    /// while the host has characters fixed. More than there is room for are not
+    /// taken ([`Event::NoRoom`]). If we only watch, they come in when we drive.
     pub fn set_extras(&self, extras: &[u8]) {
         let _ = self.commands.send(Command::Extras(clean_extras(extras)));
     }
@@ -637,6 +680,13 @@ impl Session {
     /// we host it.
     pub fn show_bots(&self, bots: LobbyBots) {
         let _ = self.commands.send(Command::ShowBots(bots));
+    }
+
+    /// How many karts our races take, from the next one started, if we host the lobby (not a
+    /// match's). Everyone is told in [`Event::Lobby`], and whoever hosts after us keeps it. Not
+    /// taken if there are more players than that.
+    pub fn set_slots(&self, slots: Slots) {
+        let _ = self.commands.send(Command::Slots(slots));
     }
 
     /// Changes whether we only watch, for the race that has not started yet (a guest's to do;
@@ -685,8 +735,8 @@ impl Session {
     }
 
     /// The host's: the races started from now on have bots after the players, up to
-    /// [`MAX_PLAYERS`], of these characters (as many of the first of them as it takes). None, to
-    /// race without.
+    /// the lobby's [`Slots`] (alone, [`MAX_KARTS_ALONE`]), of these characters (as many of the first of
+    /// them as it takes). None, to race without.
     pub fn set_bots(&self, characters: Vec<u8>) {
         let _ = self.commands.send(Command::Bots(characters));
     }
@@ -767,8 +817,8 @@ impl Io {
 }
 
 /// Opens a lobby, driving `character` and called `nick` (empty for none, see [`clean_nick`]).
-/// `extras` are the characters of the other players at our machine (split screen); a race takes
-/// up to [`MAX_PLAYERS`] players in all, so the ones that do not fit are left out.
+/// `extras` are the characters of the other players at our machine (split screen); at most
+/// [`MAX_PLAYERS`] with the first.
 /// [`Event::Open`] comes once it can be reached.
 ///
 /// `build` is the version of the sim (`race::SIM_VERSION`): a guest with another is turned away.
@@ -812,6 +862,15 @@ fn enter(ticket: Ticket, character: u8, extras: Vec<u8>, nick: &str, build: u32,
             None,
         ))
     })
+}
+
+/// What a player is told when the lobby has only `free` slots, fewer than it needs.
+pub fn no_room(free: usize) -> String {
+    match free {
+        0 => "The lobby is full".into(),
+        1 => "Not enough room in the lobby: 1 slot left".into(),
+        n => format!("Not enough room in the lobby: {n} slots left"),
+    }
 }
 
 /// The extra players a machine can have: no more than the race has room for besides the first.
@@ -886,6 +945,12 @@ mod relay_url_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slots_stay_between_a_retail_grid_and_the_most() {
+        assert_eq!(Slots::default().get(), MAX_PLAYERS);
+        assert_eq!([0, 8, 12, 16, 255].map(|n| Slots::new(n).get()), [8, 8, 12, 16, 16]);
+    }
 
     #[test]
     fn public_relays_have_no_trailing_dot() {

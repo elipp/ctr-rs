@@ -22,6 +22,9 @@
 //! podium/dance/03 the dance of character 3 on the top step (DANCE_MODEL_WIN)
 //! podium/lose/03  its dance on a lower step (DANCE_MODEL_LOSE)
 //! podium/tawna/1  the second of the trophy girls (DANCE_TAWNA_GIRL)
+//! big/0           the big digit 0, cut from Gem Stone Valley's level (STATIC_BIG0); the racers'
+//!                 packs have 1 to 8 only
+//! big/9           the big digit 9, likewise (STATIC_BIG9)
 //! overlay/233     the cutscene overlay, for the scripts the dancers follow (OVERLAY_SECT3)
 //! xa/music/006    one XA track: the sectors of it, as `xa::read_track` makes them
 //! ```
@@ -46,8 +49,11 @@ use crate::disc::{
     open_bigfile, open_file,
 };
 use crate::store;
+use crate::dram::DramFile;
 use crate::howl::Howl;
+use crate::lev::Level;
 use crate::level::LevelId;
+use crate::model::Model;
 use crate::xa::{Category, Xnf, read_track};
 
 /// The version of the layout of the folder: the names and contents of the files. A folder of
@@ -89,6 +95,10 @@ const NITROS_OXIDE: u32 = 15;
 /// `OVERLAY_INDEX_PODIUMS`: overlay 233 among the threads' overlays (230 to 233).
 const CUTSCENE_OVERLAY: u32 = 3;
 
+/// `STATIC_BIG0` and `STATIC_BIG9`, of the numbers over the warp pads.
+const BIG_ZERO_MODEL: i16 = 0x6d;
+const BIG_NINE_MODEL: i16 = 0x6e;
+
 /// A file of the disc, or a part of one, that the game reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Need {
@@ -118,6 +128,10 @@ pub enum Need {
     Tawna(u32),
     /// Overlay 233, the cutscenes': the scripts that the podium's dancers follow are in it.
     CutsceneOverlay,
+    /// The model of the big digit 0.
+    BigZero,
+    /// The model of the big digit 9.
+    BigNine,
 }
 
 impl Need {
@@ -139,6 +153,8 @@ impl Need {
             }
             Need::Tawna(t) => format!("podium/tawna/{t}"),
             Need::CutsceneOverlay => "overlay/233".into(),
+            Need::BigZero => "big/0".into(),
+            Need::BigNine => "big/9".into(),
             Need::Xa(category, id) => {
                 let dir = match category {
                     Category::Music => "music",
@@ -161,6 +177,8 @@ impl Need {
             Need::PodiumVram,
             Need::PodiumStand,
             Need::CutsceneOverlay,
+            Need::BigZero,
+            Need::BigNine,
         ];
         for character in 0..CHARACTERS {
             // (Oxide has no dance for the top step: retail puts no one there.)
@@ -306,7 +324,7 @@ impl Source {
         for file in ["shared.vrm", "menu.lev", "menu.vrm", "KART.HWL", "ENG.XNF"] {
             gone(store::remove_file(&self.dir.join(file)))?;
         }
-        for dir in ["racer", "pack", "xa", "podium", "overlay"] {
+        for dir in ["racer", "pack", "xa", "podium", "overlay", "big"] {
             gone(store::remove_dir_all(&self.dir.join(dir)))?;
         }
         Ok(())
@@ -484,6 +502,8 @@ impl Image {
             Need::CutsceneOverlay => self
                 .big
                 .read(&mut self.disc, entry(BigIndex::OVERLAY_SECT3, CUTSCENE_OVERLAY)),
+            Need::BigZero => self.hub_model(BIG_ZERO_MODEL),
+            Need::BigNine => self.hub_model(BIG_NINE_MODEL),
             Need::Xa(category, id) => {
                 let track = xnf
                     .track(category, id)
@@ -494,6 +514,21 @@ impl Image {
                 read_track(&mut self.raw, start, track)
             }
         }
+    }
+
+    /// The model `id` of Gem Stone Valley, as a file of its own.
+    fn hub_model(&mut self, id: i16) -> io::Result<Vec<u8>> {
+        let mut read = |file| {
+            let entry = BigIndex::level(LevelId::GEM_STONE_VALLEY, Lod::OnePlayer, file).get();
+            self.big.read(&mut self.disc, entry)
+        };
+        let dram = DramFile::parse_with_map(&read(LevFile::Lev)?, &read(LevFile::Ptr)?)?;
+        for at in Level::parse(&dram)?.models {
+            if Model::parse_at(&dram, at)?.id == id {
+                return dram.cut(at);
+            }
+        }
+        Err(invalid(format!("Gem Stone Valley has no model {id:#x}")))
     }
 
     /// A file of the disc, whole.
@@ -541,7 +576,7 @@ mod tests {
         let all = Need::all(&xnf());
         // The track that spans no sector is not one.
         let podium = 1 + 2 * CHARACTERS as usize - 1 + TAWNAS as usize;
-        assert_eq!(all.len(), 7 + podium + 2 * CHARACTERS as usize + 2);
+        assert_eq!(all.len(), 9 + podium + 2 * CHARACTERS as usize + 2);
         let mut keys: Vec<String> = all.iter().map(|n| n.key()).collect();
         keys.sort();
         keys.dedup();

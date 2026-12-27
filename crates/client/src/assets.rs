@@ -71,7 +71,7 @@ pub(crate) struct Shared {
     /// The menus' text.
     pub(crate) fonts: font::Fonts,
     /// The big digits of the place in a race.
-    pub(crate) digits: Vec<render::place::Digit>,
+    pub(crate) digits: [render::place::Digit; 10],
 }
 
 /// The bytes of a file of the disc.
@@ -165,7 +165,10 @@ fn kart_parts(pack: &DramFile) -> KartParts {
 /// What the racers' packs share. (Character 0's pack will do.)
 pub(crate) fn load_shared() -> Shared {
     let source = crate::disc::source();
-    let pack = DramFile::parse(&get(&source, Need::Pack(0))).expect("parse racer pack");
+    let dram = |need: Need| {
+        DramFile::parse(&get(&source, need)).unwrap_or_else(|e| panic!("parse {}: {e}", need.key()))
+    };
+    let pack = dram(Need::Pack(0));
     // The fonts are in the texture pages every level shares.
     let mut vram = Vram::default();
     upload_shared(&mut vram, &source);
@@ -178,7 +181,8 @@ pub(crate) fn load_shared() -> Shared {
             font(render::font::Font::Large),
             font(render::font::Font::Middle),
         ),
-        digits: render::place::digits(&pack).expect("racer pack has the big digits"),
+        digits: render::place::digits(&pack, &dram(Need::BigZero), &dram(Need::BigNine))
+            .expect("the disc has the big digits"),
         crate_explosion: render::explosion::model(&pack)
             .expect("racer pack has the crate explosion"),
         masks: render::mask::models(&pack).expect("racer pack has the masks"),

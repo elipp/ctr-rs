@@ -61,10 +61,7 @@ pub(crate) fn refusal(action: &Action, lobby: &Lobby, race_on: &RaceOn) -> Optio
         Action::Promote(_) if racing || lobby.series.is_some() || lobby.countdown.is_some() => {
             net::NOT_NOW
         }
-        Action::Players(Some(_)) if lobby.is_open() => {
-            "The players are set before joining: close the lobby first"
-        }
-        Action::Players(Some(_)) if racing => "Stop the race first (/race stop)",
+        Action::Players(Some(_)) if racing || lobby.characters_locked() => net::NOT_NOW,
         Action::PurgeCache if racing => net::NOT_NOW,
         Action::Character(_) if racing || lobby.characters_locked() => net::NOT_NOW,
         // (A host's countdown is to the track it is on.)
@@ -145,6 +142,7 @@ pub(crate) fn refusal(action: &Action, lobby: &Lobby, race_on: &RaceOn) -> Optio
         Action::Bots { .. } | Action::BotPolicy(_) if lobby.joined => {
             "Only the host of a lobby can do that"
         }
+        Action::LobbySlots(_) if lobby.joined => "Only the host of a lobby can do that",
         // (Every bit is a character, so any other mask has one.)
         Action::Bots { pool: Some(0), .. } => "The pool needs at least one character",
         Action::BotPolicy(_) if cfg!(target_arch = "wasm32") => {
@@ -204,6 +202,7 @@ pub(super) fn run(
     mut config: ResMut<crate::config::Config>,
     mut brains: ResMut<crate::learned::Brains>,
     mut players: ResMut<crate::drive::LocalPlayers>,
+    mut seats: ResMut<crate::drive::Seats>,
     sim: Res<crate::props::Sim>,
     mut toasts: MessageWriter<Toast>,
     mut logs: MessageWriter<Log>,
@@ -467,6 +466,10 @@ pub(super) fn run(
                 };
                 if bots.count > 0 {
                     text += ", as many as the grid has room for";
+                    let most = lobby.max_karts();
+                    if usize::from(bots.count) >= most {
+                        text += &format!(" ({most} karts unless you're alone in the lobby)");
+                    }
                 }
                 if bots.pool != super::ALL_CHARACTERS {
                     text += &match bots.pool.count_ones() {
@@ -491,6 +494,27 @@ pub(super) fn run(
                 if !quiet {
                     toasts.write(Toast::new(text, 3000));
                 }
+                continue;
+            }
+            Action::LobbySlots(slots) => {
+                if let Some(slots) = slots {
+                    let players = lobby.players();
+                    if players > slots.get() {
+                        let why = format!("There are {players} players in the lobby");
+                        toasts.write(Toast::error(why, 3000));
+                        continue;
+                    }
+                    match &lobby.session {
+                        Some(session) => session.set_slots(*slots),
+                        None => lobby.slots = *slots,
+                    }
+                }
+                let shown = slots.unwrap_or(lobby.slots_now());
+                let mut text = format!("{} lobby slots, for players and bots", shown.get());
+                if slots.is_some() && race_on.is_on() {
+                    text += " (from the next race you start)";
+                }
+                toasts.write(Toast::new(text, 3000));
                 continue;
             }
             Action::BotPolicy(choice) => {
@@ -519,11 +543,26 @@ pub(super) fn run(
             }
             Action::Players(wanted) => {
                 if let Some(n) = wanted {
-                    players.0 = (*n as usize).clamp(1, crate::drive::MAX_PLAYERS);
+                    let n = (*n as usize).clamp(1, crate::drive::MAX_PLAYERS);
+                    let acked = lobby.own_extras();
+                    lobby.set_extras(&chosen.extras(n, character, acked.unwrap_or_default()));
+                    // In a lobby the screen follows the host's word (`chooser::sync`), as it may
+                    // have no room for them.
+                    if acked.is_some() {
+                        continue;
+                    }
+                    players.0 = n;
                 }
                 let text = format!("{} player(s) on the screen", players.0);
                 console!("{text}");
                 toasts.write(Toast::new(text, 2500));
+                continue;
+            }
+            // (The views' prompts say the rest.)
+            Action::ReassignControllers => {
+                if !seats.reassign() {
+                    toasts.write(Toast::error("The screen is not split", 2500));
+                }
                 continue;
             }
             Action::SplitLayout(wanted) => {

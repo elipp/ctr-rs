@@ -58,6 +58,7 @@ mod assets;
 mod banner;
 mod bands;
 mod blink;
+mod bodies;
 mod between;
 mod billboard;
 mod command;
@@ -140,6 +141,7 @@ mod scoreboard;
 mod screenshot;
 mod shadow;
 mod shield;
+mod situation;
 mod skid;
 mod sky;
 mod slide_meter;
@@ -447,6 +449,8 @@ pub fn run() {
         race: vec![
             world.register_system(shadow::spawn),
             world.register_system(skid::spawn),
+            world.register_system(exhaust::spawn_sparks),
+            world.register_system(exhaust::spawn_shared),
             world.register_system(drive::spawn_hud),
             world.register_system(lobby::spawn_waiting),
             world.register_system(nav::spawn_race_text),
@@ -489,6 +493,7 @@ pub fn run() {
     ));
     app.add_plugins((
         wheels::WheelsPlugin,
+        bodies::BodiesPlugin,
         banner::BannerPlugin,
         podium::PodiumPlugin,
         ordered::OrderedPlugin,

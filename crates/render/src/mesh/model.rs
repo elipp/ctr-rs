@@ -31,9 +31,7 @@ pub fn model_mesh(
         tiles: vec![vec![255; TILE * TILE * 4]],
         by_key: HashMap::new(),
     };
-    let k: [f32; 3] = std::array::from_fn(|a| {
-        header.scale[a] as f32 / 4096.0 * inst_scale[a] as f32 / 4096.0 * SCALE
-    });
+    let k = vertex_scale(header, inst_scale);
 
     let mut parts: [MeshPart; PARTS] = Default::default();
     for tri in header.triangles(frame) {
@@ -81,18 +79,17 @@ pub fn model_mesh(
     ModelMesh { parts, atlas }
 }
 
-/// The positions of the parts [`model_mesh`] makes of `header` in `frame`, for a model whose
-/// pose changes but not its faces: the triangles come in the same order, so these replace
-/// the parts' positions without building the atlas again.
-pub fn model_positions(
-    header: &ModelHeader,
-    frame: &Frame,
-    inst_scale: [i16; 3],
-) -> [Vec<[f32; 3]>; PARTS] {
-    let k: [f32; 3] = std::array::from_fn(|a| {
+/// World units per unit of a [`Frame`]'s vertices, along each axis.
+pub fn vertex_scale(header: &ModelHeader, inst_scale: [i16; 3]) -> [f32; 3] {
+    std::array::from_fn(|a| {
         header.scale[a] as f32 / 4096.0 * inst_scale[a] as f32 / 4096.0 * SCALE
-    });
-    let mut parts: [Vec<[f32; 3]>; PARTS] = Default::default();
+    })
+}
+
+/// The corners of the parts [`model_mesh`] makes of `header` in `frame`, in the same order and in
+/// model units.
+fn model_corners(header: &ModelHeader, frame: &Frame) -> [Vec<[i32; 3]>; PARTS] {
+    let mut parts: [Vec<[i32; 3]>; PARTS] = Default::default();
     for tri in header.triangles(frame) {
         let texture = tri
             .texture
@@ -104,13 +101,40 @@ pub fn model_positions(
             None => &[(Part::Opaque, TileKind::Full)],
         };
         for &(part, _) in face_passes {
-            parts[part as usize].extend(
-                tri.positions
-                    .map(|p| [p[0] as f32 * k[0], p[1] as f32 * k[1], p[2] as f32 * k[2]]),
-            );
+            parts[part as usize].extend(tri.positions);
         }
     }
     parts
+}
+
+/// The positions of the parts [`model_mesh`] makes of `header` in `frame`, for a model whose
+/// pose changes but not its faces: the triangles come in the same order, so these replace
+/// the parts' positions without building the atlas again.
+pub fn model_positions(
+    header: &ModelHeader,
+    frame: &Frame,
+    inst_scale: [i16; 3],
+) -> [Vec<[f32; 3]>; PARTS] {
+    let k = vertex_scale(header, inst_scale);
+    model_corners(header, frame).map(|corners| {
+        corners
+            .into_iter()
+            .map(|p| std::array::from_fn(|a| p[a] as f32 * k[a]))
+            .collect()
+    })
+}
+
+/// Which vertex of a frame each corner of [`model_mesh`]'s parts is, the same in every frame
+/// (the commands pick it, not the frame), plus one: 0 is a corner whose vertex is not among the
+/// `vertices` of a frame, which is at the model's origin.
+pub fn corner_vertices(header: &ModelHeader, vertices: usize) -> [Vec<u32>; PARTS] {
+    // A frame whose vertices say which they are.
+    let numbered = Frame {
+        origin: [0; 3],
+        vertices: (1..=vertices as i32).map(|i| [i, 0, 0]).collect(),
+    };
+    model_corners(header, &numbered)
+        .map(|corners| corners.into_iter().map(|[i, _, _]| i as u32).collect())
 }
 
 /// A part's positions and colours.
@@ -123,9 +147,7 @@ pub fn model_vertices(
     frame: &Frame,
     inst_scale: [i16; 3],
 ) -> [PartVertices; PARTS] {
-    let k: [f32; 3] = std::array::from_fn(|a| {
-        header.scale[a] as f32 / 4096.0 * inst_scale[a] as f32 / 4096.0 * SCALE
-    });
+    let k = vertex_scale(header, inst_scale);
     let mut parts: [PartVertices; PARTS] = Default::default();
     for tri in header.triangles(frame) {
         let texture = tri

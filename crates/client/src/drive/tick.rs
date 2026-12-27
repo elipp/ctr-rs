@@ -769,7 +769,7 @@ fn jumped(
     particles: &mut crate::exhaust::Particles,
     motions: &mut Query<(&mut KartMotion, &mut KartSlot, Has<Kart>)>,
 ) {
-    particles.list.clear();
+    particles.clear();
     for view in &mut drive.views {
         view.reset(track);
     }

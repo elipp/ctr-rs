@@ -14,7 +14,7 @@ use std::time::Duration;
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use loader::icons::Icon;
-use loader::model::{Model, ModelHeader};
+use loader::model::{Frame, ModelHeader};
 use loader::vram::Vram;
 use render::mesh::{self, PARTS, SCALE};
 use vehicle::shadow::{GroundShadow, ground_shadow};
@@ -177,7 +177,7 @@ pub struct KartMotion {
     /// The kart is not drawn: a plant has eaten it (`HIDE_MODEL`).
     hidden: bool,
     /// The kart is burnt (`Driver::burnTimer`): its body and driver are black.
-    burnt: bool,
+    pub(crate) burnt: bool,
 }
 
 /// The frame shown before a rollback changed the animation, and how much of it is drawn over
@@ -196,11 +196,11 @@ const HELD_KEEP: f32 = 0.5;
 
 /// What [`KartMotion::blend`] says to draw: two frames of the sim and how far between them, and a
 /// frame a rollback took away with how much of it goes over those.
-struct Blend {
-    from: (u8, i16),
-    to: (u8, i16),
-    t: f32,
-    held: Option<((u8, i16), f32)>,
+pub(crate) struct Blend {
+    pub(crate) from: (u8, i16),
+    pub(crate) to: (u8, i16),
+    pub(crate) t: f32,
+    pub(crate) held: Option<((u8, i16), f32)>,
 }
 
 /// The furthest apart two ticks' frames of an animation can be and still be blended: an
@@ -381,7 +381,7 @@ impl KartMotion {
     /// The frames to show and how far from the first to the second, `t` of the way through the
     /// tick. Frames of different animations, or far apart, are not blended: the latest shows.
     /// Over them goes the frame a rollback took away, if it has not faded yet.
-    fn blend(&self, t: f32) -> Blend {
+    pub(crate) fn blend(&self, t: f32) -> Blend {
         let (from, to) = (self.previous_animation, self.animation);
         let (from, t_frames) =
             if from.0 == to.0 && (to.1 - from.1).abs() <= MAX_BLEND_FRAMES && from != to {
@@ -410,7 +410,7 @@ impl KartMotion {
 }
 
 /// The kart model's faces, to pose as [`KartMotion`] says: steering plays a frame that matches
-/// the wheel, a jump or a spin-out others.
+/// the wheel, a jump or a spin-out others. Only where the GPU can't do it (`bodies.rs`).
 #[derive(Component)]
 pub struct KartRig {
     header: ModelHeader,
@@ -431,136 +431,65 @@ pub struct KartRig {
 #[derive(Component)]
 pub(crate) struct Body {
     pub(crate) character: usize,
-    layer: usize,
+    pub(crate) layer: usize,
 }
 
-/// The model of a kart at `placement`, in render layer `layer`, and its wheels. With a `motion`
-/// the sim moves it. The model faces along +Z, like a driver's heading.
-#[allow(clippy::too_many_arguments)]
-fn spawn_body(
-    model: &Model,
-    wheel_icons: &[Icon],
-    vram: &Vram,
-    placement: Transform,
-    layer: usize,
-    motion: Option<KartMotion>,
-    fade: Option<crate::ghost::Fade>,
-    commands: &mut Commands,
-    images: &mut Assets<Image>,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    subtract_materials: &mut Assets<SubtractMaterial>,
-    wheel_materials: &mut Assets<crate::wheels::WheelMaterial>,
-) -> (Entity, [Option<Handle<Mesh>>; PARTS], StandardMaterial) {
-    let root = commands.spawn((placement, Visibility::default())).id();
-    let rigged = motion.is_some();
-    if let Some(motion) = motion {
-        commands.entity(root).insert(motion);
-    }
-    let (parts, base) = spawn_body_on(
-        root,
-        model,
-        wheel_icons,
-        vram,
-        layer,
-        rigged,
-        fade,
-        commands,
-        images,
-        meshes,
-        materials,
-        subtract_materials,
-        wheel_materials,
-    );
-    (root, parts, base)
-}
+/// The instance scale a body's mesh is made at.
+pub(crate) const BODY_SCALE: [i16; 3] = [render::wheels::DRIVER_INSTANCE_SCALE as i16; 3];
 
-/// [`spawn_body`]'s parts and wheels, on `root`; `rigged`, the [`KartRig`] that poses them.
-#[allow(clippy::too_many_arguments)]
-fn spawn_body_on(
-    root: Entity,
-    model: &Model,
-    wheel_icons: &[Icon],
-    vram: &Vram,
-    layer: usize,
-    rigged: bool,
-    fade: Option<crate::ghost::Fade>,
-    commands: &mut Commands,
-    images: &mut Assets<Image>,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    subtract_materials: &mut Assets<SubtractMaterial>,
-    wheel_materials: &mut Assets<crate::wheels::WheelMaterial>,
-) -> ([Option<Handle<Mesh>>; PARTS], StandardMaterial) {
-    let header = &model.headers[0];
-    let frame = header
+/// The pose of a model that nothing animates.
+pub(crate) fn rest_frame(header: &ModelHeader) -> &Frame {
+    header
         .animations
         .first()
         .map(|a| &a.frames[a.frames.len() / 2])
         .or(header.static_frame.as_ref())
-        .expect("racer model has a pose");
-    let mut data = mesh::model_mesh(
-        header,
-        frame,
-        vram,
-        [render::wheels::DRIVER_INSTANCE_SCALE as i16; 3],
-    );
+        .expect("racer model has a pose")
+}
+
+/// The mesh of a body at rest, greyed for a ghost.
+pub(crate) fn body_mesh(
+    header: &ModelHeader,
+    vram: &Vram,
+    fade: Option<crate::ghost::Fade>,
+) -> mesh::ModelMesh {
+    let mut data = mesh::model_mesh(header, rest_frame(header), vram, BODY_SCALE);
     if let Some(fade) = fade {
         fade.rgba(&mut data.atlas.rgba);
         for part in &mut data.parts {
             part.colors.iter_mut().for_each(|c| *c = fade.color(*c));
         }
     }
-    let base = crate::kart_material(data.atlas, images);
+    data
+}
 
-    if !wheel_icons.is_empty() {
-        crate::wheels::spawn(
-            commands,
-            images,
-            meshes,
-            wheel_materials,
-            wheel_icons,
-            vram,
-            root,
-            layer,
-            fade,
-        );
-    }
-    let parts = crate::spawn_faded_parts(
-        data.parts,
-        &base,
-        Transform::default(),
-        Some(root),
-        commands,
-        meshes,
-        materials,
-        subtract_materials,
-        layer,
-        fade.map(|f| f.alpha),
-    );
-    if rigged {
-        commands.entity(root).insert(KartRig {
-            header: header.clone(),
-            parts: parts.clone(),
-            shown: None,
-            burnt: false,
-            fade,
-        });
-    }
-    (parts, base)
+/// The alpha mode of a ghost's depth-only twins.
+pub(crate) const GHOST_TWIN: AlphaMode = AlphaMode::Mask(0.5);
+
+/// The alpha mode of the occluders. Opaque, not masked like the bodies: a phase is binned by
+/// pipeline, not sorted by depth, so a masked twin could come after the body it should hide, which
+/// it cannot unpaint. The opaque phase goes first.
+pub(crate) const OCCLUDER: AlphaMode = AlphaMode::Opaque;
+
+/// What the depth-only twins of a body are made from ([`KartBuilder::depth_twins`]).
+enum BodyParts {
+    /// The GPU poses it (`bodies.rs`).
+    Posed(crate::bodies::Spawned),
+    /// It has meshes of its own.
+    Own([Option<Handle<Mesh>>; PARTS], StandardMaterial),
 }
 
 /// Everything that makes a kart: the assets of its pieces and the means to spawn them.
 #[derive(SystemParam)]
 pub struct KartBuilder<'w, 's> {
     pub commands: Commands<'w, 's>,
+    bodies: crate::bodies::Bodies<'w>,
     images: ResMut<'w, Assets<Image>>,
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<StandardMaterial>>,
     subtract_materials: ResMut<'w, Assets<SubtractMaterial>>,
     wheel_materials: ResMut<'w, Assets<crate::wheels::WheelMaterial>>,
     depth_materials: ResMut<'w, Assets<crate::ghost::DepthOnlyMaterial>>,
-    streak_materials: ResMut<'w, Assets<crate::billboard::StreakMaterial>>,
     billboard_materials: ResMut<'w, Assets<crate::billboard::BillboardMaterial>>,
     billboard_subtract_materials: ResMut<'w, Assets<crate::billboard::BillboardSubtractMaterial>>,
     textures: Res<'w, crate::Textures>,
@@ -579,6 +508,73 @@ impl KartBuilder<'_, '_> {
     /// `kit`'s wheel sprites: the shared ones, if it has wheels.
     fn wheels<'a>(parts: &'a crate::KartParts, kit: &Kit) -> &'a [Icon] {
         if kit.wheels { &parts.wheels } else { &[] }
+    }
+
+    /// The body of a kart of `kit` on `root`: the model's parts and the wheels, in render layer
+    /// `layer`. The model faces along +Z, like a driver's heading. `rigged`, a [`KartMotion`]
+    /// poses it.
+    fn body_on(
+        &mut self,
+        root: Entity,
+        kit: &Kit,
+        layer: usize,
+        rigged: bool,
+        fade: Option<crate::ghost::Fade>,
+    ) -> BodyParts {
+        let vram = &self.textures.vram;
+        let wheel_icons = Self::wheels(&self.parts, kit);
+        if !wheel_icons.is_empty() {
+            crate::wheels::spawn(
+                &mut self.commands,
+                &mut self.images,
+                &mut self.meshes,
+                &mut self.wheel_materials,
+                wheel_icons,
+                vram,
+                root,
+                layer,
+                fade,
+            );
+        }
+        if rigged
+            && let Some(spawned) = self.bodies.spawn(
+                root,
+                kit,
+                fade,
+                vram,
+                layer,
+                &mut self.commands,
+                &mut self.images,
+                &mut self.meshes,
+            )
+        {
+            return BodyParts::Posed(spawned);
+        }
+        let header = &kit.model.headers[0];
+        let data = body_mesh(header, vram, fade);
+        let base = crate::kart_material(data.atlas, &mut self.images);
+        let parts = crate::spawn_faded_parts(
+            data.parts,
+            &base,
+            Transform::default(),
+            Some(root),
+            &mut self.commands,
+            &mut self.meshes,
+            &mut self.materials,
+            &mut self.subtract_materials,
+            layer,
+            fade.map(|f| f.alpha),
+        );
+        if rigged {
+            self.commands.entity(root).insert(KartRig {
+                header: header.clone(),
+                parts: parts.clone(),
+                shown: None,
+                burnt: false,
+                fade,
+            });
+        }
+        BodyParts::Own(parts, base)
     }
 
     /// A kart of `kit` at `placement`. With a `sim` (the slot it draws and that slot's kart) it
@@ -608,26 +604,16 @@ impl KartBuilder<'_, '_> {
         layer: usize,
         sim: Option<(usize, &race::Kart)>,
     ) -> Entity {
-        let (kart, parts, base) = spawn_body(
-            &kit.model,
-            Self::wheels(&self.parts, kit),
-            &self.textures.vram,
-            placement,
-            layer,
-            sim.map(|(_, kart)| KartMotion::new(kart)),
-            None,
-            &mut self.commands,
-            &mut self.images,
-            &mut self.meshes,
-            &mut self.materials,
-            &mut self.subtract_materials,
-            &mut self.wheel_materials,
-        );
+        let kart = self.commands.spawn((placement, Visibility::default())).id();
+        if let Some((_, sim)) = sim {
+            self.commands.entity(kart).insert(KartMotion::new(sim));
+        }
+        let parts = self.body_on(kart, kit, layer, sim.is_some(), None);
         self.commands.entity(kart).insert(Body {
             character: kit.character,
             layer,
         });
-        self.occluders(kart, layer, &parts, base);
+        self.occluders(kart, layer, parts);
         let vram = &self.textures.vram;
         if ours {
             self.commands.entity(kart).insert(Kart);
@@ -647,13 +633,15 @@ impl KartBuilder<'_, '_> {
             kart,
             layer,
         );
-        if let Some(icon) = &self.parts.smoke {
+        // (The karts in the world's layer share theirs, `exhaust::spawn_shared`.)
+        if layer != 0
+            && let Some(icon) = &self.parts.smoke
+        {
             let water = crate::exhaust::water_icons(&self.textures.dram);
             crate::exhaust::spawn(
                 &mut self.commands,
                 &mut self.images,
                 &mut self.meshes,
-                &mut self.streak_materials,
                 &mut self.billboard_materials,
                 &mut self.billboard_subtract_materials,
                 icon,
@@ -701,23 +689,13 @@ impl KartBuilder<'_, '_> {
         kart: &race::Kart,
         fade: crate::ghost::Fade,
     ) -> Entity {
-        let (root, parts, base) = spawn_body(
-            &kit.model,
-            Self::wheels(&self.parts, kit),
-            &self.textures.vram,
-            Transform::default(),
-            0,
-            Some(KartMotion::new(kart)),
-            Some(fade),
-            &mut self.commands,
-            &mut self.images,
-            &mut self.meshes,
-            &mut self.materials,
-            &mut self.subtract_materials,
-            &mut self.wheel_materials,
-        );
+        let root = self
+            .commands
+            .spawn((Transform::default(), Visibility::default(), KartMotion::new(kart)))
+            .id();
+        let parts = self.body_on(root, kit, 0, true, Some(fade));
         // (Add and subtract parts are glows: they stay see-through to the rest of the ghost.)
-        self.depth_twins(root, &parts, base, AlphaMode::Mask(0.5), RenderLayers::layer(0));
+        self.depth_twins(root, parts, GHOST_TWIN, RenderLayers::layer(0));
         root
     }
 
@@ -726,11 +704,18 @@ impl KartBuilder<'_, '_> {
     fn depth_twins(
         &mut self,
         root: Entity,
-        parts: &[Option<Handle<Mesh>>; PARTS],
-        base: StandardMaterial,
+        parts: BodyParts,
         alpha_mode: AlphaMode,
         layers: RenderLayers,
     ) {
+        let (parts, base) = match parts {
+            // (`bodies.rs` picked the same `alpha_mode`, by whether it is a ghost's.)
+            BodyParts::Posed(spawned) => {
+                spawned.spawn_twins(root, &layers, &mut self.commands);
+                return;
+            }
+            BodyParts::Own(parts, base) => (parts, base),
+        };
         let material = self.depth_materials.add(crate::ghost::DepthOnlyMaterial {
             base: StandardMaterial {
                 alpha_mode,
@@ -752,21 +737,13 @@ impl KartBuilder<'_, '_> {
     }
 
     /// The twins of a body in `layer` that hide the local players' karts it is in front of: on
-    /// the overlay camera of every local player but the one whose kart it is. Opaque, not masked
-    /// like the bodies: a phase is binned by pipeline, not sorted by depth, so a masked twin could
-    /// come after the body it should hide, which it cannot unpaint. The opaque phase goes first.
-    fn occluders(
-        &mut self,
-        root: Entity,
-        layer: usize,
-        parts: &[Option<Handle<Mesh>>; PARTS],
-        base: StandardMaterial,
-    ) {
+    /// the overlay camera of every local player but the one whose kart it is.
+    fn occluders(&mut self, root: Entity, layer: usize, parts: BodyParts) {
         let layers: Vec<usize> = (0..crate::drive::MAX_PLAYERS)
             .filter(|&view| crate::player_layer(view) != layer)
             .map(crate::occluder_layer)
             .collect();
-        self.depth_twins(root, parts, base, AlphaMode::Opaque, RenderLayers::from_layers(&layers));
+        self.depth_twins(root, parts, OCCLUDER, RenderLayers::from_layers(&layers));
     }
 
     /// Puts `kit`'s body on the kart `root` in place of its own, `old` (the model's parts and
@@ -775,21 +752,7 @@ impl KartBuilder<'_, '_> {
         for entity in old {
             self.commands.entity(entity).try_despawn();
         }
-        let (parts, base) = spawn_body_on(
-            root,
-            &kit.model,
-            Self::wheels(&self.parts, kit),
-            &self.textures.vram,
-            layer,
-            true,
-            None,
-            &mut self.commands,
-            &mut self.images,
-            &mut self.meshes,
-            &mut self.materials,
-            &mut self.subtract_materials,
-            &mut self.wheel_materials,
-        );
+        let parts = self.body_on(root, kit, layer, true, None);
         self.commands
             .entity(root)
             .remove::<crate::submerge::Submerged>()
@@ -797,7 +760,7 @@ impl KartBuilder<'_, '_> {
                 character: kit.character,
                 layer,
             });
-        self.occluders(root, layer, &parts, base);
+        self.occluders(root, layer, parts);
     }
 }
 
@@ -810,7 +773,7 @@ pub fn follow_racer(
         Entity,
         &KartSlot,
         &Body,
-        &KartRig,
+        AnyOf<(&KartRig, &crate::bodies::PosedRig)>,
         &Children,
         Option<&crate::submerge::Submerged>,
     )>,
@@ -818,7 +781,7 @@ pub fn follow_racer(
     wheels: Query<(Entity, &crate::wheels::Wheels)>,
     mut builder: KartBuilder,
 ) {
-    for (root, slot, body, rig, children, submerged) in &karts {
+    for (root, slot, body, (rig, posed), children, submerged) in &karts {
         let Some(kart) = sim.race.karts.get(slot.0) else {
             continue;
         };
@@ -828,7 +791,10 @@ pub fn follow_racer(
         }
         let is_part = |entity: Entity| {
             meshes.get(entity).is_ok_and(|mesh| {
-                rig.parts.iter().flatten().any(|part| part.id() == mesh.0.id())
+                posed.is_some_and(|posed| posed.has(mesh))
+                    || rig.is_some_and(|rig| {
+                        rig.parts.iter().flatten().any(|part| part.id() == mesh.0.id())
+                    })
             })
         };
         let parts = children.iter().filter(|&child| is_part(child));
@@ -953,7 +919,7 @@ pub fn takes_parts_along(
 
 /// Poses the models as the sims' animations say: the frame of the last tick and the one before
 /// it, blended by how far the render is through the tick, so that the 30 Hz animation moves
-/// smoothly at any frame rate.
+/// smoothly at any frame rate. The GPU does it for the bodies of `bodies.rs`.
 pub fn animate(
     between: crate::between::Between,
     mut karts: Query<(&KartMotion, &mut KartRig)>,
@@ -968,7 +934,7 @@ pub fn animate(
             let colors = mesh::model_vertices(
                 &rig.header,
                 &frame,
-                [render::wheels::DRIVER_INSTANCE_SCALE as i16; 3],
+                BODY_SCALE,
             );
             for (handle, (_, colors)) in rig.parts.iter().zip(colors) {
                 let Some(mut mesh) = handle.as_ref().and_then(|h| meshes.get_mut(h)) else {
@@ -995,7 +961,7 @@ pub fn animate(
                 mesh::model_positions(
                     &rig.header,
                     &frame,
-                    [render::wheels::DRIVER_INSTANCE_SCALE as i16; 3],
+                    BODY_SCALE,
                 )
             })
         };

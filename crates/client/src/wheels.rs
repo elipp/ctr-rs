@@ -238,12 +238,16 @@ pub fn update(
         let mut axles = Vec::with_capacity(4 * WHEELS);
         let mut sides = Vec::with_capacity(4 * WHEELS);
         for wheel in &poses {
-            // A wheel is whole in one of its two meshes (the other has no size).
-            let radius = if (in_water && wheel.center.y <= WATERLINE) != wheels.under {
-                0.0
-            } else {
-                radius(wheels.wheel_size)
-            };
+            // A wheel is whole in one of its two meshes. In the other it is zeros, not only without a
+            // size: a mesh with none of the wheels then stays the same as the kart moves, and
+            // `set_attributes` does not upload it.
+            if (in_water && wheel.center.y <= WATERLINE) != wheels.under {
+                positions.extend([[0.0f32; 3]; 4]);
+                axles.extend([[0.0f32; 4]; 4]);
+                sides.extend([[0.0f32; 4]; 4]);
+                continue;
+            }
+            let radius = radius(wheels.wheel_size);
             let side = [
                 wheel.side.x,
                 wheel.side.y,

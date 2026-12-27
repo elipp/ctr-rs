@@ -27,7 +27,12 @@ fn needs_disc_every_need_loads_without_the_disc() {
         let bytes = source.get(need).unwrap_or_else(|e| panic!("{key}: {e}"));
         assert!(!bytes.is_empty(), "{key} is empty");
         match need {
-            Need::Racer(_) | Need::PodiumStand | Need::Dance { .. } | Need::Tawna(_) => {
+            Need::Racer(_)
+            | Need::PodiumStand
+            | Need::Dance { .. }
+            | Need::Tawna(_)
+            | Need::BigZero
+            | Need::BigNine => {
                 let dram = DramFile::parse(&bytes).unwrap_or_else(|e| panic!("{key}: {e}"));
                 Model::parse(&dram).unwrap_or_else(|e| panic!("{key}: {e}"));
             }

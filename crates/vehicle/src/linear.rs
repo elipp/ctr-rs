@@ -130,7 +130,8 @@ pub fn base_speed(d: &Driver) -> i32 {
         let clock_effect = mips::sra(
             mips::mul_lo(
                 stats.damaged_speed as i32,
-                mips::sub_lo(0x14, d.driver_rank as i32),
+                // (Past the 8th place it stays the 8th's: it would run out at the 21st.)
+                mips::sub_lo(0x14, d.driver_rank.min(7) as i32),
             ),
             4,
         );

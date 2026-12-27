@@ -1,4 +1,4 @@
-//! Our place in an online race, at the bottom left: the big digit (`render::place`) and its
+//! Our place in an online race, at the bottom left: its big digits (`render::place`) and its
 //! suffix ("ST", "ND" ...) in the large font after its top. The sizes and places are measured
 //! from retail screenshots.
 
@@ -27,21 +27,19 @@ const BOTTOM: f32 = 4.0;
 const SUFFIX_GAP: f32 = 2.0;
 const SUFFIX_DOWN: f32 = 9.0;
 
-/// The digits 1 to 8 as images, with their sizes on screen in logical pixels.
+/// The most digits a place is shown with.
+const DIGITS: usize = 3;
+
+/// The digits 0 to 9 as images, with their sizes on screen in logical pixels.
 #[derive(Resource)]
-pub struct BigDigits(Vec<(Handle<Image>, Vec2)>);
+pub struct BigDigits([(Handle<Image>, Vec2); 10]);
 
 impl BigDigits {
-    pub fn new(digits: Vec<Digit>, images: &mut Assets<Image>) -> BigDigits {
-        BigDigits(
-            digits
-                .into_iter()
-                .map(|digit| {
-                    let size = Vec2::from(digit.size()) * UNIT * hud::PIXEL;
-                    (smooth_image(digit, images), size)
-                })
-                .collect(),
-        )
+    pub fn new(digits: [Digit; 10], images: &mut Assets<Image>) -> BigDigits {
+        BigDigits(digits.map(|digit| {
+            let size = Vec2::from(digit.size()) * UNIT * hud::PIXEL;
+            (smooth_image(digit, images), size)
+        }))
     }
 }
 
@@ -63,12 +61,21 @@ fn smooth_image(digit: Digit, images: &mut Assets<Image>) -> Handle<Image> {
     images.add(image)
 }
 
-/// The digit and the suffix.
+/// The digits of `place` from the left, None past its last. None if it has more than [`DIGITS`].
+fn split(place: usize) -> Option<[Option<usize>; DIGITS]> {
+    let len = place.checked_ilog10().map_or(1, |n| n as usize + 1);
+    (len <= DIGITS).then(|| {
+        std::array::from_fn(|i| (i < len).then(|| place / 10usize.pow((len - 1 - i) as u32) % 10))
+    })
+}
+
+/// The digits and the suffix.
 #[derive(Component)]
 struct PlaceHud;
 
+/// A digit of the place, by where it is from the left.
 #[derive(Component)]
-struct BigDigit;
+struct BigDigit(usize);
 
 #[derive(Component)]
 struct Suffix;
@@ -87,7 +94,7 @@ fn show(
     race_on: Res<crate::race_on::RaceOn>,
     digits: Res<BigDigits>,
     mut huds: Query<(&HudView, &mut Visibility, &Children), With<PlaceHud>>,
-    mut digit: Query<(&mut ImageNode, &mut Node), With<BigDigit>>,
+    mut digit: Query<(&BigDigit, &mut ImageNode, &mut Node)>,
     mut suffixes: Query<&mut CtrText, With<Suffix>>,
 ) {
     for top in hud.missing(huds.iter().map(|(v, ..)| *v)) {
@@ -114,23 +121,27 @@ fn show(
         let on_grid = race_on
             .get()
             .is_some_and(|race| race.phase >= crate::race_on::Phase::OnGrid && race.solo.is_none());
-        let shown = place.filter(|&p| on_grid && p <= digits.0.len());
+        let shown = place.filter(|_| on_grid).and_then(|p| Some((p, split(p)?)));
         visibility.set_if_neq(if shown.is_some() {
             Visibility::Inherited
         } else {
             Visibility::Hidden
         });
-        let Some(place) = shown else {
+        let Some((place, values)) = shown else {
             continue;
         };
-        let (image, size) = &digits.0[place - 1];
         for &child in children {
-            if let Ok((mut digit, mut node)) = digit.get_mut(child)
-                && digit.image != *image
-            {
-                digit.image = image.clone();
-                node.width = Val::Px(size.x);
-                node.height = Val::Px(size.y);
+            if let Ok((&BigDigit(at), mut digit, mut node)) = digit.get_mut(child) {
+                match values[at].map(|value| &digits.0[value]) {
+                    Some((image, size)) if digit.image != *image || node.display == Display::None => {
+                        digit.image = image.clone();
+                        node.display = Display::Flex;
+                        node.width = Val::Px(size.x);
+                        node.height = Val::Px(size.y);
+                    }
+                    None if node.display != Display::None => node.display = Display::None,
+                    _ => {}
+                }
             }
             if let Ok(mut text) = suffixes.get_mut(child)
                 && text.text != suffix(place)
@@ -142,6 +153,17 @@ fn show(
 }
 
 fn spawn(commands: &mut Commands, top: Top) {
+    let digit = |at| {
+        (
+            BigDigit(at),
+            ImageNode::default().with_mode(NodeImageMode::Stretch),
+            Node {
+                display: Display::None,
+                ..default()
+            },
+            Pickable::IGNORE,
+        )
+    };
     commands.spawn((
         PlaceHud,
         top.node(),
@@ -156,12 +178,9 @@ fn spawn(commands: &mut Commands, top: Top) {
         Visibility::Hidden,
         Pickable::IGNORE,
         children![
-            (
-                BigDigit,
-                ImageNode::default().with_mode(NodeImageMode::Stretch),
-                Node::default(),
-                Pickable::IGNORE,
-            ),
+            digit(0),
+            digit(1),
+            digit(2),
             (
                 Suffix,
                 CtrText::new("", Font::Large, Gradient::RED).fixed(hud::PIXEL),
@@ -173,4 +192,17 @@ fn spawn(commands: &mut Commands, top: Top) {
             ),
         ],
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_splits_into_its_digits() {
+        assert_eq!(split(8), Some([Some(8), None, None]));
+        assert_eq!(split(10), Some([Some(1), Some(0), None]));
+        assert_eq!(split(128), Some([Some(1), Some(2), Some(8)]));
+        assert_eq!(split(1000), None);
+    }
 }

@@ -67,7 +67,10 @@ pub fn build(
         .iter()
         .enumerate()
         .chain(bots.map(|(i, character)| (players + i, character)));
-    for (slot, &character) in karts.collect::<Vec<_>>() {
+    let karts: Vec<_> = karts.collect();
+    let retail = vehicle::grid::RETAIL_KARTS;
+    let behind = vehicle::grid::behind(&track.0, karts.len().saturating_sub(retail));
+    for (slot, &character) in karts {
         // Every kart, ours too, is what the host said it drives: a character of ours that
         // differs would be a sim of its own.
         let character = character as usize;
@@ -90,7 +93,7 @@ pub fn build(
         if race.local(slot) && !race.spectating() {
             continue;
         }
-        let birth = race::Kart::birth(&track.0, slot, &spec);
+        let birth = race::Kart::birth_among(&track.0, slot, &spec, &behind);
         // The first `show` puts it where the sim has it.
         builder.spawn(
             &kit,

@@ -175,6 +175,10 @@ pub enum Message {
     Nick { seq: u32, nick: String },
     /// Reliable, host to client: the Hello was of another build than the host's.
     Reject { host: u32, yours: u32 },
+    /// Reliable, host to client: the Hello numbered `seq` asked for more slots than the `free`
+    /// ones. With `stays`, the client is in the lobby as before (whether it only watches, and its
+    /// extras); without, it is turned away.
+    NoRoom { seq: u32, free: u8, stays: Option<(bool, Vec<u8>)> },
     /// Reliable, host to each client: a race is about to start. `slot` is the client's player
     /// among the players; `characters` is the character of each slot, and `track` the `LevelId`
     /// the race is on, and `hash` the hash of its contents when it is a custom track (0 for the
@@ -252,6 +256,8 @@ pub enum Message {
         /// How many bots the host's races are filled with, as many as there is room for
         /// (`Session::show_bots`).
         bots: LobbyBots,
+        /// How many karts the host's races take ([`Slots`](crate::Slots)).
+        slots: u8,
     },
     /// Reliable, host to each client: a message for the players to read.
     Announce { text: String },
@@ -503,6 +509,7 @@ mod tests {
                 nick: "Penta Penguin".into(),
             },
             Message::Reject { host: 2, yours: 1 },
+            Message::NoRoom { seq: 3, free: 1, stays: Some((false, vec![4])) },
             Message::Gone { epoch: 1, slot: 2 },
             Message::Have {
                 epoch: 1,
@@ -564,6 +571,7 @@ mod tests {
                     retail: true,
                     difficulty: 0xa0,
                 },
+                slots: 16,
             },
             Message::Announce {
                 text: "Restarting in 5".into(),

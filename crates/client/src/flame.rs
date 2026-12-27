@@ -150,19 +150,28 @@ pub fn update(
 
         // Fading in the colour, and in the alpha of the blended parts.
         let fade = (1.0 - turbo.alpha_scale as f32 / ALPHA_GONE).clamp(0.0, 1.0);
-        let dim = |m: &mut StandardMaterial| {
+        let dimmed = |m: &StandardMaterial| {
             let masked = matches!(m.alpha_mode, AlphaMode::Mask(_));
-            m.base_color = Color::linear_rgba(fade, fade, fade, if masked { 1.0 } else { fade });
+            Color::linear_rgba(fade, fade, fade, if masked { 1.0 } else { fade })
         };
+        // (Only when it differs: `get_mut` alone has the render world prepare the material and its
+        // bind group again, which for a field of karts on turbo is milliseconds a frame.)
+        let stale = |m: &StandardMaterial| m.base_color != dimmed(m);
         for child in children {
             let Ok((standard, subtract)) = parts.get(*child) else {
                 continue;
             };
-            if let Some(mut m) = standard.and_then(|h| materials.get_mut(&h.0)) {
-                dim(&mut m);
+            if let Some(h) = standard
+                && materials.get(&h.0).is_some_and(stale)
+                && let Some(mut m) = materials.get_mut(&h.0)
+            {
+                m.base_color = dimmed(&m);
             }
-            if let Some(mut m) = subtract.and_then(|h| subtract_materials.get_mut(&h.0)) {
-                dim(&mut m.base);
+            if let Some(h) = subtract
+                && subtract_materials.get(&h.0).is_some_and(|m| stale(&m.base))
+                && let Some(mut m) = subtract_materials.get_mut(&h.0)
+            {
+                m.base.base_color = dimmed(&m.base);
             }
         }
     }

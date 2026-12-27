@@ -47,6 +47,8 @@ pub(crate) struct HostState {
     pub(crate) locked: bool,
     /// The bots the races are filled with, for the lobby to show (`Session::show_bots`).
     pub(crate) shown_bots: crate::LobbyBots,
+    /// How many karts the races take (`Session::set_slots`).
+    pub(crate) slots: crate::Slots,
     /// The players that left the race, whose pads are still being settled, by slot.
     pub(crate) departures: HashMap<usize, Departure>,
     /// The listing of the lobby in the realm, if it is public.
@@ -57,9 +59,33 @@ pub(crate) struct HostState {
     pub(crate) handoff: Option<Handoff>,
     /// Our own extra players' characters (split screen), for the lobby to tell of.
     pub(crate) extras: Vec<u8>,
-    /// The characters of the bots that fill a race up to [`MAX_PLAYERS`], as many of them as
+    /// The characters of the bots that fill a race up to `slots`, as many of them as
     /// it takes (`Session::set_bots`); none, to race without.
     pub(crate) bots: Vec<u8>,
+}
+
+impl HostState {
+    /// The slots the players in the lobby take, split screens' extras included, without those of
+    /// `but` (a guest that leaves the lobby or asks for others).
+    pub(crate) fn taken_but(&self, but: Option<EndpointId>) -> usize {
+        let guests = self.guests.iter().filter(|g| Some(g.id) != but && !self.gone.contains(&g.id));
+        1 + self.extras.len() + guests.map(Guest::takes).sum::<usize>()
+    }
+
+    pub(crate) fn taken(&self) -> usize {
+        self.taken_but(None)
+    }
+
+}
+
+/// Whether a machine that takes `had` of the lobby's slots can take `wants`, with `others` taken
+/// by the rest; if not, how many are free. Taking no more than before is always fine.
+pub(crate) fn room_for(slots: crate::Slots, others: usize, had: usize, wants: usize) -> Result<(), usize> {
+    if wants <= had || others + wants <= slots.get() {
+        Ok(())
+    } else {
+        Err(slots.get().saturating_sub(others + had))
+    }
 }
 
 /// A handover of the lobby that waits for the guest to say it is ready.
@@ -80,6 +106,8 @@ pub(crate) struct Heirs {
     pub(crate) nicks: HashMap<EndpointId, String>,
     /// How the lobby is listed, if it is.
     pub(crate) public: Option<Public>,
+    /// How many karts its races take: it may have more players than the default by now.
+    pub(crate) slots: crate::Slots,
     /// The hosts that are gone, as far as we have found out (the one that closed, and every heir
     /// that could not be reached or closed in turn).
     pub(crate) dead: HashSet<EndpointId>,
@@ -119,6 +147,13 @@ pub(crate) struct Guest {
     pub(crate) spectator: bool,
     /// Its NAT is the hard kind (from its Nat).
     pub(crate) hard: bool,
+}
+
+impl Guest {
+    /// The slots it takes: none before it said what it drives, or if it only watches.
+    pub(crate) fn takes(&self) -> usize {
+        if self.spectator || self.hello.is_none() { 0 } else { 1 + self.extras.len() }
+    }
 }
 
 /// The race as agreed at the start.
@@ -335,6 +370,25 @@ pub(crate) fn start_over(links: &mut HashMap<EndpointId, Link>, epoch: u32, plan
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_machine_gets_in_whole_or_not_at_all() {
+        let slots = crate::Slots::default();
+        // Joining: up to the last slot, and not past it.
+        assert_eq!(room_for(slots, 6, 0, 2), Ok(()));
+        assert_eq!(room_for(slots, 6, 0, 3), Err(2));
+        assert_eq!(room_for(slots, 8, 0, 1), Err(0));
+        // One more at a machine that is in: its own slots are not free, nor in its way.
+        assert_eq!(room_for(slots, 5, 2, 3), Ok(()));
+        assert_eq!(room_for(slots, 5, 2, 4), Err(1));
+        // Spectators, and those who leave or change racer, get their way in a full lobby.
+        assert_eq!(room_for(slots, 8, 0, 0), Ok(()));
+        assert_eq!(room_for(slots, 6, 2, 2), Ok(()));
+        assert_eq!(room_for(slots, 6, 2, 1), Ok(()));
+        // The host made it bigger.
+        assert_eq!(room_for(crate::Slots::new(16), 8, 0, 8), Ok(()));
+        assert_eq!(room_for(crate::Slots::new(16), 9, 0, 8), Err(7));
+    }
 
     #[test]
     fn the_furthest_back_silent_player_is_removed() {

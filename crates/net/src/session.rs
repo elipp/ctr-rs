@@ -16,13 +16,14 @@ use crate::conn::{
     stamp,
 };
 use crate::peers::{
-    Departure, Guest, Handoff, Heirs, HostState, Link, Plan, Role, dial_links, stalled, start_over,
+    Departure, Guest, Handoff, Heirs, HostState, Link, Plan, Role, dial_links, room_for, stalled,
+    start_over,
 };
 use crate::realm::Publisher;
 use crate::transfers::{Transfer, Verdict};
 use crate::wire::{Countdown, Message, PING_SECONDS};
 use crate::{
-    ALPN, Command, RetailBots, Error, NOT_NOW, Event, Io, KICK_AFTER_DEFAULT, KICKED, MAX_BLOB, MAX_PLAYERS, MESH_ALPN, PeerInfo, Player,
+    ALPN, Command, RetailBots, Error, NOT_NOW, Event, Io, KICK_AFTER_DEFAULT, KICKED, MAX_BLOB, MAX_KARTS_ALONE, MAX_PLAYERS, MESH_ALPN, PeerInfo, Player,
     Public, RateLimit, Tick, Ticket, clean_chat, clean_nick, kick_after,
 };
 
@@ -210,6 +211,7 @@ pub(crate) async fn tell_lobby(
             .map(|p| (*p.realm.as_bytes(), p.name.clone(), p.track.clone())),
         locked: host.locked,
         bots: host.shown_bots,
+        slots: host.slots.get() as u8,
     };
     for guest in &guests {
         let _ = send_reliably(&guest.connection, &message).await;
@@ -220,21 +222,16 @@ pub(crate) async fn tell_lobby(
         you: Some(0),
         locked: host.locked,
         bots: host.shown_bots,
+        slots: host.slots,
     });
 }
 
 /// Tells the realm how the lobby stands now (it sends only what changed).
 fn refresh_listing(host: &HostState, build: u32) {
     if let Some(publisher) = &host.publisher {
-        // Us, and the guests that drive (a spectator takes no place, nor does a guest that has not
-        // said what it drives).
-        let driving = host
-            .guests
-            .iter()
-            .filter(|g| !g.spectator && g.hello.is_some() && !host.gone.contains(&g.id))
-            .count();
         publisher.refresh(
-            (1 + driving).min(u8::MAX as usize) as u8,
+            host.taken().min(u8::MAX as usize) as u8,
+            host.slots.get() as u8,
             host.racing,
             build,
         );
@@ -318,7 +315,7 @@ pub(crate) async fn run(
         Role::Join(ticket) => {
             let connected = tokio::select! {
                 _ = &mut io.stop => return Ok(()),
-                connection = endpoint.connect(ticket.addr(), ALPN) => connection,
+                connection = endpoint.connect(ticket.addr(), &ALPN) => connection,
             };
             match connected {
                 Ok(connection) => {
@@ -342,6 +339,9 @@ pub(crate) async fn run(
                 Err(_) if matchmade.is_some() => {
                     heirs.dead.insert(ticket.id);
                     heirs.searching = true;
+                }
+                Err(e) if crate::realm::is_alpn_mismatch(&e) => {
+                    return Err("the host is on a different version of the game".into());
                 }
                 Err(e) => return Err(e.into()),
             }
@@ -514,7 +514,7 @@ pub(crate) async fn run(
                 {
                     io.event(Event::Announce(MATCHMADE.into()));
                 }
-                Command::Lock(_) | Command::ShowBots(_) | Command::Bots(_) if matchmade.is_some() => {}
+                Command::Lock(_) | Command::ShowBots(_) | Command::Slots(_) | Command::Bots(_) if matchmade.is_some() => {}
                 // Goes ahead below, once every guest has said what it drives.
                 Command::Start { track, hash, rules, retail } => if let Some(host) = &mut host
                     && host.handoff.is_none()
@@ -593,7 +593,16 @@ pub(crate) async fn run(
                         hellos += 1;
                     }
                 },
-                Command::Extras(new) => if !spectator && new != extras && !host.as_ref().is_some_and(|h| h.racing || h.locked) {
+                // (A guest's are for its host to take, or not: `Message::NoRoom`.)
+                Command::Extras(new) => if new != extras && !host.as_ref().is_some_and(|h| h.racing || h.locked) {
+                    if let Some(host) = &host
+                        && matchmade.is_none()
+                        && let had = 1 + host.extras.len()
+                        && let Err(free) = room_for(host.slots, host.taken() - had, had, 1 + new.len())
+                    {
+                        io.event(Event::NoRoom { free, spectator: false });
+                        continue;
+                    }
                     extras = new;
                     if let Some(host) = &mut host {
                         host.extras = extras.clone();
@@ -615,6 +624,17 @@ pub(crate) async fn run(
                     && host.shown_bots != bots
                 {
                     host.shown_bots = bots;
+                    tell_lobby(me, character, &nick, host, &io).await;
+                },
+                Command::Slots(slots) => if let Some(host) = &mut host
+                    && host.slots != slots
+                {
+                    if host.taken() > slots.get() {
+                        io.event(Event::Announce(format!("There are {} players in the lobby", host.taken())));
+                        continue;
+                    }
+                    host.slots = slots;
+                    refresh_listing(host, build);
                     tell_lobby(me, character, &nick, host, &io).await;
                 },
                 Command::Spectate(watch) => if watch != spectator && let Some(connection) = &host_connection {
@@ -801,16 +821,56 @@ pub(crate) async fn run(
                             "the host plays another version of the sim ({theirs}, yours is {yours}): you both need the same build"
                         ).into());
                     }
+                    // (An answer to a Hello before the latest is of no use any more.)
+                    Message::NoRoom { seq, free, stays } => if from == host_id && host.is_none() {
+                        match stays {
+                            None => return Err(crate::no_room(free.into()).into()),
+                            Some((watching, had)) => if seq + 1 == hellos {
+                                (spectator, extras) = (watching, had);
+                                io.event(Event::NoRoom { free: free.into(), spectator });
+                            },
+                        }
+                    }
                     Message::Hello { character: theirs, extras: theirs_extras, seq, nick: theirs_nick, spectator: watches, .. } => {
+                        let others = host.as_ref().map_or(0, |h| h.taken_but(Some(from)));
                         if let Some(host) = &mut host
                             && let Some(guest) = host.guests.iter_mut().find(|g| g.id == from)
                             && guest.hello.is_none_or(|(have, _)| seq > have)
                         {
-                            // (While characters are fixed, a guest drives on with the one it has,
-                            // and its extras stay as they were. The first Hello sets them.)
+                            let mut watches = watches;
+                            let mut theirs_extras: Vec<u8> = theirs_extras
+                                .into_iter()
+                                .take(MAX_PLAYERS - 1)
+                                .map(|c| if c < crate::CHARACTERS { c } else { 0 })
+                                .collect();
+                            // While characters are fixed, a guest drives on with the one it has,
+                            // and its extras stay as they were, as many too. (The first Hello
+                            // sets them, and the one that ends its watching.)
                             let fixed = host.locked && guest.hello.is_some();
+                            if fixed && !guest.spectator {
+                                theirs_extras = guest.extras.clone();
+                            }
+                            let (had, wants) = (guest.takes(), if watches { 0 } else { 1 + theirs_extras.len() });
+                            if matchmade.is_none() && let Err(free) = room_for(host.slots, others, had, wants) {
+                                let free = free as u8;
+                                if guest.hello.is_none() {
+                                    let turned = Message::NoRoom { seq, free, stays: None };
+                                    let _ = send_reliably(&guest.connection, &turned).await;
+                                    host.guests.retain(|g| g.id != from);
+                                    let who = name_of(from, &clean_nick(&theirs_nick));
+                                    io.event(Event::Announce(format!("{who} was turned away: not enough free slots")));
+                                    continue;
+                                }
+                                // (A spectator's extras wait with it.)
+                                watches = guest.spectator;
+                                if !watches {
+                                    theirs_extras = guest.extras.clone();
+                                }
+                                let stays = Message::NoRoom { seq, free, stays: Some((watches, theirs_extras.clone())) };
+                                let _ = send_reliably(&guest.connection, &stays).await;
+                            }
                             let theirs = match guest.hello {
-                                Some((_, had)) if host.locked => had,
+                                Some((_, had)) if fixed => had,
                                 _ => theirs,
                             };
                             let theirs = if theirs < crate::CHARACTERS { theirs } else { 0 };
@@ -818,16 +878,8 @@ pub(crate) async fn run(
                             // (A match's players drive: a spectator would leave a place empty.)
                             let watches = watches && matchmade.is_none();
                             guest.spectator = watches;
-                            // (A spectator has no extras; the rest is cut to fit a race at the start.)
-                            if watches {
-                                guest.extras = Vec::new();
-                            } else if !fixed {
-                                guest.extras = theirs_extras
-                                    .into_iter()
-                                    .take(MAX_PLAYERS - 1)
-                                    .map(|c| if c < crate::CHARACTERS { c } else { 0 })
-                                    .collect();
-                            }
+                            // (A spectator has no extras.)
+                            guest.extras = if watches { Vec::new() } else { theirs_extras };
                             if seq >= guest.nick.0 {
                                 guest.nick = (seq, clean_nick(&theirs_nick));
                             }
@@ -946,7 +998,7 @@ pub(crate) async fn run(
                             io.event(Event::Announce(format!("{name} is now the lobby host")));
                         }
                     }
-                    Message::Lobby { players, watching, public, locked, bots } if from == host_id && host.is_none() => {
+                    Message::Lobby { players, watching, public, locked, bots, slots } if from == host_id && host.is_none() => {
                         let players: Vec<Player> = players
                             .iter()
                             .map(|(bytes, character, nick, extras)| {
@@ -983,10 +1035,12 @@ pub(crate) async fn run(
                         heirs.public = public.and_then(|(realm, name, track)| {
                             Some(Public { realm: EndpointId::from_bytes(&realm).ok()?, name, track })
                         });
+                        let slots = crate::Slots::new(slots);
+                        heirs.slots = slots;
                         heirs.dead.clear();
                         heirs.heard.clear();
                         heirs.handed_over = false;
-                        io.event(Event::Lobby { players, spectators, you, locked, bots });
+                        io.event(Event::Lobby { players, spectators, you, locked, bots, slots });
                     }
                     Message::Start { epoch: new, slot, characters, track, hash, rules, retail, roster, hard, bots }
                         if from == host_id && host.is_none() =>
@@ -1401,6 +1455,7 @@ pub(crate) async fn run(
                     let mut state = HostState {
                         extras: extras.clone(),
                         public: heirs.public.clone(),
+                        slots: heirs.slots,
                         shown_bots: matchmade.as_ref().map(Matchmade::shown_bots).unwrap_or_default(),
                         ..HostState::default()
                     };
@@ -1478,7 +1533,7 @@ pub(crate) async fn run(
                         let deadline = Instant::now() + HEIR_DIAL_TIMEOUT;
                         let mut connection = None;
                         while Instant::now() < deadline {
-                            let connect = endpoint.connect(EndpointAddr::new(id), ALPN);
+                            let connect = endpoint.connect(EndpointAddr::new(id), &ALPN);
                             match timeout(
                                 deadline.saturating_duration_since(Instant::now()),
                                 connect,
@@ -1633,8 +1688,10 @@ pub(crate) async fn run(
             let racers: Vec<&Guest> = host.guests.iter().filter(|g| !g.spectator).collect();
             let watchers: Vec<&Guest> = host.guests.iter().filter(|g| g.spectator).collect();
             // The extras take what room the players leave, ours first, then the guests' in the
-            // order they joined.
-            let mut room = MAX_PLAYERS.saturating_sub(1 + racers.len());
+            // order they joined. (There is room for all but in a match: `HostState::taken`.)
+            let alone = host.guests.is_empty() && matchmade.is_none();
+            let most = if alone { MAX_KARTS_ALONE } else { host.slots.get() };
+            let mut room = most.saturating_sub(1 + racers.len());
             let mut fit = |extras: &[u8]| {
                 let take = extras.len().min(room);
                 room -= take;

@@ -81,6 +81,8 @@ const POP_DECAY: f32 = 1.75;
 const LINE_HEIGHT: f32 =
     PORTRAIT_WIDTH * HEIGHT as f32 * crate::hud::PIXEL.y / (WIDTH as f32 * crate::hud::PIXEL.x);
 const LINE_GAP: f32 = 4.0;
+/// The lines that fit the window's height under the title: a longer table shrinks to theirs.
+const FULL_SIZE_LINES: usize = 10;
 
 /// The width of a [`POINTS`] cell's total, right-aligned in it so the race's "+N" all line up.
 const TOTAL_WIDTH: f32 = 64.0;
@@ -304,7 +306,7 @@ struct Shown {
     until: f32,
     /// Whether the countdown to the cup's next race was on: its end takes the standings down.
     counting: bool,
-    /// The [`scale`] it was built at.
+    /// The [`scale`] it was built at, shrunk to fit.
     scale: f32,
 }
 
@@ -398,7 +400,8 @@ fn show(
     } else {
         None
     };
-    let k = scale(&size);
+    let lines = table.as_ref().map_or(0, |t| t.lines.len());
+    let k = scale(&size) * FULL_SIZE_LINES as f32 / lines.max(FULL_SIZE_LINES) as f32;
     if table == shown.table && k == shown.scale {
         return;
     }

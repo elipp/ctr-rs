@@ -4,6 +4,8 @@ FROM rust:1-slim-trixie AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
+# `realm::RELEASE`.
+ARG CTR_RELEASE=
 # The cache mounts keep the registry and the target dir between builds, so only what changed is
 # compiled again. (The binary is copied out in the same step, as the target dir is not in the
 # image.)

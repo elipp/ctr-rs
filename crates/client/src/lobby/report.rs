@@ -30,6 +30,7 @@ pub(super) fn report(
     };
     let mut failed = None;
     let mut promoted = None;
+    let mut no_room = None;
     let mut handed_over = false;
     let mut listed = None;
     let mut wanted_map = None;
@@ -103,12 +104,17 @@ pub(super) fn report(
                 you,
                 locked,
                 bots,
+                slots,
             } => {
                 // The match's lobby is up: the queue is behind us.
                 if let Some(Queue::Found { found, .. }) = lobby.queue.take() {
                     lobby.last_match = Some(found.lobby);
                 }
-                roster = Some((players, spectators, you, locked, bots));
+                roster = Some((players, spectators, you, locked, bots, slots));
+            }
+            Event::NoRoom { free, spectator } => {
+                no_room = Some(spectator);
+                toasts.write(Toast::error(net::no_room(free), 3000));
             }
             Event::Announce(text) => announce(&mut toasts, text),
             Event::Countdown(countdown) => {
@@ -175,9 +181,8 @@ pub(super) fn report(
                 let mut characters = characters;
                 characters.iter_mut().for_each(on_roster);
                 let mut retail = retail;
-                retail
-                    .characters
-                    .truncate(race::MAX_KARTS.saturating_sub(characters.len()));
+                let most = if lobby.joined { net::MAX_SLOTS } else { race::CAPACITY };
+                retail.characters.truncate(most.saturating_sub(characters.len()));
                 retail.characters.iter_mut().for_each(on_roster);
                 stopped = false;
                 started_cup = Some(retail.cup);
@@ -259,6 +264,9 @@ pub(super) fn report(
     if let Some(Queue::Found { at, left, .. }) = &mut lobby.queue {
         let gone = (time.elapsed_secs() - *at).max(0.0) as u32;
         *left = score::matching::ACCEPT_SECONDS.saturating_sub(gone);
+    }
+    if let Some(spectator) = no_room {
+        lobby.spectator = spectator;
     }
     // We handed the lobby over, and are a guest of the new host: what only the host has is theirs.
     if handed_over {
@@ -385,9 +393,10 @@ pub(super) fn report(
         lobby.close(&mut race_on);
         return;
     }
-    if let Some((players, spectators, you, locked, bots)) = roster {
+    if let Some((players, spectators, you, locked, bots, slots)) = roster {
         lobby.characters_locked = locked;
         lobby.lobby_bots = bots;
+        lobby.lobby_slots = slots;
         // The names are told apart among everyone in the lobby, those who only watch too.
         let mut labels = net::display_names(
             &players

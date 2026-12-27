@@ -737,6 +737,140 @@ fn a_handover_is_turned_down_in_a_race() {
 }
 
 #[test]
+fn a_host_alone_has_room_for_many_more_bots() {
+    let host = net::host(3, &[], "", BUILD);
+    wait_for(&host, "the lobby to open", |e| matches!(e, Event::Open(_)));
+    host.set_bots(vec![1; 200]);
+    host.start(5, 0, RULES, net::RetailBots::default());
+    wait_for(&host, "the start", |e| match e {
+        Event::Started { characters, bots, .. } => {
+            assert_eq!(characters.len(), net::MAX_KARTS_ALONE);
+            assert_eq!(bots, net::MAX_KARTS_ALONE - 1);
+            true
+        }
+        _ => false,
+    });
+}
+
+#[test]
+fn a_host_can_make_room_for_more_karts_and_its_guests_are_told() {
+    let host = net::host(3, &[], "", BUILD);
+    let mut ticket = None;
+    wait_for(&host, "the lobby to open", |e| match e {
+        Event::Open(t) => {
+            ticket = Some(t);
+            true
+        }
+        _ => false,
+    });
+    let guest = net::join(ticket.unwrap(), 7, &[], "", BUILD);
+    host.set_slots(net::Slots::new(16));
+    wait_for(&guest, "the lobby's slots", |e| match e {
+        Event::Lobby { slots, players, .. } => slots.get() == net::MAX_SLOTS && players.len() == 2,
+        _ => false,
+    });
+    host.set_bots(vec![1; 200]);
+    host.start(5, 0, RULES, net::RetailBots::default());
+    for session in [&host, &guest] {
+        wait_for(session, "the start", |e| match e {
+            Event::Started { characters, bots, .. } => {
+                assert_eq!(characters.len(), net::MAX_SLOTS);
+                assert_eq!(bots, net::MAX_SLOTS - 2);
+                true
+            }
+            _ => false,
+        });
+    }
+}
+
+/// The lobby of `host` as told to `session` has players with these numbers of extras.
+fn wait_for_extras(session: &Session, what: &str, want: &[usize]) {
+    wait_for(session, what, |e| match e {
+        Event::Lobby { players, .. } => {
+            players.iter().map(|p| p.extras.len()).collect::<Vec<_>>() == want
+        }
+        _ => false,
+    });
+}
+
+#[test]
+fn every_player_takes_a_slot_and_the_ones_with_none_are_turned_away() {
+    let host = net::host(3, &[1, 1, 1], "", BUILD);
+    let mut ticket = None;
+    wait_for(&host, "the lobby to open", |e| match e {
+        Event::Open(t) => {
+            ticket = Some(t);
+            true
+        }
+        _ => false,
+    });
+    let ticket = ticket.unwrap();
+    // 4 and 2 of the 8.
+    let guest = net::join(ticket.clone(), 7, &[2], "", BUILD);
+    wait_for_extras(&host, "the guest", &[3, 1]);
+
+    // Three do not fit in the two that are left, whole or in part.
+    let crowd = net::join(ticket.clone(), 8, &[2, 2], "", BUILD);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut why = None;
+    while why.is_none() {
+        assert!(Instant::now() < deadline, "they were not turned away");
+        for event in crowd.poll() {
+            if let Event::Failed(text) = event {
+                why = Some(text);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(why.unwrap(), net::no_room(2));
+
+    // Nor three more at a machine that is in, which stays as it was; two do.
+    let refused = |e| matches!(e, Event::NoRoom { free: 2, spectator: false });
+    guest.set_extras(&[2, 4, 5, 6]);
+    wait_for(&guest, "the guest's refusal", refused);
+    host.set_extras(&[1; 6]);
+    wait_for(&host, "the host's refusal", refused);
+    guest.set_extras(&[2, 4, 5]);
+    wait_for_extras(&host, "the guest's extras", &[3, 3]);
+
+    // A spectator needs no slot, until it drives.
+    let watcher = net::spectate(ticket, "", BUILD);
+    wait_for(&watcher, "the lobby", |e| matches!(e, Event::Lobby { .. }));
+    watcher.set_spectator(false);
+    wait_for(&watcher, "the watcher's refusal", |e| {
+        matches!(e, Event::NoRoom { free: 0, spectator: true })
+    });
+    // Another player at the host's gone, there is one.
+    host.set_extras(&[1, 1]);
+    wait_for_extras(&watcher, "the free slot", &[2, 3]);
+    watcher.set_spectator(false);
+    wait_for_extras(&host, "the watcher to drive", &[2, 3, 0]);
+}
+
+#[test]
+fn the_slots_do_not_go_below_the_players() {
+    let host = net::host(3, &[1; 7], "", BUILD);
+    let mut ticket = None;
+    host.set_slots(net::Slots::new(16));
+    wait_for(&host, "the lobby to open", |e| match e {
+        Event::Open(t) => {
+            ticket = Some(t);
+            true
+        }
+        _ => false,
+    });
+    let _guest = net::join(ticket.unwrap(), 7, &[], "", BUILD);
+    wait_for_extras(&host, "the guest", &[7, 0]);
+    host.set_slots(net::Slots::new(8));
+    wait_for(&host, "the refusal", |e| matches!(e, Event::Announce(_)));
+    host.set_extras(&[1; 6]);
+    wait_for(&host, "the lobby as big as before", |e| match e {
+        Event::Lobby { slots, .. } => slots.get() == 16,
+        _ => false,
+    });
+}
+
+#[test]
 fn the_hosts_bots_fill_the_race_and_their_pads_reach_the_guests() {
     let host = net::host(3, &[], "", BUILD);
     let mut ticket = None;
@@ -997,11 +1131,11 @@ fn extras_changed_in_the_lobby_are_the_ones_that_race_unless_characters_are_fixe
     host.set_extras(&[10]);
     guest.set_extras(&[11]);
     std::thread::sleep(Duration::from_millis(500));
-    // With the characters fixed, a guest's change is not taken.
+    // With the characters fixed, a change is not taken, nor one of how many they are.
     host.lock_characters(true);
     std::thread::sleep(Duration::from_millis(500));
-    guest.set_extras(&[12]);
-    host.set_extras(&[13]);
+    guest.set_extras(&[12, 1]);
+    host.set_extras(&[13, 1]);
     std::thread::sleep(Duration::from_millis(500));
     host.start(5, 0, RULES, net::RetailBots::default());
     for session in sessions {
