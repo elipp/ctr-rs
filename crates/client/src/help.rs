@@ -141,19 +141,19 @@ impl Page {
                 (
                     "CUPS",
                     "A cup is several tracks in a row, scored with points. Make one and start \
-                     it in the menu's {blue}Cup wizard{/}, or with {gold}/cup{/}."
+                     it in {blue}Menu -> Lobby options -> Cup wizard{/}, or with {gold}/cup{/}."
                         .into(),
                 ),
                 (
                     "LOBBY SLOTS",
                     "A lobby has 8 slots for players and bots. To race with up to 16, change \
-                     {blue}Lobby slots{/} in the menu, or type {gold}/lobby slots 16{/}."
+                     {blue}Lobby slots{/} in {blue}Menu -> Lobby options{/}, or type {gold}/lobby slots 16{/}."
                         .into(),
                 ),
                 (
                     "BOTS",
                     "Bots fill empty slots in a lobby: up to 7 by default. Configure number, \
-                        difficulty and bot AI type in the {blue}Bots{/} section, or with {gold}/bots{/}."
+                        difficulty and bot AI type in {blue}Menu -> Lobby options -> Bots{/}, or with {gold}/bots{/}."
                         .into(),
                 ),
             ],

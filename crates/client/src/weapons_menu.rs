@@ -1,5 +1,5 @@
 //! The pause menu's weapons page: `/weapons` as menu rows, built like `bots_menu.rs`. Opened from
-//! the main view and from the cup wizard (`View::Weapons`, `View::CupWeapons`: they differ only in
+//! Lobby options and from the cup wizard (`View::Weapons`, `View::CupWeapons`: they differ only in
 //! where Back goes).
 //!
 //! Every edit is an `Action::Weapons` with the whole mask, so it has `bots_menu.rs`'s one edit a

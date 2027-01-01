@@ -229,6 +229,8 @@ pub(crate) enum View {
     Video,
     /// The version and the licenses.
     About,
+    /// What the host sets for the lobby: the cup wizard, bots, weapons, slots.
+    LobbyOptions,
     CupWizard,
     Weapons,
     /// The same page, opened from the cup wizard.
@@ -247,6 +249,7 @@ impl View {
     fn parent(self) -> View {
         match self {
             View::Controls | View::Video => View::Options,
+            View::CupWizard | View::Bots | View::Weapons => View::LobbyOptions,
             View::CupWeapons => View::CupWizard,
             View::BotPool => View::Bots,
             View::Leaderboards => View::PlaySolo,
@@ -264,6 +267,7 @@ impl View {
             View::Multiplayer => Item::Multiplayer,
             View::Options => Item::Options,
             View::About => Item::About,
+            View::LobbyOptions => Item::LobbyOptions,
             View::CupWizard => Item::CupWizard,
             View::Bots => Item::BotsMenu,
             View::Weapons => Item::WeaponsMenu,
@@ -327,6 +331,8 @@ pub(crate) enum Item {
     /// Shows the version and the licenses.
     About,
     CopyCrashLog,
+    /// Shows `View::LobbyOptions`.
+    LobbyOptions,
     CupWizard,
     Cup(CupItem),
     BotsMenu,
@@ -386,9 +392,11 @@ impl Item {
             Item::Rejoin => now.last_match,
             // What the lobby's next race is of. (Bots only race in a lobby: offline there's
             // nothing for them to fill.)
-            Item::CupWizard | Item::BotsMenu | Item::WeaponsMenu | Item::LobbySlots => {
-                now.place == Place::Host && !racing
-            }
+            Item::LobbyOptions
+            | Item::CupWizard
+            | Item::BotsMenu
+            | Item::WeaponsMenu
+            | Item::LobbySlots => now.place == Place::Host && !racing,
             // (The host's leaving takes the lobby away from everyone in it.)
             Item::CloseLobby => now.place == Place::Host,
             Item::LeaveLobby => {
@@ -613,6 +621,23 @@ fn items(
         View::Controls => return ("Controls".into(), controls_items(config, menu.capturing)),
         View::Video => return ("Video".into(), video_menu::items(config, window)),
         View::About => return ("About".into(), vec![entry(Item::Back, "Back")]),
+        View::LobbyOptions => {
+            let items = vec![
+                entry(Item::CupWizard, "Cup wizard"),
+                entry(Item::BotsMenu, "Bots"),
+                entry(Item::WeaponsMenu, "Weapons")
+                    .help("Which weapons the crates give in races you host, and how often."),
+                Entry::new(
+                    Item::LobbySlots,
+                    "Lobby slots",
+                    Kind::Cycle(lobby.slots_now().get().to_string()),
+                )
+                .inline()
+                .help("How many karts can race, players and bots together. 8 by default, up to 16. Bots only get the slots players leave free."),
+                entry(Item::Back, "Back").starts_section(),
+            ];
+            return ("Lobby options".into(), offered(items, now));
+        }
         View::CupWizard => {
             let items = cup_wizard::items(&menu.cup, lobby, race_on, config);
             return ("Cup wizard".into(), typed_into(items, menu));
@@ -660,17 +685,7 @@ fn items(
         entry(Item::PlaySolo, "Play solo"),
         entry(Item::ReassignControllers, "Reassign controllers")
             .help("Each player presses a button to join again, starting with player 1."),
-        entry(Item::CupWizard, "Cup wizard"),
-        entry(Item::BotsMenu, "Bots"),
-        entry(Item::WeaponsMenu, "Weapons")
-            .help("Which weapons the crates give in races you host, and how often."),
-        Entry::new(
-            Item::LobbySlots,
-            "Lobby slots",
-            Kind::Cycle(lobby.slots_now().get().to_string()),
-        )
-        .inline()
-        .help("How many karts can race, players and bots together. 8 by default, up to 16. Bots only get the slots players leave free."),
+        entry(Item::LobbyOptions, "Lobby options"),
         entry(Item::LeaveLobby, leave),
         entry(Item::CloseLobby, "Close lobby"),
         entry(Item::Multiplayer, "Multiplayer"),
@@ -1465,6 +1480,10 @@ pub(crate) fn input(
                     }));
                     menu.open = false;
                 }
+            }
+            Some(Item::LobbyOptions) => {
+                menu.view = View::LobbyOptions;
+                menu.selected = 0;
             }
             Some(Item::CupWizard) => {
                 menu.view = View::CupWizard;
@@ -2822,10 +2841,11 @@ mod tests {
     #[test]
     fn a_race_takes_the_hosts_rows_and_their_views_away() {
         let (waiting, racing) = (at(Place::Host, Race::None), at(Place::Host, Race::Shared));
-        for item in [Item::CupWizard, Item::BotsMenu, Item::WeaponsMenu] {
+        for item in [Item::LobbyOptions, Item::CupWizard, Item::BotsMenu, Item::WeaponsMenu] {
             assert!(item.applies(waiting) && !item.applies(racing), "{item:?}");
         }
         for view in [
+            View::LobbyOptions,
             View::CupWizard,
             View::CupWeapons,
             View::Weapons,
