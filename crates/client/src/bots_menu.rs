@@ -95,7 +95,6 @@ fn set(bots: BotSettings, change: impl FnOnce(&mut BotSettings)) -> Option<Actio
         kind: (to.kind != bots.kind).then_some(to.kind),
         pool: (to.pool != bots.pool).then_some(to.pool),
         pick: (to.pick != bots.pick).then_some(to.pick),
-        quiet: true,
     })
 }
 
@@ -198,7 +197,7 @@ mod tests {
         assert!(!take_icon(BotsItem::PoolGrid, 16, &mut draft));
         assert!(matches!(
             leave_pool(draft, bots),
-            Ok(Some(Action::Bots { pool: Some(8), quiet: true, .. }))
+            Ok(Some(Action::Bots { pool: Some(8), .. }))
         ));
         assert!(matches!(leave_pool(ALL_CHARACTERS, bots), Ok(None)));
     }

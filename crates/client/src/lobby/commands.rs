@@ -431,7 +431,6 @@ pub(super) fn run(
                 kind,
                 pool,
                 pick,
-                quiet,
             } => {
                 let changed = count.is_some()
                     || difficulty.is_some()
@@ -452,6 +451,11 @@ pub(super) fn run(
                 }
                 if let Some(pick) = pick {
                     lobby.bots.pick = *pick;
+                }
+                // No toast of a change, only of a bare `/bots`.
+                if changed {
+                    lobby.set_series_bots(now);
+                    continue;
                 }
                 let bots = lobby.bots;
                 let difficulty = super::difficulty_name(bots.difficulty);
@@ -477,20 +481,7 @@ pub(super) fn run(
                 if bots.pick == super::BotPick::Random {
                     text += ", picked at random";
                 }
-                if changed {
-                    lobby.set_series_bots(now);
-                    if race_on.is_on() {
-                        let cup = lobby.series.as_ref().is_some_and(|s| s.scored);
-                        text += if cup {
-                            " (from the cup's next race)"
-                        } else {
-                            " (from the next race you start)"
-                        };
-                    }
-                }
-                if !quiet {
-                    toasts.write(Toast::new(text, 3000));
-                }
+                toasts.write(Toast::new(text, 3000));
                 continue;
             }
             Action::LobbySlots(slots) => {

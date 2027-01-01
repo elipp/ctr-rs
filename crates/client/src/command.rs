@@ -106,16 +106,14 @@ pub enum Action {
         /// `BotSettings::pool`.
         pool: Option<u16>,
         pick: Option<crate::lobby::BotPick>,
-        /// No toast of the settings: the pause menu's bots page shows them itself. Refusals
-        /// still toast.
-        quiet: bool,
     },
     /// The roulette of the races we host (`Config::masked_weapons`, `even_weapon_odds`), or say
     /// what it is with neither. Kept in the config.
     Weapons {
         masked: Option<Vec<u8>>,
         even_odds: Option<bool>,
-        /// As `Bots::quiet`.
+        /// No toast of the settings: the pause menu's page shows them itself. Refusals still
+        /// toast.
         quiet: bool,
     },
     /// The policy the brain bots drive with (`/bots policy`), from the next race on.
@@ -580,7 +578,6 @@ impl Action {
                 kind: None,
                 pool: Some(pool(rest)?),
                 pick: None,
-                quiet: false,
             });
         }
         let (mut count, mut difficulty, mut kind, mut pick) = (None, None, None, None);
@@ -606,7 +603,6 @@ impl Action {
             kind,
             pool: None,
             pick,
-            quiet: false,
         })
     }
 
@@ -2013,7 +2009,6 @@ mod tests {
                 kind: _,
                 pool: _,
                 pick: _,
-                quiet: _,
             }) => Some((count, difficulty)),
             _ => None,
         };
