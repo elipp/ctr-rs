@@ -139,7 +139,7 @@ pub(crate) fn refusal(action: &Action, lobby: &Lobby, race_on: &RaceOn) -> Optio
             net::NOT_NOW
         }
         Action::StartRace if lobby.series.is_some() => net::NOT_NOW,
-        Action::Bots { .. } | Action::BotPolicy(_) if lobby.joined => {
+        Action::Bots { .. } | Action::BotPolicy(_) | Action::Weapons { .. } if lobby.joined => {
             "Only the host of a lobby can do that"
         }
         Action::LobbySlots(_) if lobby.joined => "Only the host of a lobby can do that",
@@ -515,6 +515,31 @@ pub(super) fn run(
                     text += " (from the next race you start)";
                 }
                 toasts.write(Toast::new(text, 3000));
+                continue;
+            }
+            Action::Weapons {
+                masked,
+                even_odds,
+                quiet,
+            } => {
+                let changed = masked.is_some() || even_odds.is_some();
+                if let Some(masked) = masked {
+                    config.masked_weapons = masked.clone();
+                }
+                if let Some(even) = even_odds {
+                    config.even_weapon_odds = *even;
+                }
+                if changed && let Err(why) = config.save() {
+                    toasts.write(Toast::error(why, 3000));
+                }
+                if !quiet {
+                    let mut text = crate::weapons_menu::describe(&config);
+                    if changed && race_on.is_on() {
+                        text += "\n(from the next race you start)";
+                    }
+                    console!("{text}");
+                    toasts.write(Toast::new(text, 3000));
+                }
                 continue;
             }
             Action::BotPolicy(choice) => {

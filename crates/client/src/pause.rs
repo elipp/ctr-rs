@@ -62,6 +62,7 @@ use crate::command::Action;
 use crate::config::Config;
 use crate::controls::{self, Control};
 use crate::cup_wizard::{self, CupItem, Draft, Go};
+use crate::weapons_menu::{self, WeaponsItem};
 use crate::font::{CtrText, Fonts, TexelSize};
 use crate::icon_grid::{self, HasIconGrid, Icons, Steered};
 use crate::lobby::{Lobby, Queue};
@@ -230,6 +231,8 @@ pub(crate) enum View {
     About,
     CupWizard,
     Weapons,
+    /// The same page, opened from the cup wizard.
+    CupWeapons,
     Bots,
     BotPool,
     Tracks,
@@ -244,7 +247,7 @@ impl View {
     fn parent(self) -> View {
         match self {
             View::Controls | View::Video => View::Options,
-            View::Weapons => View::CupWizard,
+            View::CupWeapons => View::CupWizard,
             View::BotPool => View::Bots,
             View::Leaderboards => View::PlaySolo,
             View::Browser | View::NameLobby => View::Multiplayer,
@@ -263,6 +266,7 @@ impl View {
             View::About => Item::About,
             View::CupWizard => Item::CupWizard,
             View::Bots => Item::BotsMenu,
+            View::Weapons => Item::WeaponsMenu,
             View::Tracks => Item::TrackSelect,
             View::ConfirmQuit => Item::Quit,
             View::ConfirmCloseLobby => Item::CloseLobby,
@@ -271,7 +275,7 @@ impl View {
             | View::NameLobby
             | View::Controls
             | View::Video
-            | View::Weapons
+            | View::CupWeapons
             | View::BotPool => return self.parent().applies(now),
         };
         opener.applies(now)
@@ -327,6 +331,8 @@ pub(crate) enum Item {
     Cup(CupItem),
     BotsMenu,
     Bots(BotsItem),
+    WeaponsMenu,
+    Weapons(WeaponsItem),
     /// `/lobby slots`, which Left, Right and taking it toggle.
     LobbySlots,
     /// The host's Leave lobby: asks first (`View::ConfirmCloseLobby`).
@@ -380,7 +386,9 @@ impl Item {
             Item::Rejoin => now.last_match,
             // What the lobby's next race is of. (Bots only race in a lobby: offline there's
             // nothing for them to fill.)
-            Item::CupWizard | Item::BotsMenu | Item::LobbySlots => now.place == Place::Host && !racing,
+            Item::CupWizard | Item::BotsMenu | Item::WeaponsMenu | Item::LobbySlots => {
+                now.place == Place::Host && !racing
+            }
             // (The host's leaving takes the lobby away from everyone in it.)
             Item::CloseLobby => now.place == Place::Host,
             Item::LeaveLobby => {
@@ -609,7 +617,9 @@ fn items(
             let items = cup_wizard::items(&menu.cup, lobby, race_on, config);
             return ("Cup wizard".into(), typed_into(items, menu));
         }
-        View::Weapons => return ("Weapons".into(), cup_wizard::weapon_items(config)),
+        View::Weapons | View::CupWeapons => {
+            return ("Weapons".into(), weapons_menu::items(config));
+        }
         View::Bots => return ("Bots".into(), bots_menu::items(lobby)),
         View::BotPool => {
             return (
@@ -652,6 +662,8 @@ fn items(
             .help("Each player presses a button to join again, starting with player 1."),
         entry(Item::CupWizard, "Cup wizard"),
         entry(Item::BotsMenu, "Bots"),
+        entry(Item::WeaponsMenu, "Weapons")
+            .help("Which weapons the crates give in races you host, and how often."),
         Entry::new(
             Item::LobbySlots,
             "Lobby slots",
@@ -1228,7 +1240,7 @@ pub(crate) fn input(
         }
         if let Some((grid, icon)) = menu.icon_taken.take()
             && let Some(entry) = items.get(grid)
-            && take_icon(entry.item, icon, &mut menu, &mut config)
+            && take_icon(entry.item, icon, &mut menu, &config, &mut actions)
         {
             sound(MENU_TAKE_SFX);
         }
@@ -1280,7 +1292,7 @@ pub(crate) fn input(
                 ..
             }) => {
                 let icon = menu.grid_cursor;
-                if take_icon(*item, icon, &mut menu, &mut config) {
+                if take_icon(*item, icon, &mut menu, &config, &mut actions) {
                     sound(MENU_TAKE_SFX);
                 }
                 None
@@ -1464,10 +1476,9 @@ pub(crate) fn input(
                     item,
                     cup_wizard::Take {
                         slot: &mut menu.cup,
-                        config: &mut config,
+                        config: &config,
                         actions: &mut actions,
                         now: time.elapsed_secs(),
-                        changed: &mut menu.unsaved,
                     },
                 );
                 match go {
@@ -1488,6 +1499,13 @@ pub(crate) fn input(
                     menu.view = view;
                     menu.selected = 0;
                 }
+            }
+            Some(Item::WeaponsMenu) => {
+                menu.view = View::Weapons;
+                menu.selected = 0;
+            }
+            Some(Item::Weapons(item)) => {
+                write(&mut actions, weapons_menu::take(item));
             }
             Some(Item::TrackSelect) => {
                 menu.view = View::Tracks;
@@ -1586,7 +1604,8 @@ fn step(
             actions.write(Action::Players(Some(n as u8)));
             true
         }
-        Item::Cup(item) => cup_wizard::step(item, way, &mut menu.cup, config, &mut menu.unsaved),
+        Item::Cup(item) => cup_wizard::step(item, way, &mut menu.cup, config),
+        Item::Weapons(item) => write(actions, weapons_menu::step(item, config)),
         Item::Bots(item) => write(actions, bots_menu::step(item, way, lobby.bots, lobby.slots_now())),
         Item::LobbySlots => {
             let raised = lobby.slots_now().get() == net::MAX_SLOTS;
@@ -1725,14 +1744,16 @@ fn create_public(menu: &mut PauseMenu, actions: &mut MessageWriter<Action>) {
     actions.write(Action::CreateLobby { public: Some(name) });
 }
 
-/// Returns whether anything changed, for the sound; marks the config unsaved itself.
-fn take_icon(item: Item, icon: usize, menu: &mut PauseMenu, config: &mut Config) -> bool {
+/// Returns whether anything changed, for the sound.
+fn take_icon(
+    item: Item,
+    icon: usize,
+    menu: &mut PauseMenu,
+    config: &Config,
+    actions: &mut MessageWriter<Action>,
+) -> bool {
     match item {
-        Item::Cup(item) => {
-            let changed = cup_wizard::take_icon(item, icon, config);
-            menu.unsaved |= changed;
-            changed
-        }
+        Item::Weapons(item) => write(actions, weapons_menu::take_icon(item, icon, config)),
         Item::Bots(item) => bots_menu::take_icon(item, icon, &mut menu.bot_pool),
         _ => false,
     }
@@ -2066,7 +2087,7 @@ struct PageLayout {
 impl PageLayout {
     fn of(view: View) -> PageLayout {
         match view {
-            View::CupWizard | View::Weapons => PageLayout {
+            View::CupWizard | View::Weapons | View::CupWeapons => PageLayout {
                 // Fits a typical `cup::MAX_NAME` name without the panel growing (and, centred,
                 // shifting) as it is typed. All-W names still overflow it.
                 min_width: 280,
@@ -2801,10 +2822,16 @@ mod tests {
     #[test]
     fn a_race_takes_the_hosts_rows_and_their_views_away() {
         let (waiting, racing) = (at(Place::Host, Race::None), at(Place::Host, Race::Shared));
-        for item in [Item::CupWizard, Item::BotsMenu] {
+        for item in [Item::CupWizard, Item::BotsMenu, Item::WeaponsMenu] {
             assert!(item.applies(waiting) && !item.applies(racing), "{item:?}");
         }
-        for view in [View::CupWizard, View::Weapons, View::Bots, View::BotPool] {
+        for view in [
+            View::CupWizard,
+            View::CupWeapons,
+            View::Weapons,
+            View::Bots,
+            View::BotPool,
+        ] {
             assert!(view.applies(waiting) && !view.applies(racing), "{view:?}");
         }
         for place in [Place::Out, Place::Searching, Place::Match, Place::Guest] {

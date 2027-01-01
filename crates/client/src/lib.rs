@@ -166,6 +166,7 @@ mod unlit;
 mod version;
 mod video_menu;
 mod weapon;
+mod weapons_menu;
 mod weather;
 #[cfg(target_arch = "wasm32")]
 mod web;

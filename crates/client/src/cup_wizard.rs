@@ -1,17 +1,14 @@
 //! The pause menu's cup wizard: `/cup` as menu pages. Holds no UI code: it builds `pause::Entry`
-//! lists, and `pause.rs` calls back into `step`/`remove`/`field`/`commit`/`take`/`take_icon` by
+//! lists, and `pause.rs` calls back into `step`/`remove`/`field`/`commit`/`take` by
 //! item. Each `Kind` is handled generically there.
 //!
 //! Every effect is an [`Action`], so `lobby::commands::refusal` gates the wizard exactly as it
-//! gates the command line. Don't pre-check lobby state here beyond hiding items. The exception
-//! is the weapons page, which edits `Config` directly: the host reads it at each race's start
-//! (`lobby::rules`).
+//! gates the command line. Don't pre-check lobby state here beyond hiding items.
 
 use vehicle::item::ENABLED;
 
 use crate::command::Action;
 use crate::config::Config;
-use crate::icon_grid::{self, Icons, Mode, SheetId};
 use crate::lobby::Lobby;
 use crate::lobby::cup::{self, CupDef, MAX_LAPS, MAX_NAME, MAX_TRACKS};
 use crate::maps;
@@ -38,10 +35,6 @@ pub(crate) enum CupItem {
     Next,
     Previous,
     Stop,
-    WeaponGrid,
-    AllWeapons,
-    NoWeapons,
-    Odds,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -173,7 +166,7 @@ pub(crate) fn items(
         Entry::new(
             cup(CupItem::Weapons),
             "Weapons",
-            Kind::Preview(weapon_icons(config, PREVIEW_SIZE, ENABLED.len())),
+            Kind::Preview(crate::weapons_menu::icons(config, PREVIEW_SIZE, ENABLED.len())),
         )
     } else {
         entry(cup(CupItem::Weapons), "Weapons")
@@ -191,64 +184,17 @@ fn laps(n: u8) -> String {
     if n == 1 { "1 lap".into() } else { format!("{n} laps") }
 }
 
-const GRID_SIZE: bevy::math::UVec2 = bevy::math::UVec2::new(48, 32);
 const PREVIEW_SIZE: bevy::math::UVec2 = bevy::math::UVec2::new(16, 11);
 /// Off: the user found the inline icon row of little use next to the sub-menu (2026-11-15), but
 /// wants the code kept. Flipping it back on is all it takes.
 const SHOW_WEAPON_PREVIEW: bool = false;
-const GRID_COLUMNS: usize = 4;
 
-/// Icon order is `ENABLED` order, which `take_icon` relies on. Character 0 makes the mask Aku
-/// Aku's.
-fn weapon_icons(config: &Config, size: bevy::math::UVec2, columns: usize) -> Icons {
-    Icons {
-        sheet: SheetId::Weapons,
-        cells: ENABLED
-            .iter()
-            .map(|&weapon| {
-                render::weapons::cell(render::weapons::icon_id(weapon, false, 0)).unwrap_or(0)
-            })
-            .collect(),
-        // Everyone knows them: no caption (user's call, 2026-11-15).
-        names: Vec::new(),
-        columns,
-        size,
-        mode: Mode::Mask(icon_grid::mask_of(&ENABLED, &config.masked_weapons)),
-    }
-}
-
-pub(crate) fn weapon_items(config: &Config) -> Vec<Entry> {
-    vec![
-        Entry::new(
-            Item::Cup(CupItem::WeaponGrid),
-            "",
-            Kind::Grid(weapon_icons(config, GRID_SIZE, GRID_COLUMNS)),
-        ),
-        entry(Item::Cup(CupItem::AllWeapons), "All on"),
-        entry(Item::Cup(CupItem::NoWeapons), "All off"),
-        Entry::new(
-            Item::Cup(CupItem::Odds),
-            "Odds",
-            Kind::Cycle(if config.even_weapon_odds { "Even" } else { "Retail" }.into()),
-        )
-        .inline(),
-        entry(Item::Back, "Back"),
-    ]
-}
-
-/// `changed` is `PauseMenu::unsaved`, for the items that step `config` rather than the draft.
 pub(crate) fn step(
     item: CupItem,
     way: i32,
     slot: &mut Option<Draft>,
-    config: &mut Config,
-    changed: &mut bool,
+    config: &Config,
 ) -> bool {
-    if item == CupItem::Odds {
-        config.even_weapon_odds ^= true;
-        *changed = true;
-        return true;
-    }
     let draft = draft(slot, config);
     match item {
         CupItem::Saved => {
@@ -314,11 +260,9 @@ pub(crate) fn commit(item: CupItem, text: String, slot: &mut Option<Draft>, conf
 
 pub(crate) struct Take<'a, 'w> {
     pub slot: &'a mut Option<Draft>,
-    pub config: &'a mut Config,
+    pub config: &'a Config,
     pub actions: &'a mut bevy::prelude::MessageWriter<'w, Action>,
     pub now: f32,
-    /// `PauseMenu::unsaved`: config edits persist via the menu's own save, not here.
-    pub changed: &'a mut bool,
 }
 
 pub(crate) fn take(item: CupItem, take: Take) -> Go {
@@ -327,7 +271,6 @@ pub(crate) fn take(item: CupItem, take: Take) -> Go {
         config,
         actions,
         now,
-        changed,
     } = take;
     let mut write = |action| {
         actions.write(action);
@@ -337,9 +280,7 @@ pub(crate) fn take(item: CupItem, take: Take) -> Go {
         CupItem::Saved
         | CupItem::Track(_)
         | CupItem::Laps
-        | CupItem::Name
-        | CupItem::WeaponGrid
-        | CupItem::Odds => {}
+        | CupItem::Name => {}
         CupItem::AddTrack => {
             let draft = draft(slot, config);
             let all = maps::cycle();
@@ -357,7 +298,7 @@ pub(crate) fn take(item: CupItem, take: Take) -> Go {
             let count = draft.tracks.len().clamp(1, race::RACING_TRACKS as usize);
             draft.tracks = cup::random_tracks(count, cup::random_seed(now));
         }
-        CupItem::Weapons => return Go::To(View::Weapons),
+        CupItem::Weapons => return Go::To(View::CupWeapons),
         CupItem::Start => {
             let draft = draft(slot, config);
             let name = if cup::valid_name(&draft.name) {
@@ -404,26 +345,8 @@ pub(crate) fn take(item: CupItem, take: Take) -> Go {
             write(Action::StopRace);
             return Go::Close;
         }
-        CupItem::AllWeapons => {
-            config.masked_weapons.clear();
-            *changed = true;
-        }
-        CupItem::NoWeapons => {
-            config.masked_weapons = ENABLED.to_vec();
-            *changed = true;
-        }
     }
     Go::Stay
-}
-
-pub(crate) fn take_icon(item: CupItem, icon: usize, config: &mut Config) -> bool {
-    match (item, ENABLED.get(icon)) {
-        (CupItem::WeaponGrid, Some(&weapon)) => {
-            icon_grid::toggle(&mut config.masked_weapons, weapon);
-            true
-        }
-        _ => false,
-    }
 }
 
 #[cfg(test)]
@@ -432,14 +355,14 @@ mod tests {
 
     #[test]
     fn the_laps_stay_in_range() {
-        let mut config = Config::default();
+        let config = Config::default();
         let mut slot = None;
         for _ in 0..50 {
-            step(CupItem::Laps, 1, &mut slot, &mut config, &mut false);
+            step(CupItem::Laps, 1, &mut slot, &config);
         }
         assert_eq!(slot.as_ref().unwrap().laps, MAX_LAPS);
         for _ in 0..50 {
-            step(CupItem::Laps, -1, &mut slot, &mut config, &mut false);
+            step(CupItem::Laps, -1, &mut slot, &config);
         }
         assert_eq!(slot.as_ref().unwrap().laps, 1);
     }

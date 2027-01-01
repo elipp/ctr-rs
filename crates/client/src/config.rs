@@ -144,7 +144,7 @@ pub struct Config {
     /// The cups made (`/cup create`).
     pub cups: Cups,
     /// The weapons (`vehicle::item::held`) the roulette of the races we host leaves out, as the
-    /// pause menu's cup wizard masks them. (A list, not `Roulette::masked`'s bits, to stay
+    /// pause menu's weapons page masks them. (A list, not `Roulette::masked`'s bits, to stay
     /// readable in the file.)
     pub masked_weapons: Vec<u8>,
     /// The roulette of the races we host gives every weapon alike, not by retail's item sets.

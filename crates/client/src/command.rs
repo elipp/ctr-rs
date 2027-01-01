@@ -110,6 +110,14 @@ pub enum Action {
         /// still toast.
         quiet: bool,
     },
+    /// The roulette of the races we host (`Config::masked_weapons`, `even_weapon_odds`), or say
+    /// what it is with neither. Kept in the config.
+    Weapons {
+        masked: Option<Vec<u8>>,
+        even_odds: Option<bool>,
+        /// As `Bots::quiet`.
+        quiet: bool,
+    },
     /// The policy the brain bots drive with (`/bots policy`), from the next race on.
     BotPolicy(PolicyChoice),
     /// Our own kart driven by the brain bots' policy (`/autopilot`): on, off, or the other of
@@ -307,6 +315,7 @@ const SCORE_USAGE: &str = "Usage: /score submit | top relic | time-trial [track]
 const RACE_USAGE: &str = "Usage: /race start | relic | time-trial | restart | stop";
 const HELP_USAGE: &str = "Usage: /help [update | welcome | host | multiplayer | solo | tracks]";
 const BOTS_USAGE: &str = "Usage: /bots [0 to 7, up to 15 with 16 lobby slots, or up to 254 in a lobby of your own] [easy | medium | hard] [brain | retail] [ordered | random], or /bots off, or /bots pool all | <mask> | <character,character,...>, or /bots policy [<file> | default]";
+const WEAPONS_USAGE: &str = "Usage: /weapons [all | none | only <weapon> <weapon> ... | odds even | odds retail]";
 const AUTOPILOT_USAGE: &str = "Usage: /autopilot [on | off]";
 const PLAYERS_USAGE: &str = "Usage: /players [1 to 8 | reassign]";
 const SPLIT_USAGE: &str = "Usage: /split [wide | tall]";
@@ -357,6 +366,7 @@ impl Action {
             },
             "race" => Action::race(rest),
             "bots" => Action::bots(rest),
+            "weapons" => Action::weapons(rest),
             "autopilot" => match rest {
                 "" => Ok(Action::Autopilot(None)),
                 "on" => Ok(Action::Autopilot(Some(true))),
@@ -596,6 +606,27 @@ impl Action {
             kind,
             pool: None,
             pick,
+            quiet: false,
+        })
+    }
+
+    fn weapons(line: &str) -> Result<Action, String> {
+        use crate::weapons_menu::{NAMES, all_but};
+        let (masked, even_odds) = match word(line) {
+            ("", _) => (None, None),
+            ("all", "") => (Some(Vec::new()), None),
+            ("none", "") => (Some(vehicle::item::ENABLED.to_vec()), None),
+            ("only", "") => {
+                return Err(format!("{WEAPONS_USAGE}\nThe weapons are {}", NAMES.join(", ")));
+            }
+            ("only", names) => (Some(all_but(names)?), None),
+            ("odds", "even") => (None, Some(true)),
+            ("odds", "retail") => (None, Some(false)),
+            _ => return Err(WEAPONS_USAGE.into()),
+        };
+        Ok(Action::Weapons {
+            masked,
+            even_odds,
             quiet: false,
         })
     }
@@ -2029,6 +2060,26 @@ mod tests {
         assert_eq!(pool("bots pool nobody"), None);
         assert_eq!(pool("bots pool"), None);
         assert_eq!(pool("bots 3"), None);
+    }
+
+    #[test]
+    fn weapons_are_all_none_or_named() {
+        let parsed = |line| match Action::parse(line) {
+            Ok(Action::Weapons { masked, even_odds, quiet: false }) => {
+                Some((masked.map(|m| m.len()), even_odds))
+            }
+            _ => None,
+        };
+        let count = vehicle::item::ENABLED.len();
+        assert_eq!(parsed("weapons"), Some((None, None)));
+        assert_eq!(parsed("weapons all"), Some((Some(0), None)));
+        assert_eq!(parsed("weapons none"), Some((Some(count), None)));
+        assert_eq!(parsed("weapons only missile bomb"), Some((Some(count - 2), None)));
+        assert_eq!(parsed("weapons odds even"), Some((None, Some(true))));
+        assert_eq!(parsed("weapons odds retail"), Some((None, Some(false))));
+        for wrong in ["weapons only", "weapons only spoon", "weapons odds", "weapons some"] {
+            assert_eq!(parsed(wrong), None, "{wrong}");
+        }
     }
 
     #[test]

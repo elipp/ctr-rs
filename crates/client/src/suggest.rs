@@ -265,6 +265,23 @@ pub(crate) const COMMANDS: &[Spec] = &[
         ],
         arg: Some("[0 to 15]"),
     },
+    node(
+        "weapons",
+        "Weapons in races (host only)",
+        &[
+            leaf("all", "Every weapon (default)"),
+            leaf("none", "No weapons"),
+            takes("only", "Just the weapons you name", "<bomb tnt ...>"),
+            node(
+                "odds",
+                "How likely each weapon is",
+                &[
+                    leaf("retail", "By race position (default)"),
+                    leaf("even", "All equally likely"),
+                ],
+            ),
+        ],
+    ),
     Spec {
         name: "autopilot",
         about: "Let a bot \"brain\" drive your kart",
@@ -729,6 +746,7 @@ mod tests {
                 "lobby",
                 "race",
                 "bots",
+                "weapons",
                 "autopilot",
                 "players",
                 "split",

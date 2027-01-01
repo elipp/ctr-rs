@@ -1037,8 +1037,8 @@ impl Lobby {
     }
 }
 
-/// The rules of a race we host with `laps` laps. Read at each start, so the wizard's weapons
-/// apply from the next race on, a cup's included. Without a seed every race's RNG would start at
+/// The rules of a race we host with `laps` laps. Read at each start, so `/weapons`
+/// applies from the next race on, a cup's included. Without a seed every race's RNG would start at
 /// `RANDOM_NUMBER_INIT`.
 fn rules(laps: u8, config: &crate::config::Config, now: f32) -> net::Rules {
     net::Rules {
