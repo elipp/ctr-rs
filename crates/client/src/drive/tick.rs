@@ -520,6 +520,7 @@ pub(super) fn drive_tick(
             }
         }
     }
+    let before: Vec<_> = sim.race.karts.iter().map(|k| k.driver.pos_curr).collect();
     let advance = sim.race.advance(&track.0);
     replayed += advance.replayed;
     if replayed > 0
@@ -637,6 +638,7 @@ pub(super) fn drive_tick(
         Follow {
             tick,
             kart: &sim.race.karts[watching],
+            kart_before: before[watching],
             intro: sim.race.intro_ticks > 0,
             finished: ours_finished,
             cycle: cycle != 0,
@@ -672,6 +674,7 @@ pub(super) fn drive_tick(
             Follow {
                 tick,
                 kart,
+                kart_before: before[view.slot],
                 intro: sim.race.intro_ticks > 0,
                 finished,
                 cycle: false,

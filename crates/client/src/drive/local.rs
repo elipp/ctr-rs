@@ -3,6 +3,9 @@
 //! ([`crate::props::Sim`]); this is what is one player's own, so that each of the players on the
 //! screen has one.
 
+use bevy::math::Vec3;
+use render::mesh::SCALE;
+
 use super::follow::{View, view_of};
 use super::input::{CameraButtons, Device};
 use crate::Track;
@@ -18,6 +21,8 @@ pub(super) struct Follow<'a> {
     pub tick: u32,
     /// The kart the camera follows: ours, or another when we watch.
     pub kart: &'a race::Kart,
+    /// That kart's `pos_curr` before the tick.
+    pub kart_before: math::Vec3,
     /// Whether the race starts with the fly-in; true all race long, not just while it plays.
     pub intro: bool,
     /// Whether our kart has finished, and we do not just watch.
@@ -49,6 +54,8 @@ pub(crate) struct LocalView {
     /// The kart had finished last tick, and the played ticks left of the camera's hold at the
     /// finish line.
     finish: (bool, u32),
+    /// The last tick's camera cut: how far its kart moved in the tick. [`Self::push`] takes it.
+    cut: Option<Vec3>,
     /// L2 picked the far camera (`nearOrFar`). Kept over restarts, as retail's is.
     far: bool,
     /// L2 was held last tick, to see it tapped.
@@ -89,6 +96,7 @@ impl LocalView {
             previous_view: view,
             current_view: view,
             finish: (false, 0),
+            cut: None,
             far: false,
             was_distance: false,
         }
@@ -134,7 +142,15 @@ impl LocalView {
             // (Counted in played ticks only: the wait for the others past the line holds still.)
             *held -= 1;
         }
-        let jumped = !holding && self.camera.flags & camera::flags::DIRECTION_CHANGED != 0;
+        // (`follow_driver` flags the look-back flip itself, and clears the flag before it returns.)
+        let looked_back = self.camera.flags & camera::flags::REVERSE != 0;
+        let jumped = !holding
+            && (self.camera.flags & camera::flags::DIRECTION_CHANGED != 0
+                || looked_back != camera_input.reverse);
+        self.cut = jumped.then(|| {
+            let (a, b) = (f.kart_before, f.kart.driver.pos_curr);
+            Vec3::new((b.x - a.x) as f32, (b.y - a.y) as f32, (b.z - a.z) as f32) / 256.0 * SCALE
+        });
         if holding {
             let mut target = f.kart.driver.pos_curr;
             target.x >>= 8;
@@ -157,7 +173,13 @@ impl LocalView {
 
     /// The tick's view is in: the drawing goes from the last one to it.
     pub(super) fn push(&mut self) {
-        self.previous_view = self.current_view;
-        self.current_view = view_of(&self.camera);
+        let now = view_of(&self.camera);
+        // A cut is never blended across: that sweeps through the kart. It starts from the new view
+        // moved back with the kart, which is still drawn between its two ticks.
+        self.previous_view = match self.cut.take() {
+            Some(moved) => now.moved(-moved),
+            None => self.current_view,
+        };
+        self.current_view = now;
     }
 }

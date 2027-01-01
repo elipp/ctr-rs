@@ -48,6 +48,14 @@ impl View {
         transform
     }
 
+    pub(super) fn moved(self, by: Vec3) -> View {
+        View {
+            eye: self.eye + by,
+            target: self.target + by,
+            ..self
+        }
+    }
+
     /// The roll between `a` and `b`, in radians: the short way round, since the sim's angles
     /// wrap (a roll of -1 next to one of 0xfff is no turn at all).
     fn roll_between(a: &View, b: &View, t: f32) -> f32 {
