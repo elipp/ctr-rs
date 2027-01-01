@@ -39,7 +39,18 @@ pub(crate) fn rotation_of(matrix: &vehicle::Matrix) -> Quat {
 /// surface and heading, and the wheelie on top): its third column is forward and its
 /// second up. The squash of the wheelie and the instance's own squash and stretch go in the scale.
 pub(crate) fn pose_of(d: &Driver) -> Pose {
-    let (matrix, t) = vehicle::baked::inst_matrix(d);
+    let (mut matrix, t) = vehicle::baked::inst_matrix(d);
+    // A kart that has not ticked (a split-screen player added while paused) has no facing yet: as
+    // its first `translate_matrix` will have it. Not set at birth: the first tick's
+    // `on_apply_forces` reads the zeros, so recorded runs and older clients would go out of sync.
+    if d.matrix_facing_dir == vehicle::Matrix::default() {
+        vehicle::force::rot_axis_angle(
+            &mut matrix,
+            &mut gte::Gte::default(),
+            d.axis_angle2_normal_vec,
+            d.rot_curr_y as i32,
+        );
+    }
     let column = |c: usize| {
         Vec3::new(
             matrix.m[0][c] as f32,
