@@ -18,7 +18,7 @@ pub(super) struct Follow<'a> {
     pub tick: u32,
     /// The kart the camera follows: ours, or another when we watch.
     pub kart: &'a race::Kart,
-    /// Whether the start-line fly-in is on, as the race says.
+    /// Whether the race starts with the fly-in; true all race long, not just while it plays.
     pub intro: bool,
     /// Whether our kart has finished, and we do not just watch.
     pub finished: bool,
@@ -106,7 +106,9 @@ impl LocalView {
         // Retail reads R2 and L2 for a human's camera only, so not past the line (the kart is a
         // bot's then), and not in the start-line fly-in.
         let human = f.kart.driver.actions_flag_set & vehicle::actions::BOT == 0;
-        let live = human && !f.intro;
+        let fly_in_frame = camera::TRANSITION_FRAMES - f.tick as i32;
+        let flying_in = f.intro && fly_in_frame >= 0;
+        let live = human && !flying_in;
         let tapped = f.camera.distance && !self.was_distance;
         self.was_distance = f.camera.distance;
         if live && tapped {
@@ -146,8 +148,7 @@ impl LocalView {
                 .follow_driver(&f.kart.driver, &track.0, &camera_input);
         }
         // The start-line fly-in, over the chase camera, for as long as the race says.
-        let fly_in_frame = camera::TRANSITION_FRAMES - f.tick as i32;
-        if f.intro && fly_in_frame >= 0 {
+        if flying_in {
             self.camera.fly_in(&track.0, fly_in_frame);
         }
         self.weather.step(&track.0, &self.camera, jumped);
