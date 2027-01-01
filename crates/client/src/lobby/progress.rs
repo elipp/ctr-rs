@@ -39,6 +39,8 @@ pub(super) const CUTOFF_SECONDS: u32 = 35;
 
 /// How long a toast that says who finished shows, in milliseconds.
 const FINISH_TOAST_MS: u64 = 4000;
+/// How many of them are up at once.
+const FINISH_TOASTS: usize = 3;
 
 /// The `place`th (from 0) as a person says it: 1st, 2nd, 3rd, 4th, ... 11th, 12th, 21st.
 pub(crate) fn ordinal(place: usize) -> String {
@@ -152,7 +154,11 @@ pub(super) fn finish(
         }
         let text = format!("{} finished {}", race.kart_label(slot), ordinal(place));
         debug!("{text} (tick {at})");
-        toasts.write(Toast::new(text, FINISH_TOAST_MS).color(ANNOUNCE_COLOR));
+        toasts.write(
+            Toast::new(text, FINISH_TOAST_MS)
+                .color(ANNOUNCE_COLOR)
+                .at_most(FINISH_TOASTS, "finish"),
+        );
     }
     let players = race.characters.len();
     let bots = race.bots > 0 || !race.retail.characters.is_empty();

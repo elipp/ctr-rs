@@ -62,6 +62,8 @@ pub struct Toast {
     /// A split screen's view (`Drive::views`) it is of: stacked in that view's own column. The
     /// window's column has it when the window is not split.
     pub view: Option<usize>,
+    /// See [`Toast::at_most`].
+    limit: Option<(&'static str, usize)>,
 }
 
 impl Toast {
@@ -72,6 +74,7 @@ impl Toast {
             color: DEFAULT_COLOR,
             bold: false,
             view: None,
+            limit: None,
         }
     }
 
@@ -102,6 +105,12 @@ impl Toast {
 
     pub fn view(mut self, view: usize) -> Toast {
         self.view = Some(view);
+        self
+    }
+
+    /// At most `n` toasts of `group` are up at once (in a column): a new one takes the oldest down.
+    pub fn at_most(mut self, n: usize, group: &'static str) -> Toast {
+        self.limit = Some((group, n));
         self
     }
 }
@@ -143,6 +152,9 @@ struct Showing {
     view: Option<usize>,
     until: Duration,
     color: Color,
+    limit: Option<(&'static str, usize)>,
+    /// Counts up, in the order they were written.
+    order: u64,
 }
 
 pub struct ToastPlugin;
@@ -150,7 +162,7 @@ pub struct ToastPlugin;
 impl Plugin for ToastPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Toast>()
-            .add_systems(Update, (debug_toast, show, expire).chain());
+            .add_systems(Update, (debug_toast, show, limit, expire).chain());
     }
 }
 
@@ -189,6 +201,7 @@ fn show(
     mut showing: Query<&mut Showing>,
     mut last_shown: Local<HashMap<(Option<usize>, String), Duration>>,
     mut spawned: Local<Vec<(Option<usize>, Entity)>>,
+    mut order: Local<u64>,
     time: Res<Time<Real>>,
     fonts: Option<Res<crate::font::Fonts>>,
     drive: Option<Res<crate::drive::Drive>>,
@@ -225,6 +238,7 @@ fn show(
             up.until = up.until.max(until);
             continue;
         }
+        *order += 1;
         let shown = commands
             .spawn((
                 Showing {
@@ -232,6 +246,8 @@ fn show(
                     view,
                     until,
                     color: toast.color,
+                    limit: toast.limit,
+                    order: *order,
                 },
                 Node {
                     padding: UiRect::axes(Val::Px(PADDING.x), Val::Px(PADDING.y)),
@@ -267,6 +283,28 @@ fn show(
                 TextColor(toast.color),
                 ChildOf(shown),
             ));
+        }
+    }
+}
+
+/// [`Toast::at_most`]. After `show`'s commands are in, as one frame may write more than the limit.
+fn limit(
+    mut commands: Commands,
+    added: Query<(), Added<Showing>>,
+    showing: Query<(Entity, &Showing)>,
+) {
+    if added.is_empty() {
+        return;
+    }
+    let mut limited: Vec<_> = showing.iter().filter(|(_, s)| s.limit.is_some()).collect();
+    limited.sort_by_key(|(_, s)| std::cmp::Reverse(s.order));
+    let mut up: HashMap<(Option<usize>, &str), usize> = HashMap::new();
+    for (entity, toast) in limited {
+        let Some((group, n)) = toast.limit else { continue };
+        let count = up.entry((toast.view, group)).or_default();
+        *count += 1;
+        if *count > n {
+            commands.entity(entity).despawn();
         }
     }
 }
