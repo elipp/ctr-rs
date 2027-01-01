@@ -193,9 +193,17 @@ pub const NOT_NOW: &str = "You can't do that right now";
 
 /// What the clients speak, exchanged in the connection handshake. It has the maps' version: the
 /// game's own tracks are made from each player's disc and told apart by `Map::hash`, which changes
-/// with it, so builds of two versions can never start a race together.
+/// with it, so builds of two versions can never start a race together. Nor can clients whose
+/// `vehicle::crate_rows` differ: that name is another for being short (`realm_proto::MAX_VERSION`).
 pub static ALPN: LazyLock<Vec<u8>> =
-    LazyLock::new(|| format!("ctr-rust/lobby/24/map/{}", map::VERSION).into_bytes());
+    LazyLock::new(|| {
+        const LOBBY: u32 = 25;
+        match vehicle::crate_rows::asked() {
+            None => format!("ctr-rust/lobby/{LOBBY}/map/{}", map::VERSION),
+            Some(rows) => format!("ctr-crates/{rows}/{LOBBY}/{}", map::VERSION),
+        }
+        .into_bytes()
+    });
 
 /// What the connections between the players of a race speak. They carry the pads and nothing
 /// else; the lobby's own connection (to the host) carries the rest. Every pair of players has
@@ -236,7 +244,7 @@ impl Default for Slots {
 
 /// The same for a host nobody has joined, whose race is sent to no one (`race::CAPACITY`). Not in a
 /// match, whose places are for the queue.
-pub const MAX_KARTS_ALONE: usize = 128;
+pub const MAX_KARTS_ALONE: usize = 255;
 
 /// The characters there are (`GAME_CHARACTER_IDS`); a peer's character past them is the first.
 pub const CHARACTERS: u8 = 16;

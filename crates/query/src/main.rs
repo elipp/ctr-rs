@@ -73,7 +73,7 @@ commands:
   diff A B                            two recordings of one race (two clients'): the first tick
                                       their pads differ at, and their hashes
 
-environment: CTR_BIN is the disc image.
+environment: CTR_BIN is the disc image. CTR_CRATE_ROWS, for replay: as the recorder had it.
 ";
 
 const FLAG_NAMES: [(u16, &str); 13] = [
@@ -1615,7 +1615,10 @@ fn replay(path: &std::path::Path, maps: &std::path::Path) -> Result<(), String> 
     describe(&rec);
     let map = find_map(maps, rec.setup.map_hash)?;
     let track = race::track::track_of(&map).map_err(|e| e.to_string())?;
-    let made = race::track::sim_level(&map, track, Default::default());
+    let mut made = race::track::sim_level(&map, track, Default::default());
+    if let Some(rows) = vehicle::crate_rows::asked() {
+        vehicle::crate_rows::add(&mut made.level, rows);
+    }
     for why in &made.left_out {
         println!("a bot path amendment is left out: {why}");
     }

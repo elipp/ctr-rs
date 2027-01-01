@@ -13,4 +13,5 @@ instance = { path = "../instance" }
 loader = { path = "../loader" }
 map = { path = "../map" }
 race = { path = "../race" }
+vehicle = { path = "../vehicle" }
 render = { path = "../render" }

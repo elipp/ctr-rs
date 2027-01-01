@@ -6941,6 +6941,7 @@ dependencies = [
  "map",
  "race",
  "render",
+ "vehicle",
 ]
 
 [[package]]

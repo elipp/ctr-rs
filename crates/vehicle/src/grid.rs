@@ -127,17 +127,17 @@ const NEAR_GRID: i64 = 600;
 /// No two starts are closer than this, where the rows of a tight bend fan into each other.
 const APART: i64 = 130;
 /// Further than this above or below is another road.
-const OTHER_ROAD: i64 = 300;
+pub(crate) const OTHER_ROAD: i64 = 300;
 
-type P = [i64; 3];
+pub(crate) type P = [i64; 3];
 
-fn point(p: SVec3) -> P {
+pub(crate) fn point(p: SVec3) -> P {
     [p.x, p.y, p.z].map(i64::from)
 }
 
 /// What the segment `from`..`to` hits first of the quad blocks without any of the flags `but`:
-/// where, and the block's flags.
-fn cast(coll: &mut Collision, level: &Level, from: P, to: P, but: u16) -> Option<(P, u16)> {
+/// where, and the block.
+fn cast(coll: &mut Collision, level: &Level, from: P, to: P, but: u16) -> Option<(P, u32)> {
     let vec = |p: P| {
         let [x, y, z] = p.map(|v| i16::try_from(v).ok());
         Some(SVec3 { x: x?, y: y?, z: z? })
@@ -151,22 +151,32 @@ fn cast(coll: &mut Collision, level: &Level, from: P, to: P, but: u16) -> Option
         return None;
     }
     let quad = coll.sps.hit.quad?;
-    Some((
-        point(coll.sps.quad_block_coll.hit_pos),
-        level.quad_blocks[quad as usize].flags,
-    ))
+    Some((point(coll.sps.quad_block_coll.hit_pos), quad))
 }
 
-/// The height of the road within `reach` of `p`, above or below. None over a kill plane too.
-fn road(coll: &mut Collision, level: &Level, p: P, reach: i64) -> Option<i64> {
+/// The height of the road within `reach` of `p`, above or below, and its quad block. None over a
+/// kill plane too.
+pub(crate) fn ground(coll: &mut Collision, level: &Level, p: P, reach: i64) -> Option<(i64, u32)> {
     let [x, y, z] = p;
     cast(coll, level, [x, y + reach, z], [x, y - reach, z], 0)
-        .filter(|(_, flags)| flags & quad_flags::KILL_PLANE == 0)
-        .map(|(hit, _)| hit[1])
+        .filter(|&(_, quad)| level.quad_blocks[quad as usize].flags & quad_flags::KILL_PLANE == 0)
+        .map(|(hit, quad)| (hit[1], quad))
+}
+
+fn road(coll: &mut Collision, level: &Level, p: P, reach: i64) -> Option<i64> {
+    ground(coll, level, p, reach).map(|(y, _)| y)
+}
+
+/// The bot path the grid goes back along: the middle one, if the level has it.
+pub(crate) fn middle_path(level: &Level) -> Option<&[NavFrame]> {
+    [1, 0, 2]
+        .map(|i| level.nav_paths[i].frames.as_slice())
+        .into_iter()
+        .find(|f| f.len() > 1)
 }
 
 /// How far the road goes from `at` (on it) along `side` (0x1000 long), up to [`REACH`].
-fn road_width(coll: &mut Collision, level: &Level, at: P, side: [i64; 2]) -> i64 {
+pub(crate) fn road_width(coll: &mut Collision, level: &Level, at: P, side: [i64; 2]) -> i64 {
     let mut out = 0;
     let mut here = at;
     while out < REACH {
@@ -189,11 +199,11 @@ fn road_width(coll: &mut Collision, level: &Level, at: P, side: [i64; 2]) -> i64
 }
 
 /// `at` moved `by` along `side`.
-fn across(at: P, side: [i64; 2], by: i64) -> P {
+pub(crate) fn across(at: P, side: [i64; 2], by: i64) -> P {
     [at[0] + side[0] * by / 0x1000, at[1], at[2] + side[1] * by / 0x1000]
 }
 
-fn flat_distance(a: P, b: P) -> i64 {
+pub(crate) fn flat_distance(a: P, b: P) -> i64 {
     ((a[0] - b[0]).pow(2) + (a[2] - b[2]).pow(2)).isqrt()
 }
 
@@ -232,8 +242,7 @@ pub(crate) fn frame_ahead(frames: &[NavFrame], pos: SVec3) -> usize {
 /// All of it is integers, so that every client has the same grid.
 pub fn behind(level: &Level, count: usize) -> Vec<Start> {
     let mut starts: Vec<Start> = Vec::with_capacity(count);
-    let paths = &level.nav_paths;
-    let Some(path) = [1, 0, 2].map(|i| &paths[i].frames).into_iter().find(|f| f.len() > 1) else {
+    let Some(path) = middle_path(level) else {
         return starts;
     };
     if count == 0 {

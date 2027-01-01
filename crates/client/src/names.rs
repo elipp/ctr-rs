@@ -219,6 +219,10 @@ pub(crate) fn overhead(
             .map(|(_, transform, _)| transform.translation)
     };
     for (_, label, &HudView(view), children, mut transform, mut node, mut visibility) in &mut labels {
+        if !config.nameplates {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        }
         let camera = cameras.iter().find(|(main, ..)| main.0 == view);
         let (Some(kart), Some((_, camera, camera_transform))) = (hud.get(view), camera) else {
             visibility.set_if_neq(Visibility::Hidden);

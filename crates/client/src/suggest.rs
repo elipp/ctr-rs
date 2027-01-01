@@ -385,6 +385,11 @@ pub(crate) const COMMANDS: &[Spec] = &[
                     ],
                 ),
                 node(
+                    "nameplates",
+                    "Names over the other karts and ghosts",
+                    &[leaf("on", "Shown"), leaf("off", "Hidden")],
+                ),
+                node(
                     "server-records",
                     "Race the server #1 ghost in solo races",
                     &[

@@ -102,3 +102,20 @@ fn needs_disc_sixteen_retail_karts_finish() {
         assert_eq!(finished(&race), 15, "{id:?}");
     }
 }
+
+#[test]
+fn needs_disc_the_added_crates_can_be_hit() {
+    for id in 0..RACING_TRACKS {
+        let Some((mut level, _)) = level(id) else {
+            return;
+        };
+        let before = level.instances.len();
+        let added = vehicle::crate_rows::add(&mut level, 16);
+        assert!(added >= 8, "track {id}: {added}");
+        assert_eq!(level.instances.len(), before + added);
+        for (i, inst) in level.instances.iter().enumerate().skip(before) {
+            let found = coll::instance::instances_in_reach(&level, inst.pos, 100, 100 * 100);
+            assert!(found.contains(&i), "track {id}: crate {i} at {:?}", inst.pos);
+        }
+    }
+}

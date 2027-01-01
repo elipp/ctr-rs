@@ -35,9 +35,6 @@ use loader::lev::{Level, SVec3, quad_flags};
 use math::mips;
 use vehicle::{Driver, Matrix, actions, kart_state};
 
-/// `ACTIVE_MISSILE_LIMIT`: no more than this many bombs and missiles fly at once.
-pub const ACTIVE_LIMIT: usize = 12;
-
 /// `TRACKER_PARENT_SAFETY_FRAMES`: how long a weapon passes through the kart that fired it.
 const PARENT_SAFETY_TICKS: i16 = 60;
 /// How long a shield bomb passes through the kart that shot it.
@@ -394,7 +391,7 @@ impl Weapons {
 
     /// `VehPickupItem_ShootNow` for the bomb and the missile: kart `shooter` (`driver`) fires one,
     /// `backward` being the bomb thrown backwards (the shot with Down held). `bodies` are all the
-    /// karts. False if too many are in flight already, when nothing is fired.
+    /// karts. Any number may fly: retail's `ACTIVE_MISSILE_LIMIT` of 12 is left out.
     pub fn launch(
         &mut self,
         kind: Kind,
@@ -403,10 +400,7 @@ impl Weapons {
         bodies: &[Body],
         gte: &mut Gte,
         backward: bool,
-    ) -> bool {
-        if self.projectiles.len() >= ACTIVE_LIMIT {
-            return false;
-        }
+    ) {
         // The weapon starts where the kart's model is, turned along the heading on its surface.
         let at = vehicle::baked::inst_matrix(driver).1;
         let mut matrix = Matrix::default();
@@ -437,7 +431,7 @@ impl Weapons {
         };
         match kind {
             // (Shot from the bubble: see `launch_shield`.)
-            Kind::Shield => return false,
+            Kind::Shield => unreachable!(),
             Kind::Bomb => {
                 p.vel[0] = shift_velocity(forward_x, LAUNCH_VELOCITY, LAUNCH_VELOCITY_SHIFT);
                 p.vel[2] = shift_velocity(forward_z, LAUNCH_VELOCITY, LAUNCH_VELOCITY_SHIFT);
@@ -463,12 +457,11 @@ impl Weapons {
         }
         self.next_id = self.next_id.wrapping_add(1);
         self.projectiles.push(p);
-        true
     }
 
     /// `RB_ShieldDark_ThTick_Grow`'s launch of the shield bomb: the kart `shooter` (`driver`) shot
     /// its `blue` (juiced) or green shield. It starts at the kart and flies straight ahead at a
-    /// bomb's speed, chasing no one. There is no limit on how many fly.
+    /// bomb's speed, chasing no one.
     pub fn launch_shield(&mut self, shooter: usize, driver: &Driver, blue: bool) {
         let (matrix, at) = vehicle::baked::inst_matrix(driver);
         let flags = if blue { flags::BLUE_SHIELD } else { 0 };
@@ -1073,18 +1066,6 @@ mod tests {
         assert_eq!(collide_with_drivers(&p, &bodies), Some(0));
         p.pos = [0, 0x2000, 0];
         assert_eq!(collide_with_drivers(&p, &bodies), None);
-    }
-
-    #[test]
-    fn firing_is_refused_when_too_many_are_in_flight() {
-        let mut weapons = Weapons {
-            projectiles: vec![weapon(Kind::Missile, 0); ACTIVE_LIMIT],
-            ..Weapons::default()
-        };
-        let d = Driver::default();
-        assert!(!weapons.launch(Kind::Bomb, 0, &d, &[body(0, 0)], &mut Gte::default(), false));
-        weapons.projectiles.pop();
-        assert!(weapons.launch(Kind::Bomb, 0, &d, &[body(0, 0)], &mut Gte::default(), false));
     }
 
     #[test]

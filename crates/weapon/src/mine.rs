@@ -5,8 +5,8 @@
 //! A kart that touches a Nitro crate is blasted, and the crate goes off. A TNT crate jumps onto the
 //! head of the kart instead (`RB_TNT_ThTick_ThrowOnHead`), squashes and stretches there for three
 //! seconds (`SitOnHead`) and goes off, unless the kart jumps it off (9 jumps) or is hit by
-//! something else first. The mine pool keeps no more than [`POOL`] of them on the ground: dropping
-//! one more sets the oldest off.
+//! something else first. Any number may lie around: retail's pool of 10 (`RB_MinePool`) is left out
+//! (DEVIATIONS.md).
 //!
 //! Going off (`RB_Blowup_Init`) blasts every kart in reach and sets off the other mines near it,
 //! which go with no blast of their own (`RB_Hazard_ThCollide_Generic`). Some of the level's hazards
@@ -29,9 +29,6 @@ use math::mips;
 use vehicle::{Driver, Matrix, Sound3D, kart_state, pick};
 
 use crate::{Body, CrateHit, Hit, Reason, Tick, WEAPON_REACT, Weapons, in_reach, svec};
-
-/// `RB_MinePool_Capacity`: how many mines lie around (those on a head do not count).
-pub const POOL: usize = 10;
 
 /// `MINE_PARENT_SAFETY_FRAMES`: how long a mine lets the kart that dropped it pass.
 const PARENT_SAFETY_TICKS: i16 = 10;
@@ -209,10 +206,6 @@ pub struct Mine {
     cooldown: i16,
     parent_safety: i16,
     stop_fall_y: i32,
-    /// `weaponSlot231 != NULL`: counted by the pool.
-    pooled: bool,
-    /// `boolDestroyed` by the pool, not yet gone off.
-    overflowed: bool,
     dead: bool,
 }
 
@@ -221,7 +214,7 @@ impl Mine {
         self.dead
     }
 
-    /// A TNT crate that is on or flying to a head, and so is not the pool's (`instTntRecv`).
+    /// A TNT crate that is on or flying to a head (`instTntRecv`).
     fn carried_by(&self) -> Option<usize> {
         match self.state {
             State::Landing { target, .. } | State::Sitting { target, .. } => Some(target),
@@ -322,12 +315,9 @@ impl Weapons {
             cooldown: 0,
             parent_safety: PARENT_SAFETY_TICKS,
             stop_fall_y: 0,
-            pooled: false,
-            overflowed: false,
             dead: false,
         };
         self.next_id = self.next_id.wrapping_add(1);
-        self.add_to_pool(&mut mine);
 
         // A thrown potion leaves the kart's hands at the kart's size, and flies.
         if let Some(throw @ (Throw::Forward | Throw::Backward)) = potion {
@@ -415,27 +405,10 @@ impl Weapons {
         }
     }
 
-    /// `RB_MinePool_Add`: a new mine on the ground, and the oldest one set off if there are too
-    /// many.
-    fn add_to_pool(&mut self, mine: &mut Mine) {
-        let pooled = self.mines.iter().filter(|m| m.pooled).count();
-        if pooled >= POOL
-            && let Some(oldest) = self
-                .mines
-                .iter_mut()
-                .filter(|m| m.pooled)
-                .min_by_key(|m| m.id)
-        {
-            oldest.pooled = false;
-            oldest.overflowed = true;
-        }
-        mine.pooled = true;
-    }
-
     /// A mine lying on the ground at `pos`, as if kart `parent` had dropped it there and it had
     /// grown to full size (for the debug commands and the tests).
     pub fn place_mine(&mut self, kind: MineKind, pos: [i32; 3], parent: usize) {
-        let mut mine = Mine {
+        let mine = Mine {
             id: self.next_id,
             kind,
             pos,
@@ -448,12 +421,9 @@ impl Weapons {
             cooldown: 0,
             parent_safety: 0,
             stop_fall_y: pos[1],
-            pooled: false,
-            overflowed: false,
             dead: false,
         };
         self.next_id = self.next_id.wrapping_add(1);
-        self.add_to_pool(&mut mine);
         self.mines.push(mine);
     }
 
@@ -572,7 +542,6 @@ impl Weapons {
                         id: TNT_HIT_SFX,
                         pos: m.pos,
                     });
-                    m.pooled = false;
                     m.vel = [0, JUMP_VELOCITY, 0];
                     m.stop_fall_y = LAND_UNSET;
                     m.state = State::Landing {
@@ -588,11 +557,6 @@ impl Weapons {
 
         if m.parent_safety != 0 {
             m.parent_safety -= 1;
-        }
-        // The pool set it off for a newer mine.
-        if m.overflowed && !m.dead {
-            self.go_off(me, m, c);
-            m.dead = true;
         }
     }
 
@@ -613,7 +577,6 @@ impl Weapons {
         self.go_off(me, m, c);
         m.scale_xz = 0;
         m.scale_y = 0;
-        m.pooled = false;
         m.dead = true;
     }
 
@@ -919,7 +882,6 @@ impl Mine {
             return;
         }
         tick.detonations.push(Detonation::of(self, false));
-        self.pooled = false;
         self.scale_xz = 0;
         self.scale_y = 0;
         self.dead = true;
@@ -994,8 +956,6 @@ mod tests {
             cooldown: 0,
             parent_safety: 0,
             stop_fall_y: 0,
-            pooled: true,
-            overflowed: false,
             dead: false,
         }
     }
@@ -1059,18 +1019,6 @@ mod tests {
         let ticks = run(&mut weapons, &[body(1000, 0), body(between, 0)], 1);
         assert!(ticks[0].hits.is_empty());
         assert_eq!(weapons.mines.len(), 1);
-    }
-
-    #[test]
-    fn a_pool_overflow_shatters_a_beaker_without_a_blast() {
-        let mut weapons = Weapons::default();
-        let mut beaker = mine(MineKind::GreenBeaker);
-        beaker.overflowed = true;
-        weapons.mines.push(beaker);
-        let ticks = run(&mut weapons, &[body(1000, 0)], 1);
-        assert!(ticks[0].hits.is_empty() && ticks[0].flashes.is_empty());
-        assert_eq!(ticks[0].detonations.len(), 1);
-        assert!(!ticks[0].detonations[0].blowup);
     }
 
     #[test]
@@ -1142,26 +1090,16 @@ mod tests {
     }
 
     #[test]
-    fn the_oldest_mine_goes_off_when_the_pool_is_full() {
+    fn any_number_of_mines_lie_around() {
         let mut weapons = Weapons::default();
-        for id in 0..POOL as u32 {
-            let mut m = mine(MineKind::Nitro);
-            m.id = id;
-            m.pos = [id as i32 * 1000, 0, 0];
-            weapons.mines.push(m);
+        // (Not out to 50 000: a distance that long wraps negative when squared, as in retail, and
+        // counts as near.)
+        for i in 0..30 {
+            weapons.place_mine(MineKind::Nitro, [i * 1000, 0, 0], 0);
         }
-        let mut newest = mine(MineKind::Nitro);
-        newest.id = 99;
-        // (Not 50 000 away: a distance that long wraps negative when squared, as in retail, and counts
-        // as near.)
-        newest.pos = [20_000, 0, 0];
-        weapons.add_to_pool(&mut newest);
-        weapons.mines.push(newest);
         let ticks = run(&mut weapons, &[body(-9000, 0)], 1);
-        // The oldest one's blast and its own plain explosion.
-        assert_eq!(ticks[0].detonations.len(), 2);
-        assert_eq!(weapons.mines.len(), POOL);
-        assert!(weapons.mines.iter().all(|m| m.id != 0));
+        assert!(ticks[0].detonations.is_empty());
+        assert_eq!(weapons.mines.len(), 30);
     }
 
     #[test]

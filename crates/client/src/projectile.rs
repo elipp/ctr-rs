@@ -319,7 +319,7 @@ fn wanted(sim: &Sim) -> Vec<Wanted> {
             .map(|c| (c, true))
             .chain(d.fading_clouds.iter().map(|c| (c, false)))
             .map(move |(c, active)| Wanted {
-                id: 0x8000_0000 | (slot as u32) << 24 | (c.born & 0xff_ffff),
+                id: 0x8000_0000 | (slot as u32) << 23 | (c.born & 0x7f_ffff),
                 model: CLOUD,
                 placed: Placed {
                     translation: world(c.pos),

@@ -18,6 +18,7 @@ use coll::{Collision, model_id, search_flags};
 use coll::doors::Doors;
 use loader::lev::{CheckpointNode, Level, SVec3, quad_flags};
 use math::mips;
+use vehicle::slots::SlotSet;
 use vehicle::{Driver, Sound3D};
 
 use crate::{
@@ -140,9 +141,9 @@ pub struct Warpball {
     path_progress: i32,
     /// `fadeFrame`
     fade_frame: i32,
-    /// `driversHit`: a bit for each slot it does not go for (the parent's, and those it hit and
-    /// the ones behind them).
-    drivers_hit: u128,
+    /// `driversHit`: the slots it does not go for (the parent's, and those it hit and the ones
+    /// behind them).
+    drivers_hit: SlotSet,
     /// `distFromGround`: its height where it ended.
     dist_from_ground: i32,
     /// `ptrNodeCurr` and `ptrNodeNext`, as indices into `restart_points`.
@@ -276,7 +277,7 @@ impl Ctx<'_> {
         let mut best = i32::MAX;
         let mut best_slot = None;
         for (slot, body) in self.bodies.iter().enumerate() {
-            if w.drivers_hit & (1 << slot) != 0 || body.finished || body.mask_grabbed {
+            if w.drivers_hit.contains(slot) || body.finished || body.mask_grabbed {
                 continue;
             }
             let mut distance = mips::sub_lo(along, body.distance_to_finish as i32);
@@ -691,9 +692,9 @@ fn fly(
                 return step;
             }
             // It goes for none of them again, nor for the ones behind.
-            w.drivers_hit |= 1 << victim;
+            w.drivers_hit.insert(victim);
             for &slot in c.order.iter().skip(hit.rank.max(0) as usize).flatten() {
-                w.drivers_hit |= 1 << slot;
+                w.drivers_hit.insert(slot);
             }
             if w.target == Some(victim) {
                 w.flags &= !flags::TARGET_PATH;
@@ -774,7 +775,7 @@ impl Weapons {
             fading: false,
             path_progress: 0,
             fade_frame: 0,
-            drivers_hit: 0,
+            drivers_hit: SlotSet::default(),
             dist_from_ground: 0,
             node_curr: 0,
             node_next: 0,
@@ -794,7 +795,7 @@ impl Weapons {
             w.flags |= flags::POWERED_UP;
         }
         w.flags |= flags::FALLBACK_PATH;
-        w.drivers_hit = 1 << shooter;
+        w.drivers_hit = [shooter].into_iter().collect();
         w.target = if me.rank == 0 {
             None
         } else {
@@ -907,7 +908,7 @@ mod tests {
             fading: false,
             path_progress: 0,
             fade_frame: 0,
-            drivers_hit: 1 << parent,
+            drivers_hit: [parent].into_iter().collect(),
             dist_from_ground: 0,
             node_curr: 0,
             node_next: 1,
@@ -957,7 +958,7 @@ mod tests {
         w.node_curr = 1;
         w.pos = [0, 0, 1000];
         assert_eq!(c.driver_target(&w), Some(1));
-        w.drivers_hit |= 1 << 1;
+        w.drivers_hit.insert(1);
         assert_eq!(c.driver_target(&w), Some(2));
     }
 
@@ -965,18 +966,18 @@ mod tests {
     fn it_can_go_for_any_of_many() {
         let nodes = track(10);
         // The last slot leads, and is the nearest ahead.
-        let bodies: Vec<Body> = (0..128).map(|slot| body(127 - slot, 9100)).collect();
+        let bodies: Vec<Body> = (0..255).map(|slot| body(254 - slot, 9100)).collect();
         let c = Ctx {
             nodes: &nodes,
             order: race_order(&bodies),
             bodies: &bodies,
             elapsed_ms: 32,
         };
-        assert_eq!(c.driver_target(&ball(0, 0)), Some(127));
+        assert_eq!(c.driver_target(&ball(0, 0)), Some(254));
         let mut w = ball(0, flags::POWERED_UP);
         w.node_curr = 1;
-        w.drivers_hit = !(1 << 100);
-        assert_eq!(c.driver_target(&w), Some(100));
+        w.drivers_hit = (0..255).filter(|&slot| slot != 200).collect();
+        assert_eq!(c.driver_target(&w), Some(200));
     }
 
     #[test]

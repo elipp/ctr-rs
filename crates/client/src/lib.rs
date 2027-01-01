@@ -294,6 +294,8 @@ pub fn run() {
                 ),
                 present_mode: config.present_mode(),
                 mode: config.window_mode(),
+                // Square corners and no title bar on macOS, for recording: `CTR_BORDERLESS=1`.
+                decorations: std::env::var("CTR_BORDERLESS").as_deref() != Ok("1"),
                 // In a browser, the page's canvas (`web/play.html`), as big as the page.
                 canvas: cfg!(target_arch = "wasm32").then(|| "#ctr".into()),
                 fit_canvas_to_parent: true,

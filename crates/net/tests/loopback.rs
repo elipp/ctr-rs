@@ -740,7 +740,7 @@ fn a_handover_is_turned_down_in_a_race() {
 fn a_host_alone_has_room_for_many_more_bots() {
     let host = net::host(3, &[], "", BUILD);
     wait_for(&host, "the lobby to open", |e| matches!(e, Event::Open(_)));
-    host.set_bots(vec![1; 200]);
+    host.set_bots(vec![1; 300]);
     host.start(5, 0, RULES, net::RetailBots::default());
     wait_for(&host, "the start", |e| match e {
         Event::Started { characters, bots, .. } => {

@@ -28,6 +28,7 @@ use vehicle::exhaust::Puff;
 use vehicle::grid;
 use vehicle::lap::Lap;
 use vehicle::sim::{Racer, TickResult, spawn_on};
+use vehicle::slots::SlotSet;
 use vehicle::sparks::{Landing, Spray, Wall};
 use vehicle::{Driver, Effect, Env, Input, actions, kart_state};
 use weapon::Weapons;
@@ -118,8 +119,8 @@ pub struct KartSpec {
 /// its top speed, but it learned the corners at its class's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Band {
-    /// The karts it acts on, a bit by slot.
-    pub slots: u128,
+    /// The karts it acts on.
+    pub slots: SlotSet,
     /// `vehicle::bot::difficulty_level`: how hard the bots race, which sets how far past the
     /// best class a kart that trails gets.
     pub difficulty: i16,
@@ -145,15 +146,12 @@ const ENGINE_CLASSES: [vehicle::stats::EngineClass; 4] = {
 impl Band {
     /// A band on the karts of `slots`.
     pub fn new(slots: impl IntoIterator<Item = usize>, difficulty: i16) -> Band {
-        let slots = slots
-            .into_iter()
-            .filter(|&s| s < CAPACITY)
-            .fold(0, |m, s| m | 1 << s);
+        let slots = slots.into_iter().filter(|&s| s < CAPACITY).collect();
         Band { slots, difficulty }
     }
 
     pub fn has(&self, slot: usize) -> bool {
-        slot < CAPACITY && self.slots & 1 << slot != 0
+        self.slots.contains(slot)
     }
 
     /// How hard the band pulls a kart `gap` behind the best human (ahead of them below 0), on a
@@ -344,9 +342,9 @@ pub const RACING_TRACKS: u32 = 18;
 /// The most karts a race of a lobby has, the bots' included.
 pub const MAX_KARTS: usize = 8;
 
-/// The most karts the race itself takes: the sets of slots are the bits of a `u128` ([`Band`], and
-/// the warpball's of who it hit).
-pub const CAPACITY: usize = 128;
+/// The most karts the race itself takes. `Driver::driver_id` and the counts of bots
+/// (`multi::Setup::brain_bots`, `net`'s `Message::Start`) are `u8`s.
+pub const CAPACITY: usize = 255;
 
 /// The laps of a race unless it is told otherwise (`gGT->numLaps`).
 pub const DEFAULT_LAPS: u8 = 3;
@@ -745,14 +743,11 @@ impl Race {
         };
         let backward = input.buttons_held & vehicle::buttons::DOWN != 0;
         let gte = &mut kart.coll.gte;
-        if self
-            .weapons
-            .launch(kind, slot, &kart.driver, aim.bodies, gte, backward)
-        {
-            let at = self.weapons.projectiles().last().map_or(kart_at, |p| p.pos);
-            vehicle::item::launch_effects(&kart.driver, launch, at, effects);
-            kart.driver.bomb_thrown |= kind == weapon::Kind::Bomb;
-        }
+        self.weapons
+            .launch(kind, slot, &kart.driver, aim.bodies, gte, backward);
+        let at = self.weapons.projectiles().last().map_or(kart_at, |p| p.pos);
+        vehicle::item::launch_effects(&kart.driver, launch, at, effects);
+        kart.driver.bomb_thrown |= kind == weapon::Kind::Bomb;
     }
 
     /// `gGT->timeCratesInLEV`. Retail counts them only in a relic race, which is the only race
@@ -1546,8 +1541,8 @@ mod tests {
 
     #[test]
     fn the_band_acts_on_any_slot() {
-        let band = Band::new([1, 127, 128], 0);
-        assert!(band.has(1) && band.has(127) && !band.has(0) && !band.has(128));
+        let band = Band::new([1, 254, 255], 0);
+        assert!(band.has(1) && band.has(254) && !band.has(0) && !band.has(255));
     }
 
     #[test]

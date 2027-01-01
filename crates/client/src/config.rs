@@ -22,6 +22,8 @@
 //! * `/config set global-voices on|off`: whether the other karts' voice lines are heard from
 //!   anywhere, in the middle at full volume as retail plays them, rather than from where the kart
 //!   is (on at first; see `sound.rs`)
+//! * `/config set nameplates on|off`: whether names float over the other karts and the ghosts
+//!   (on at first; `names.rs`)
 //! * `/config set server-records on|off`: whether a solo race downloads its board's #1 from the
 //!   score server, to race its ghost (off at first; also the pause menu's Play solo)
 //! * `/config set kick-after <3-60>|off`: how many seconds a player may send nothing in the races
@@ -129,6 +131,8 @@ pub struct Config {
     /// Whether the other karts' voice lines are heard wherever they are (`/config set
     /// global-voices`).
     pub global_voices: bool,
+    /// Names over the other karts and the ghosts (`/config set nameplates`); not the podium's.
+    pub nameplates: bool,
     /// The keyboard's driving keys.
     pub controls: Controls,
     /// What of the race's development text shows (`/debug hud`).
@@ -187,6 +191,7 @@ impl Default for Config {
             volume_music: 100,
             volume_voice: 100,
             global_voices: true,
+            nameplates: true,
             controls: Controls::default(),
             debug_hud: DebugHud::Off,
             render_scale: 1.0,
@@ -391,6 +396,7 @@ pub enum Setting {
     VolumeMusic(u8),
     VolumeVoice(u8),
     GlobalVoices(bool),
+    Nameplates(bool),
     ServerRecords(bool),
     /// Seconds in `net::KICK_AFTER_RANGE`, or 0 for never.
     KickAfter(u32),
@@ -442,6 +448,7 @@ const USAGE: &str = "Usage: /config set nick [name, up to 12 characters]\n\
     /config set pixel-scale <1 to 8>\n\
     /config set volume music|sfx|voice <0-100>\n\
     /config set global-voices on|off\n\
+    /config set nameplates on|off\n\
     /config set server-records on|off\n\
     /config set kick-after <3 to 60 seconds>|off";
 #[cfg(target_arch = "wasm32")]
@@ -451,6 +458,7 @@ const USAGE: &str = "Usage: /config set nick [name, up to 12 characters]\n\
     /config set render-scale <0.25 to 1>\n\
     /config set volume music|sfx|voice <0-100>\n\
     /config set global-voices on|off\n\
+    /config set nameplates on|off\n\
     /config set server-records on|off\n\
     /config set kick-after <3 to 60 seconds>|off";
 
@@ -535,6 +543,11 @@ impl Setting {
                 "on" => Ok(Setting::GlobalVoices(true)),
                 "off" => Ok(Setting::GlobalVoices(false)),
                 _ => Err("Usage: /config set global-voices on|off".into()),
+            },
+            "nameplates" => match value {
+                "on" => Ok(Setting::Nameplates(true)),
+                "off" => Ok(Setting::Nameplates(false)),
+                _ => Err("Usage: /config set nameplates on|off".into()),
             },
             "server-records" => match value {
                 "on" => Ok(Setting::ServerRecords(true)),
@@ -939,6 +952,16 @@ fn apply(
                     "Other karts' voice lines: louder when nearby"
                 };
                 toasts.write(Toast::new(text, 2000));
+            }
+            Setting::Nameplates(on) => {
+                config.nameplates = *on;
+                if let Err(why) = config.save() {
+                    toasts.write(refuse(why));
+                }
+                toasts.write(Toast::new(
+                    format!("Nameplates {}", if *on { "on" } else { "off" }),
+                    2000,
+                ));
             }
             Setting::KickAfter(seconds) => {
                 config.kick_after = *seconds;

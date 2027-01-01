@@ -142,7 +142,11 @@ This file is for the places where the port _intentionally_ differs from the orig
 - So a cup can't tell bots apart by character: `cup::Who::Bot` is the bot's place among the series' bots, fixed for the cup.
 - Labels, portraits and the podium show the character, so two karts of one character look the same there ("Crash (bot)" twice).
 
-**More than 8 karts (2026-12-25, NOT visually verified):** the race takes up to `race::CAPACITY` (128); lobbies still stop at `race::MAX_KARTS` (8). Up to 8 karts nothing differs from retail. Past that:
+**More than 8 karts (2026-12-25, NOT visually verified):** the race takes up to `race::CAPACITY` (255), for a host alone in its lobby; lobbies with others stop at 8, or 16 (`net::Slots`). Up to 8 karts nothing differs from retail. Past that:
 - The grid goes on behind the level's 8 starts, in rows of up to four back along the middle bot path (`vehicle::grid::behind`).
 - What retail has by place for eight (the item sets, the retail bots' rubber band) goes by the place among eight that is most alike (`grid::place_of_eight`). The clock slows everyone past 8th as it does the 8th.
 - The retail bots' paths and staggered starts repeat every eight karts.
+
+**No limit on mines (2027-01-01, NOT visually verified):** any number of TNTs, Nitros and beakers may lie on the track, at every race size. Retail's pool (`RB_MinePool`) holds 10, and dropping one more sets the oldest off; with many karts that is moments after it was dropped. There is no lobby rule to bring the 10 back.
+
+**No limit on bombs and missiles (2027-01-01, NOT visually verified):** any number may fly, at every race size. Retail (`ACTIVE_MISSILE_LIMIT`) lets 12 fly at once, and a shot past that fires nothing but still uses up the item. There is no lobby rule to bring the 12 back.

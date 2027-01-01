@@ -109,7 +109,13 @@ pub(crate) fn load_level(id: u32, mode: instance::lev_init::LevMode) -> LevelDat
         }
     });
     debug!("level {id:#x} ({}): loaded from its track file", maps::name(id));
-    let (level, dram, images) = sim_level(&map, id, mode);
+    let (mut level, dram, images) = sim_level(&map, id, mode);
+    // (Not in `sim_level`: the solo runs' boards are of the levels as they are.)
+    if let Some(rows) = vehicle::crate_rows::asked()
+        && mode == instance::lev_init::LevMode::Arcade
+    {
+        info!("level {id:#x}: {} crates added (CTR_CRATE_ROWS)", vehicle::crate_rows::add(&mut level, rows));
+    }
     // A map brings its own level and texture pages; the shared ones are the disc's.
     let mut vram = Vram::default();
     for img in images {
