@@ -460,16 +460,13 @@ pub(super) fn run(
                     BotKind::Retail => format!("{difficulty} retail"),
                 };
                 let mut text = match bots.count {
-                    0 => format!("No bots ({what} when there are)"),
+                    0 => "Bots off".to_string(),
                     1 => format!("1 {what} bot"),
                     n => format!("{n} {what} bots"),
                 };
-                if bots.count > 0 {
-                    text += ", as many as the grid has room for";
-                    let most = lobby.max_karts();
-                    if usize::from(bots.count) >= most {
-                        text += &format!(" ({most} karts unless you're alone in the lobby)");
-                    }
+                let room = lobby.max_karts().saturating_sub(lobby.players().max(1));
+                if usize::from(bots.count) > room {
+                    text += &format!(" (room for {room})");
                 }
                 if bots.pool != super::ALL_CHARACTERS {
                     text += &match bots.pool.count_ones() {
