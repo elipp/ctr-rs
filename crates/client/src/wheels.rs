@@ -4,17 +4,13 @@ use crate::billboard::view_extension;
 use crate::kart::{KartMotion, KartSlot};
 use bevy::asset::{RenderAssetUsages, embedded_asset};
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
-use bevy::image::ImageSampler;
 use bevy::mesh::{Indices, MeshVertexAttribute, PrimitiveTopology};
 use bevy::prelude::*;
-use bevy::render::render_resource::{
-    Extent3d, ShaderType, TextureDimension, TextureFormat, VertexFormat,
-};
+use bevy::render::render_resource::{ShaderType, VertexFormat};
 use loader::icons::Icon;
-use loader::vram::Vram;
 use render::mesh::SCALE;
 use render::wheels::{
-    DRIVER_INSTANCE_SCALE, SPRITE_INDEX, WHEEL_SIZE, WHEELS, radius, sprite_atlas, wheel_poses,
+    DRIVER_INSTANCE_SCALE, SPRITE_INDEX, WHEEL_SIZE, WHEELS, radius, wheel_poses,
 };
 
 /// A wheel's axle (xyz) and radius in world units (w, 0 when the wheel is hidden), the same on each
@@ -112,29 +108,13 @@ pub fn spawn(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<WheelMaterial>,
     icons: &[Icon],
-    vram: &Vram,
+    textures: &Res<crate::Textures>,
+    baked: &mut crate::baked::Baked,
     kart: Entity,
     layer: usize,
     fade: Option<crate::ghost::Fade>,
 ) {
-    let (mut atlas, uvs) = sprite_atlas(icons, vram);
-    if let Some(fade) = fade {
-        fade.rgba(&mut atlas.rgba);
-    }
-    let mut image = Image::new(
-        Extent3d {
-            width: atlas.width as u32,
-            height: atlas.height as u32,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        atlas.rgba,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::RENDER_WORLD,
-    );
-    image.sampler = ImageSampler::nearest();
-
-    let image = crate::shared_image(images, image);
+    let image = baked.wheels(icons, fade, textures, images);
     let base = StandardMaterial {
         base_color: Color::WHITE.with_alpha(fade.map_or(1.0, |f| f.alpha)),
         base_color_texture: Some(image),
@@ -150,7 +130,7 @@ pub fn spawn(
             ..base.clone()
         },
         extension: Wheel {
-            sprites: WheelSprites::new(uvs.len()),
+            sprites: WheelSprites::new(icons.len()),
         },
     };
     // Blended, an underwater wheel is sorted against the water by the centres' distances, and

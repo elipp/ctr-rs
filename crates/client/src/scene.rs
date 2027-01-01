@@ -526,50 +526,111 @@ pub(crate) fn spawn_layers(
 ) -> Vec<Option<Handle<Mesh>>> {
     let mut handles = vec![None; parts.len()];
     for (slot, part) in parts.into_iter().enumerate() {
-        let i = slot % PARTS;
         let order = biases.get(slot / PARTS).copied().unwrap_or(0);
         if part.indices.is_empty() {
             continue;
         }
-        let mut m = Mesh::new(
-            PrimitiveTopology::TriangleList,
-            RenderAssetUsages::default(),
-        );
-        m.insert_attribute(Mesh::ATTRIBUTE_POSITION, part.positions);
-        m.insert_attribute(Mesh::ATTRIBUTE_COLOR, part.colors);
-        m.insert_attribute(Mesh::ATTRIBUTE_UV_0, part.uvs);
-        m.insert_indices(Indices::U32(part.indices));
-        let handle = meshes.add(m);
+        let handle = meshes.add(part_mesh(part));
         handles[slot] = Some(handle.clone());
-        let with = |alpha_mode| StandardMaterial {
-            alpha_mode,
-            base_color: alpha.map_or(base.base_color, |a| base.base_color.with_alpha(a)),
+        let base = StandardMaterial {
             depth_bias: base.depth_bias - (order as f32) * DEPTH_BIAS_PER_ORDER,
             ..base.clone()
         };
-        let mut entity = commands.spawn((Mesh3d(handle), transform));
-        if let Some(parent) = parent {
-            entity.insert(ChildOf(parent));
-        }
-        entity.insert(RenderLayers::layer(layer));
-        match i {
-            i if i == Part::Opaque as usize => {
-                let mode = alpha.map_or(AlphaMode::Mask(0.5), |_| AlphaMode::Blend);
-                entity.insert(MeshMaterial3d(materials.add(with(mode))))
-            }
-            i if i == Part::Average as usize => {
-                entity.insert(MeshMaterial3d(materials.add(with(AlphaMode::Blend))))
-            }
-            i if i == Part::Add as usize => {
-                entity.insert(MeshMaterial3d(materials.add(with(AlphaMode::Add))))
-            }
-            _ => entity.insert(MeshMaterial3d(subtract_materials.add(SubtractMaterial {
-                base: with(AlphaMode::Blend),
-                extension: subtract::Subtract {},
-            }))),
-        };
+        spawn_part(
+            handle,
+            slot % PARTS,
+            &base,
+            transform,
+            parent,
+            commands,
+            materials,
+            subtract_materials,
+            layer,
+            alpha,
+        );
     }
     handles
+}
+
+pub(crate) fn part_mesh(part: mesh::MeshPart) -> Mesh {
+    let mut m = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    );
+    m.insert_attribute(Mesh::ATTRIBUTE_POSITION, part.positions);
+    m.insert_attribute(Mesh::ATTRIBUTE_COLOR, part.colors);
+    m.insert_attribute(Mesh::ATTRIBUTE_UV_0, part.uvs);
+    m.insert_indices(Indices::U32(part.indices));
+    m
+}
+
+/// [`spawn_parts`] of meshes that are there already. The materials are the entities' own.
+pub(crate) fn spawn_meshes(
+    parts: &[Option<Handle<Mesh>>; PARTS],
+    base: &StandardMaterial,
+    parent: Entity,
+    commands: &mut Commands,
+    materials: &mut Assets<StandardMaterial>,
+    subtract_materials: &mut Assets<SubtractMaterial>,
+    layer: usize,
+) {
+    for (i, handle) in parts.iter().enumerate() {
+        let Some(handle) = handle else { continue };
+        spawn_part(
+            handle.clone(),
+            i,
+            base,
+            Transform::default(),
+            Some(parent),
+            commands,
+            materials,
+            subtract_materials,
+            layer,
+            None,
+        );
+    }
+}
+
+/// One part, blended as `i` (a [`Part`]) says.
+#[allow(clippy::too_many_arguments)]
+fn spawn_part(
+    handle: Handle<Mesh>,
+    i: usize,
+    base: &StandardMaterial,
+    transform: Transform,
+    parent: Option<Entity>,
+    commands: &mut Commands,
+    materials: &mut Assets<StandardMaterial>,
+    subtract_materials: &mut Assets<SubtractMaterial>,
+    layer: usize,
+    alpha: Option<f32>,
+) {
+    let with = |alpha_mode| StandardMaterial {
+        alpha_mode,
+        base_color: alpha.map_or(base.base_color, |a| base.base_color.with_alpha(a)),
+        ..base.clone()
+    };
+    let mut entity = commands.spawn((Mesh3d(handle), transform));
+    if let Some(parent) = parent {
+        entity.insert(ChildOf(parent));
+    }
+    entity.insert(RenderLayers::layer(layer));
+    match i {
+        i if i == Part::Opaque as usize => {
+            let mode = alpha.map_or(AlphaMode::Mask(0.5), |_| AlphaMode::Blend);
+            entity.insert(MeshMaterial3d(materials.add(with(mode))))
+        }
+        i if i == Part::Average as usize => {
+            entity.insert(MeshMaterial3d(materials.add(with(AlphaMode::Blend))))
+        }
+        i if i == Part::Add as usize => {
+            entity.insert(MeshMaterial3d(materials.add(with(AlphaMode::Add))))
+        }
+        _ => entity.insert(MeshMaterial3d(subtract_materials.add(SubtractMaterial {
+            base: with(AlphaMode::Blend),
+            extension: subtract::Subtract {},
+        }))),
+    };
 }
 
 pub(crate) fn setup(

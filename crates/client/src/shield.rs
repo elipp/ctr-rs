@@ -12,8 +12,6 @@
 
 use bevy::prelude::*;
 use loader::model::Model;
-use loader::vram::Vram;
-use render::mesh;
 use render::shield::Shields;
 use vehicle::shield::Shield;
 
@@ -21,7 +19,6 @@ use crate::DEPTH_BIAS_PER_ORDER;
 use crate::billboard::{FacesView, TurnedMaterial, TurnedSubtractMaterial};
 use crate::drive::{animation_pose, rotation_of};
 use crate::kart::{Attached, KartMotion, KartSlot};
-use crate::spawn_parts;
 use crate::subtract::SubtractMaterial;
 
 /// How deep the highlight's model is next to the bubble's (`ctr-query models`: the bubble is a
@@ -61,7 +58,8 @@ pub struct ShieldPart {
 /// Makes the four layers of `kart`'s shields, hidden.
 pub fn spawn(
     shields: &Shields,
-    vram: &Vram,
+    textures: &Res<crate::Textures>,
+    baked: &mut crate::baked::Baked,
     kart: Entity,
     layer: usize,
     commands: &mut Commands,
@@ -79,7 +77,8 @@ pub fn spawn(
         spawn_part(
             which,
             model,
-            vram,
+            textures,
+            baked,
             kart,
             layer,
             commands,
@@ -94,7 +93,8 @@ pub fn spawn(
 fn spawn_part(
     which: Layer,
     model: &Model,
-    vram: &Vram,
+    textures: &Res<crate::Textures>,
+    baked: &mut crate::baked::Baked,
     kart: Entity,
     layer: usize,
     commands: &mut Commands,
@@ -106,12 +106,11 @@ fn spawn_part(
     let Some(header) = model.headers.first() else {
         return;
     };
-    let Some(pose) = animation_pose(header, 0, 0).or_else(|| header.static_frame.clone()) else {
+    // (Unscaled: the bubble's size is set on the entity.)
+    let pose = || animation_pose(header, 0, 0).or_else(|| header.static_frame.clone());
+    let Some(baked) = baked.model(model, pose, textures, images, meshes) else {
         return;
     };
-    // Unscaled: the bubble's size is set on the entity.
-    let data = mesh::model_mesh(header, &pose, vram, [0x1000; 3]);
-    let atlas = crate::hud::atlas_image(data.atlas, images);
     // The layers are the same sphere, so they fight over the depth buffer (the coloured one
     // flickers away): the dark one is farthest back. The coloured one and the highlight stand
     // together over it, as they did before, so that the highlight is not pulled in front of the
@@ -122,23 +121,16 @@ fn spawn_part(
     };
     let base = StandardMaterial {
         depth_bias: SHIELD_DEPTH_BIAS + order as f32 * DEPTH_BIAS_PER_ORDER,
-        base_color: Color::WHITE,
-        base_color_texture: Some(atlas),
-        unlit: true,
-        cull_mode: None,
-        double_sided: true,
-        ..default()
+        ..baked.material()
     };
     let group = commands
         .spawn((Transform::default(), Visibility::Hidden))
         .id();
-    spawn_parts(
-        data.parts,
+    crate::spawn_meshes(
+        &baked.meshes,
         &base,
-        Transform::default(),
-        Some(group),
+        group,
         commands,
-        meshes,
         materials,
         subtract_materials,
         layer,

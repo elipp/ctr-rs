@@ -493,6 +493,7 @@ pub struct KartBuilder<'w, 's> {
     billboard_materials: ResMut<'w, Assets<crate::billboard::BillboardMaterial>>,
     billboard_subtract_materials: ResMut<'w, Assets<crate::billboard::BillboardSubtractMaterial>>,
     textures: Res<'w, crate::Textures>,
+    baked: ResMut<'w, crate::baked::Baked>,
     parts: Res<'w, crate::KartParts>,
     kits: ResMut<'w, crate::Kits>,
     masks: Res<'w, crate::mask::MaskModels>,
@@ -530,7 +531,8 @@ impl KartBuilder<'_, '_> {
                 &mut self.meshes,
                 &mut self.wheel_materials,
                 wheel_icons,
-                vram,
+                &self.textures,
+                &mut self.baked,
                 root,
                 layer,
                 fade,
@@ -629,7 +631,8 @@ impl KartBuilder<'_, '_> {
             &mut self.materials,
             &mut self.subtract_materials,
             &self.parts.flames,
-            vram,
+            &self.textures,
+            &mut self.baked,
             kart,
             layer,
         );
@@ -654,7 +657,8 @@ impl KartBuilder<'_, '_> {
         if let Some(masks) = &self.masks.0 {
             crate::mask::spawn(
                 masks,
-                vram,
+                &self.textures,
+                &mut self.baked,
                 kart,
                 layer,
                 &mut self.commands,
@@ -667,7 +671,8 @@ impl KartBuilder<'_, '_> {
         if let Some(shields) = &self.shields.0 {
             crate::shield::spawn(
                 shields,
-                vram,
+                &self.textures,
+                &mut self.baked,
                 kart,
                 layer,
                 &mut self.commands,

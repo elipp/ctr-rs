@@ -57,6 +57,7 @@ mod animation;
 mod assets;
 mod banner;
 mod bands;
+mod baked;
 mod blink;
 mod bodies;
 mod between;
@@ -440,6 +441,7 @@ pub fn run() {
                 .chain(),
         );
     app.insert_resource(kart_parts).init_resource::<Kits>();
+    app.init_resource::<baked::Baked>();
     app.insert_resource(config);
     let world = app.world_mut();
     let scene_systems = SceneSystems {

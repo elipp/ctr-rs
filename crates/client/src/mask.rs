@@ -8,14 +8,12 @@
 
 use bevy::prelude::*;
 use loader::model::{Model, ModelHeader};
-use loader::vram::Vram;
 use render::mask::Masks;
 use render::mesh::{self, PARTS, SCALE};
 use vehicle::stuck::{MaskHead, MaskShown, Placed};
 
 use crate::drive::{animation_pose, rotation_of};
 use crate::kart::{Attached, KartMotion, KartSlot};
-use crate::spawn_parts;
 use crate::subtract::SubtractMaterial;
 
 /// `alphaScale` at which the beam is gone.
@@ -75,6 +73,7 @@ pub struct MaskPart {
     good_guy: bool,
     beam: bool,
     header: ModelHeader,
+    /// Only a beam's are its own; a head's are shared (`baked.rs`).
     parts: [Option<Handle<Mesh>>; PARTS],
     /// The frame of the animation the mesh has, and the alpha of its materials.
     frame: i16,
@@ -88,7 +87,8 @@ pub struct MaskPart {
 /// Makes the four instances of `kart`'s masks, hidden.
 pub fn spawn(
     masks: &Masks,
-    vram: &Vram,
+    textures: &Res<crate::Textures>,
+    baked: &mut crate::baked::Baked,
     kart: Entity,
     layer: usize,
     commands: &mut Commands,
@@ -104,7 +104,8 @@ pub fn spawn(
                 good_guy,
                 beam,
                 model,
-                vram,
+                textures,
+                baked,
                 kart,
                 layer,
                 commands,
@@ -121,7 +122,8 @@ fn spawn_part(
     good_guy: bool,
     beam: bool,
     model: &Model,
-    vram: &Vram,
+    textures: &Res<crate::Textures>,
+    baked: &mut crate::baked::Baked,
     kart: Entity,
     layer: usize,
     commands: &mut Commands,
@@ -131,30 +133,28 @@ fn spawn_part(
     subtract_materials: &mut Assets<SubtractMaterial>,
 ) {
     let header = &model.headers[0];
-    let Some(pose) = animation_pose(header, 0, 0) else {
+    // (Unscaled: the mask's own size is set on the entity.)
+    let pose = || animation_pose(header, 0, 0);
+    let Some(baked) = baked.model(model, pose, textures, images, meshes) else {
         return;
     };
-    // Unscaled: the mask's own size is set on the entity.
-    let data = mesh::model_mesh(header, &pose, vram, [0x1000; 3]);
-    let atlas = crate::hud::atlas_image(data.atlas, images);
-    let base = StandardMaterial {
-        base_color: Color::WHITE,
-        base_color_texture: Some(atlas),
-        unlit: true,
-        cull_mode: None,
-        double_sided: true,
-        ..default()
-    };
+    let base = baked.material();
+    let mut parts = baked.meshes;
+    // `update` writes each beam's frame to its mesh.
+    if beam {
+        for handle in parts.iter_mut().flatten() {
+            let own = meshes.get(&*handle).expect("the cache holds it").clone();
+            *handle = meshes.add(own);
+        }
+    }
     let group = commands
         .spawn((Transform::default(), Visibility::Hidden))
         .id();
-    let parts = spawn_parts(
-        data.parts,
+    crate::spawn_meshes(
+        &parts,
         &base,
-        Transform::default(),
-        Some(group),
+        group,
         commands,
-        meshes,
         materials,
         subtract_materials,
         layer,

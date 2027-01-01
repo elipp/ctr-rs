@@ -7,8 +7,7 @@ use std::io;
 use bevy::prelude::*;
 use loader::dram::DramFile;
 use loader::model::{Model, parse_pack_models};
-use loader::vram::Vram;
-use render::mesh::{self, SCALE};
+use render::mesh::SCALE;
 use vehicle::turbo::{self, ANIM_FRAMES};
 
 use crate::kart::{KartMotion, KartSlot};
@@ -50,31 +49,24 @@ pub fn spawn(
     materials: &mut Assets<StandardMaterial>,
     subtract_materials: &mut Assets<SubtractMaterial>,
     models: &[Model],
-    vram: &Vram,
+    textures: &Res<crate::Textures>,
+    baked: &mut crate::baked::Baked,
     kart: Entity,
     layer: usize,
 ) {
     for (frame, model) in models.iter().enumerate() {
         let header = &model.headers[0];
-        let Some(pose) = header
-            .static_frame
-            .as_ref()
-            .or_else(|| header.animations.first().and_then(|a| a.frames.first()))
-        else {
+        let pose = || {
+            (header.static_frame.as_ref())
+                .or_else(|| header.animations.first().and_then(|a| a.frames.first()))
+                .cloned()
+        };
+        // (Unscaled: the fire's own size is set every frame.)
+        let Some(baked) = baked.model(model, pose, textures, images, meshes) else {
             continue;
         };
+        let base = baked.material();
         for pipe in 0..2 {
-            // Unscaled: the fire's own size is set every frame.
-            let data = mesh::model_mesh(header, pose, vram, [0x1000; 3]);
-            let atlas = crate::hud::atlas_image(data.atlas, images);
-            let base = StandardMaterial {
-                base_color: Color::WHITE,
-                base_color_texture: Some(atlas),
-                unlit: true,
-                cull_mode: None,
-                double_sided: true,
-                ..default()
-            };
             let group = commands
                 .spawn((
                     Flame { frame, pipe },
@@ -83,13 +75,11 @@ pub fn spawn(
                     ChildOf(kart),
                 ))
                 .id();
-            crate::spawn_parts(
-                data.parts,
+            crate::spawn_meshes(
+                &baked.meshes,
                 &base,
-                Transform::default(),
-                Some(group),
+                group,
                 commands,
-                meshes,
                 materials,
                 subtract_materials,
                 layer,
